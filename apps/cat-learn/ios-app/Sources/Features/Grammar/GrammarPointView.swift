@@ -1,0 +1,259 @@
+// Port of src/views/GrammarPointView.tsx
+// Evidence: apps/Cat-learn/src/views/GrammarPointView.tsx
+
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+public struct GrammarPointView: View {
+    @ObservedObject var store: AppStore
+    let palette: TrackPalette
+
+    @State private var showShareSheet = false
+
+    private var gp: GrammarPointItem { store.selectedGrammar }
+    private var meta: TrackMeta { TracksData.trackMeta[gp.track] ?? store.currentTrackMeta }
+    private var isSaved: Bool { store.savedGrammarIds.contains(gp.id) }
+    private var streakDays: Int {
+        28 + ((store.weeklyCheckins.count == 7 && store.weeklyCheckins[6]) ? 1 : 0)
+    }
+
+    public var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                detailHeaderCard
+                propertiesSection
+                usageConstructionCard
+            }
+            .padding(16)
+        }
+        .background(palette.background.ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) {
+            MainAppBarView(
+                title: "Grammar Point",
+                showBack: true,
+                store: store,
+                palette: palette
+            )
+        }
+        .sheet(isPresented: $showShareSheet) {
+            let shareText = "\(gp.title) (\(gp.level)) — \(gp.nuance)"
+            #if canImport(UIKit)
+            ActivityShareSheet(activityItems: [shareText])
+            #else
+            Text(shareText)
+            #endif
+        }
+    }
+
+    private var detailHeaderCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(gp.badge)
+                    .font(CatFont.labelMd)
+                    .foregroundColor(palette.primary)
+                Text(gp.title)
+                    .font(CatFont.displayLgMobile)
+                    .foregroundColor(palette.ink)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    store.haptic(.light)
+                    let added = store.toggleSavedGrammar(gp.id)
+                    store.showToast(added ? "Saved to bookmarks" : "Removed from Saved")
+                } label: {
+                    Image(systemName: isSaved ? "heart.fill" : "heart")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(isSaved ? palette.primary : palette.ink)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(palette.surface))
+                        .overlay(Circle().stroke(palette.line, lineWidth: 1))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel("Save grammar point")
+
+                Button {
+                    playAudio(gp.examples.first ?? gp.title)
+                } label: {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.system(size: 16))
+                        .foregroundColor(palette.ink)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(palette.surface))
+                        .overlay(Circle().stroke(palette.line, lineWidth: 1))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel("Play audio")
+
+                Button {
+                    handleShare()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 16))
+                        .foregroundColor(palette.ink)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(palette.surface))
+                        .overlay(Circle().stroke(palette.line, lineWidth: 1))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel("Share grammar point")
+
+                Spacer()
+
+                Button {
+                    store.haptic(.medium)
+                    store.navigate(to: .srsSession)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill").font(.system(size: 13))
+                        Text("Practice").font(CatFont.labelMd)
+                    }
+                    .foregroundColor(palette.onPrimary)
+                    .padding(.horizontal, 16)
+                    .frame(height: 40)
+                    .background(Capsule().fill(palette.primary))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+            }
+
+            HStack(spacing: 8) {
+                statBlock(value: "\(gp.reviewsCount)", label: "Reviews", color: palette.ink)
+                statBlock(value: "\(streakDays)", label: "Streak", color: palette.ink)
+                statBlock(value: gp.retention, label: "Retention", color: palette.primary)
+            }
+            .padding(.top, 12)
+            .overlay(Rectangle().fill(palette.line).frame(height: 1), alignment: .top)
+        }
+        .catCard(palette: palette)
+    }
+
+    private func statBlock(value: String, label: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(CatFont.headlineSm)
+                .monospacedDigit()
+                .foregroundColor(color)
+            Text(label)
+                .font(CatFont.labelSm)
+                .foregroundColor(palette.ink2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var propertiesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Grammar Properties")
+                .font(CatFont.headlineSm)
+                .foregroundColor(palette.ink)
+
+            VStack(spacing: 0) {
+                propertyRow("Exam Level", value: gp.level)
+                DividerLine(palette: palette)
+                propertyRow("Structure", value: gp.pos)
+                DividerLine(palette: palette)
+                propertyRow("SRS Stage", value: gp.srsStage, valueColor: gp.status == .mastered ? palette.success : palette.primary)
+                DividerLine(palette: palette)
+                propertyRow("Nuance", value: gp.nuance)
+                DividerLine(palette: palette)
+                propertyRow("Formality", value: gp.formality)
+            }
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
+        }
+    }
+
+    private func propertyRow(_ label: String, value: String, valueColor: Color? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(CatFont.labelSm)
+                .foregroundColor(palette.ink2)
+            Text(value)
+                .font(CatFont.titleMd)
+                .foregroundColor(valueColor ?? palette.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+    }
+
+    private var usageConstructionCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Usage and Nuance")
+                    .font(CatFont.headlineSm)
+                    .foregroundColor(palette.ink)
+                Text(gp.usage)
+                    .font(CatFont.bodyMd)
+                    .foregroundColor(palette.ink2)
+            }
+
+            DividerLine(palette: palette)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Construction Rules")
+                    .font(CatFont.headlineSm)
+                    .foregroundColor(palette.ink)
+                Text(gp.construction)
+                    .font(CatFont.bodyMd)
+                    .foregroundColor(palette.ink2)
+            }
+
+            DividerLine(palette: palette)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Example Sentences")
+                    .font(CatFont.titleMd)
+                    .foregroundColor(palette.ink)
+
+                ForEach(gp.examples, id: \.self) { ex in
+                    Button {
+                        playAudio(ex)
+                    } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .font(.system(size: 15))
+                                .foregroundColor(palette.primary)
+                                .padding(.top, 2)
+                            Text(ex)
+                                .font(CatFont.bodyMd)
+                                .foregroundColor(palette.ink)
+                                .multilineTextAlignment(.leading)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                }
+            }
+        }
+        .catCard(palette: palette)
+    }
+
+    private func playAudio(_ text: String) {
+        store.haptic(.selection)
+        SpeechSynthesizerService.shared.speak(text, lang: meta.langCode, preset: store.voicePreset)
+        store.showToast("Playing \(meta.langCode) audio…")
+    }
+
+    private func handleShare() {
+        store.haptic(.light)
+        let shareText = "\(gp.title) (\(gp.level)) — \(gp.nuance)"
+        #if canImport(UIKit)
+        UIPasteboard.general.string = shareText
+        #endif
+        store.showToast("Grammar link copied")
+        showShareSheet = true
+    }
+}
+
+private struct DividerLine: View {
+    let palette: TrackPalette
+
+    var body: some View {
+        Rectangle()
+            .fill(palette.line)
+            .frame(height: 1)
+    }
+}
