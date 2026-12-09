@@ -482,14 +482,7 @@ public enum OfflineAITutorEngine {
         let q = question.lowercased()
         let trackPoints = TracksData.grammarPoints.filter { $0.track == track }
 
-        if let matched = trackPoints.first(where: { gp in
-            let cleanTitle = gp.title.replacingOccurrences(of: "～", with: "").lowercased()
-            return q.contains(cleanTitle) || q.contains(gp.nuance.lowercased())
-        }) {
-            return formatGrammarExplanation(matched, translationLang: translationLang)
-        }
-
-        if q.contains("おかげで") || q.contains("せいで") {
+        if q.contains("せいで") || (q.contains("おかげで") && (q.contains("vs") || q.contains("compare"))) {
             return """
             **おかげで vs せいで** (\(translationLang.rawValue) Study Note)
 
@@ -503,7 +496,7 @@ public enum OfflineAITutorEngine {
             """
         }
 
-        if q.contains("in spite of") || q.contains("although") {
+        if q.contains("although") || (q.contains("in spite of") && (q.contains("vs") || q.contains("compare"))) {
             return """
             **In spite of vs Although** (TOEIC Part 5/6)
 
@@ -525,7 +518,7 @@ public enum OfflineAITutorEngine {
             """
         }
 
-        if q.contains("바람에") || q.contains("때문에") {
+        if q.contains("때문에") || (q.contains("바람에") && (q.contains("vs") || q.contains("compare"))) {
             return """
             **-는 바람에 vs -기 때문에** (TOPIK II Cause Connectors)
 
@@ -534,6 +527,13 @@ public enum OfflineAITutorEngine {
 
             • **-기 때문에**: Neutral, general reason in spoken or written Korean.
             """
+        }
+
+        if let matched = trackPoints.first(where: { gp in
+            let cleanTitle = gp.title.replacingOccurrences(of: "～", with: "").lowercased()
+            return q.contains(cleanTitle) || q.contains(gp.nuance.lowercased())
+        }) {
+            return formatGrammarExplanation(matched, translationLang: translationLang)
         }
 
         let examples = trackPoints.prefix(3).map { gp in
