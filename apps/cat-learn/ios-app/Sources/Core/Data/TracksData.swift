@@ -1,0 +1,1198 @@
+// Port of src/data/tracksData.ts, src/views/ListeningView.tsx (EXTRA_LISTENING_TRACKS), src/context/AppContext.tsx
+// Evidence: apps/Cat-learn/src/data/tracksData.ts, apps/Cat-learn/src/views/ListeningView.tsx
+
+import Foundation
+
+public enum TracksData {
+    // Evidence: src/data/tracksData.ts L14-18
+    public static let heroNewsImageURL = URL(
+        string: "https://lh3.googleusercontent.com/aida/ALJJyrCrUawlNXigzYP6yZA9R6aMrNTRmUXrXVJK6Mj56dfs0RPBz0V20Tq69F4gETCowVjA4LrE_sLMT4owjeBYhn_KkHPCU-Ilnu7xjG4ZafZH4JseK6dp8_NNQNVzN9IdOsXPdlG8HUUx9Cb1zaAMhD1dsD_F6DjWM8rSZzQE3f4uLECsA_vnvEo4O-8ocZaoKHMuY-CLrQJSEgpnrpvb3i6NhFO3MOGQNVwnvDtE78A77uxBCxhX_RzKFKhlAQ"
+    )!
+
+    public static let kenjiAvatarImageURL = URL(
+        string: "https://lh3.googleusercontent.com/aida/ALJJyrBwkPi2F05k84IOXOeGZdHRfLDULlfC0lgBF221Tgb2v8I9fAfnQHj-HE9-brOQrz2psexAyrR2cy5cdbNmNdhIRF17KoOfZ_VdBoyLyNAqJc1gfxw1dcc-rmsLhDbqHHXrgnSLE5Jli_eZsDvm35AkROGMF7Ncpdp7HLDDg7TQQteTO0SZIVD0gWeosiXgqKJgPtcx16exz0NElCBqDvCV81NbzOuMX4Ui3UA5gpx2bJ7uaKrLTA"
+    )!
+
+    // Evidence: src/data/tracksData.ts TRACK_META (L56-213)
+    public static let trackMeta: [TrackKey: TrackMeta] = [
+        .jlpt: TrackMeta(
+            key: .jlpt,
+            shortName: "JLPT",
+            nativeLabel: "JLPT · 日本語",
+            levelBadge: "JLPT N3",
+            themeName: "Sakura Rose",
+            swatchHex: "#D70070",
+            langCode: "ja-JP",
+            reviewSubtitle: "Kenji · JLPT N3 Level (日本語)",
+            pendingHeading: "Pending JLPT N3 Reviews",
+            pendingCount: 142,
+            masteredCount: 28,
+            deckTitle: "JLPT N3 Deck",
+            deckLearnedSummary: "1,420 of 1,680 learned",
+            deckPct: "84.5%",
+            newsCardSub: "N3 graded reading",
+            kvTitle: "Kanji & Vocab",
+            kvSub: "Stroke pad & N3 words",
+            kvBadge: "N3",
+            kvTabLabel: "Kanji Writing",
+            listenCardSub: "Choukai & shadowing",
+            statsPathLabel: "N3 Path",
+            statsPathTitle: "JLPT N3 Mastery",
+            statsLearned: "1,420 of 1,680 grammar points learned",
+            statsPassed: "1,278",
+            statsPending: "142",
+            dailyTestTitle: "JLPT N3 Daily Test",
+            dailyTestDesc: "Mixed grammar, particles, and nuance · 5 min",
+            srsSessionTitle: "JLPT N3 Session",
+            srsInputLabel: "Your Answer (Hiragana or Kana)",
+            aiTrackName: "Japanese (JLPT)",
+            aiLevels: ["JLPT N5", "JLPT N4", "JLPT N3", "JLPT N2", "JLPT N1"],
+            aiDefaultLevel: "JLPT N3",
+            aiPromptChips: [
+                "Explain ～わけにはいかない",
+                "Compare おかげで vs せいで",
+                "Give 3 N3 examples",
+            ]
+        ),
+        .toeic: TrackMeta(
+            key: .toeic,
+            shortName: "TOEIC",
+            nativeLabel: "TOEIC · English",
+            levelBadge: "TOEIC 750",
+            themeName: "Warm Amber",
+            swatchHex: "#B84A00",
+            langCode: "en-US",
+            reviewSubtitle: "Kenji · TOEIC 750 Target (English)",
+            pendingHeading: "Pending TOEIC Reviews",
+            pendingCount: 86,
+            masteredCount: 24,
+            deckTitle: "TOEIC 750 Deck",
+            deckLearnedSummary: "640 of 850 learned",
+            deckPct: "75.3%",
+            newsCardSub: "Business & tech news",
+            kvTitle: "Roots & Vocab",
+            kvSub: "Business collocations",
+            kvBadge: "750",
+            kvTabLabel: "Word Sketch",
+            listenCardSub: "Part 1–4 & shadowing",
+            statsPathLabel: "750 Target",
+            statsPathTitle: "TOEIC 750 Mastery",
+            statsLearned: "640 of 850 business terms learned",
+            statsPassed: "554",
+            statsPending: "86",
+            dailyTestTitle: "TOEIC 750 Daily Test",
+            dailyTestDesc: "Part 5 grammar, business vocab & reading · 5 min",
+            srsSessionTitle: "TOEIC 750 Session",
+            srsInputLabel: "Type the missing English phrase",
+            aiTrackName: "English (TOEIC)",
+            aiLevels: ["TOEIC 450", "TOEIC 600", "TOEIC 750", "TOEIC 900"],
+            aiDefaultLevel: "TOEIC 750",
+            aiPromptChips: [
+                "In spite of vs Although",
+                "Explain Be supposed to",
+                "Give 3 Part 5 traps",
+            ]
+        ),
+        .hsk: TrackMeta(
+            key: .hsk,
+            shortName: "HSK",
+            nativeLabel: "HSK · 中文",
+            levelBadge: "HSK 4",
+            themeName: "Vermilion Coral",
+            swatchHex: "#C8281E",
+            langCode: "zh-CN",
+            reviewSubtitle: "Kenji · HSK 4 Level (中文)",
+            pendingHeading: "Pending HSK 4 Reviews",
+            pendingCount: 64,
+            masteredCount: 19,
+            deckTitle: "HSK 4 Deck",
+            deckLearnedSummary: "920 of 1,200 learned",
+            deckPct: "76.7%",
+            newsCardSub: "HSK 4 graded reading",
+            kvTitle: "Hanzi & Vocab",
+            kvSub: "Stroke pad & HSK 4",
+            kvBadge: "HSK 4",
+            kvTabLabel: "Hanzi Writing",
+            listenCardSub: "HSK 4 & shadowing",
+            statsPathLabel: "HSK 4 Path",
+            statsPathTitle: "HSK 4 Mastery",
+            statsLearned: "920 of 1,200 words & patterns learned",
+            statsPassed: "856",
+            statsPending: "64",
+            dailyTestTitle: "HSK 4 Daily Test",
+            dailyTestDesc: "Conjunctions, 把-sentences & vocabulary · 5 min",
+            srsSessionTitle: "HSK 4 Session",
+            srsInputLabel: "Type the missing Chinese word",
+            aiTrackName: "Chinese (HSK)",
+            aiLevels: ["HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6"],
+            aiDefaultLevel: "HSK 4",
+            aiPromptChips: [
+                "Explain 不但……而且……",
+                "How to use 把 sentences",
+                "Give 3 HSK 4 examples",
+            ]
+        ),
+        .topik: TrackMeta(
+            key: .topik,
+            shortName: "TOPIK",
+            nativeLabel: "TOPIK · 한국어",
+            levelBadge: "TOPIK II",
+            themeName: "Sunset Plum",
+            swatchHex: "#9D286B",
+            langCode: "ko-KR",
+            reviewSubtitle: "Kenji · TOPIK II Level (한국어)",
+            pendingHeading: "Pending TOPIK II Reviews",
+            pendingCount: 53,
+            masteredCount: 16,
+            deckTitle: "TOPIK II Deck",
+            deckLearnedSummary: "510 of 780 learned",
+            deckPct: "65.4%",
+            newsCardSub: "TOPIK II reading",
+            kvTitle: "Hangul & Vocab",
+            kvSub: "Stroke pad & TOPIK II",
+            kvBadge: "TOPIK II",
+            kvTabLabel: "Hangul Writing",
+            listenCardSub: "TOPIK & shadowing",
+            statsPathLabel: "TOPIK II Path",
+            statsPathTitle: "TOPIK II Mastery",
+            statsLearned: "510 of 780 grammar & vocab learned",
+            statsPassed: "457",
+            statsPending: "53",
+            dailyTestTitle: "TOPIK II Daily Test",
+            dailyTestDesc: "Connectors, cause/effect & formal writing · 5 min",
+            srsSessionTitle: "TOPIK II Session",
+            srsInputLabel: "Type the missing Korean expression",
+            aiTrackName: "Korean (TOPIK)",
+            aiLevels: ["TOPIK I (1-2)", "TOPIK II (3-4)", "TOPIK II (5-6)"],
+            aiDefaultLevel: "TOPIK II (3-4)",
+            aiPromptChips: [
+                "Explain -(으)ㄹ 뿐만 아니라",
+                "Compare -는 바람에 vs -기 때문에",
+                "Give 3 TOPIK II examples",
+            ]
+        ),
+    ]
+
+    // Evidence: src/data/tracksData.ts GRAMMAR_POINTS (L215-591)
+    public static let grammarPoints: [GrammarPointItem] = [
+        // JLPT
+        GrammarPointItem(
+            id: "jlpt-wake",
+            track: .jlpt,
+            title: "～わけにはいかない",
+            badge: "JLPT N3 · Bunpro",
+            level: "JLPT N3",
+            pos: "Verb + わけにはいかない",
+            srsStage: "Master",
+            srsStageNum: 6,
+            score: 100,
+            status: .mastered,
+            nuance: "Moral obligation / Cannot afford to",
+            formality: "Standard",
+            usage: "This grammar point is used to express that the speaker cannot do something because of social pressure, common sense, or moral duty, even if they might personally want to.",
+            construction: "Attach this pattern directly to the dictionary form of a verb. For negative verbs, use the nai-form plus わけにはいかない.",
+            examples: [
+                "明日テストがあるので、今夜は寝るわけにはいかない。",
+                "上司の頼みだから、断るわけにはいかない。",
+            ],
+            meaningShort: "Must not / Cannot afford to · Verb · Master",
+            reviewsCount: 142,
+            retention: "84.5%"
+        ),
+        GrammarPointItem(
+            id: "jlpt-zaru",
+            track: .jlpt,
+            title: "～ざるを得ない",
+            badge: "JLPT N3 · Bunpro",
+            level: "JLPT N3",
+            pos: "Verb (ない-stem) + ざるを得ない",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 75,
+            status: .pending,
+            nuance: "Have no choice but to",
+            formality: "Formal / Written",
+            usage: "Expresses that external circumstances force the speaker or subject to take a particular action, often reluctantly.",
+            construction: "Attach ざるを得ない to the ない-stem of a verb. Note: する becomes せざるを得ない.",
+            examples: [
+                "雨がひどいので、試合は中止せざるを得ない。",
+                "予算が足りないため、計画を変更せざるを得なかった。",
+            ],
+            meaningShort: "Expressing that one has no choice but to do something · JLPT N3 · Verb Conjugation",
+            reviewsCount: 98,
+            retention: "75.0%"
+        ),
+        GrammarPointItem(
+            id: "jlpt-kakatte",
+            track: .jlpt,
+            title: "にかかっている",
+            badge: "JLPT N3 · Bunpro",
+            level: "JLPT N3",
+            pos: "Noun + にかかっている",
+            srsStage: "SRS Stage 3",
+            srsStageNum: 3,
+            score: 50,
+            status: .pending,
+            nuance: "Depending on / To hinge upon",
+            formality: "Standard",
+            usage: "Indicates that an outcome, success, or failure depends critically on a specific factor or person.",
+            construction: "Noun + にかかっている (often used with どうか or question words).",
+            examples: [
+                "チームの勝利は、次の試合にかかっている。",
+                "合格できるかどうかは、君の努力にかかっている。",
+            ],
+            meaningShort: "Depending on, to hinge upon · JLPT N3 · Noun Grammar",
+            reviewsCount: 64,
+            retention: "72.0%"
+        ),
+        GrammarPointItem(
+            id: "jlpt-kkonai",
+            track: .jlpt,
+            title: "～っこない",
+            badge: "JLPT N3 · Bunpro",
+            level: "JLPT N3",
+            pos: "Verb (ます-stem) + っこない",
+            srsStage: "SRS Stage 5",
+            srsStageNum: 5,
+            score: 90,
+            status: .pending,
+            nuance: "No chance of / Definitely not",
+            formality: "Casual / Spoken",
+            usage: "Strongly denies the possibility of something happening based on the speaker’s subjective judgment.",
+            construction: "Verb ます-stem + っこない.",
+            examples: [
+                "こんな難しい漢字、一日で覚えられっこない。",
+                "あの人は時間通りに起きられっこないよ。",
+            ],
+            meaningShort: "No chance of, definitely not · JLPT N3 · Verb Ending",
+            reviewsCount: 112,
+            retention: "90.0%"
+        ),
+        GrammarPointItem(
+            id: "jlpt-okagede",
+            track: .jlpt,
+            title: "～おかげで",
+            badge: "JLPT N3 · Bunpro",
+            level: "JLPT N3",
+            pos: "Noun の / Verb + おかげで",
+            srsStage: "SRS Stage 8",
+            srsStageNum: 8,
+            score: 100,
+            status: .mastered,
+            nuance: "Thanks to / Because of (positive outcome)",
+            formality: "Standard",
+            usage: "Attributes a positive or desirable outcome to a person, event, or circumstance, expressing gratitude.",
+            construction: "Verb / い-Adj (plain) + おかげで; な-Adj + な + おかげで; Noun + の + おかげで.",
+            examples: [
+                "先生のおかげで、JLPT N3に合格できました。",
+                "毎日練習したおかげで、日本語が上手になった。",
+            ],
+            meaningShort: "Thanks to, because of (positive outcome) · JLPT N3 · Conjunction",
+            reviewsCount: 184,
+            retention: "96.2%"
+        ),
+        GrammarPointItem(
+            id: "jlpt-kawakarana",
+            track: .jlpt,
+            title: "～かわからない",
+            badge: "JLPT N3 · Bunpro",
+            level: "JLPT N3",
+            pos: "Plain form + かどうかわからない",
+            srsStage: "SRS Stage 7",
+            srsStageNum: 7,
+            score: 100,
+            status: .mastered,
+            nuance: "Not knowing whether or not",
+            formality: "Standard",
+            usage: "Embeds an uncertain question or condition inside a statement of not knowing.",
+            construction: "Question word + plain form + かわからない / Plain form + かどうかわからない.",
+            examples: [
+                "明日雨が降るかどうかわからない。",
+                "彼がいつ来るかまだわからない。",
+            ],
+            meaningShort: "Not knowing whether or not · JLPT N3 · Embedded Question",
+            reviewsCount: 136,
+            retention: "93.5%"
+        ),
+        GrammarPointItem(
+            id: "jlpt-kuseni",
+            track: .jlpt,
+            title: "～くせに",
+            badge: "JLPT N3 · Bunpro",
+            level: "JLPT N3",
+            pos: "Plain form / Noun の + くせに",
+            srsStage: "SRS Stage 7",
+            srsStageNum: 7,
+            score: 100,
+            status: .mastered,
+            nuance: "Although, despite the fact that (criticism)",
+            formality: "Casual / Critical",
+            usage: "Expresses frustration, blame, or disapproval when someone acts inconsistently with their status or words.",
+            construction: "Verb / い-Adj + くせに; な-Adj + な + くせに; Noun + の + くせに.",
+            examples: [
+                "自分は何も知らないくせに、文句ばかり言う。",
+                "約束したくせに、来なかった。",
+            ],
+            meaningShort: "Although, despite the fact that (criticism) · JLPT N3 · Particle",
+            reviewsCount: 129,
+            retention: "91.0%"
+        ),
+        // TOEIC
+        GrammarPointItem(
+            id: "toeic-inspite",
+            track: .toeic,
+            title: "In spite of + Noun",
+            badge: "TOEIC 750 · Business",
+            level: "TOEIC 750",
+            pos: "In spite of + Noun / Gerund",
+            srsStage: "SRS Stage 5",
+            srsStageNum: 5,
+            score: 80,
+            status: .pending,
+            nuance: "Contrast connector (Part 5 & 6)",
+            formality: "Business / Formal",
+            usage: "Shows contrast before a noun phrase or gerund, unlike \"although\" or \"even though\" which take a full clause.",
+            construction: "In spite of + Noun / V-ing, + Main Clause.",
+            examples: [
+                "In spite of the heavy rain, the outdoor event started on time.",
+                "In spite of rising costs, profits remained steady.",
+            ],
+            meaningShort: "Contrast connector (Part 5 & 6) · TOEIC Business · Preposition",
+            reviewsCount: 94,
+            retention: "86.0%"
+        ),
+        GrammarPointItem(
+            id: "toeic-supposed",
+            track: .toeic,
+            title: "Be supposed to",
+            badge: "TOEIC 750 · Business",
+            level: "TOEIC 750",
+            pos: "Subject + be supposed to + V-base",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 65,
+            status: .pending,
+            nuance: "Expected obligation or schedule",
+            formality: "Standard Business",
+            usage: "Common in TOEIC Part 5 & 7 office schedules to express rules, arrangements, or expectations.",
+            construction: "am / is / are / was / were + supposed to + Base Verb.",
+            examples: [
+                "All staff are supposed to submit the report by Friday.",
+                "The courier is supposed to arrive before noon.",
+            ],
+            meaningShort: "Expected obligation or schedule · TOEIC · Modal Phrase",
+            reviewsCount: 78,
+            retention: "81.5%"
+        ),
+        GrammarPointItem(
+            id: "toeic-hadbetter",
+            track: .toeic,
+            title: "Had better + V-inf",
+            badge: "TOEIC 750 · Business",
+            level: "TOEIC 750",
+            pos: "Subject + had better + V-base",
+            srsStage: "Master",
+            srsStageNum: 7,
+            score: 92,
+            status: .mastered,
+            nuance: "Strong recommendation or warning",
+            formality: "Spoken / Advisory",
+            usage: "Conveys urgent advice where failing to act could lead to an undesirable result.",
+            construction: "Subject + had better (not) + Base Verb.",
+            examples: [
+                "We had better double-check the quarterly figures before the board meeting.",
+                "You had better not miss the morning shuttle.",
+            ],
+            meaningShort: "Strong recommendation or warning · TOEIC · Grammar",
+            reviewsCount: 110,
+            retention: "92.0%"
+        ),
+        // HSK
+        GrammarPointItem(
+            id: "hsk-budan",
+            track: .hsk,
+            title: "不但……而且……",
+            badge: "HSK 4 · Grammar",
+            level: "HSK 4",
+            pos: "不但 + Clause 1，而且 + Clause 2",
+            srsStage: "SRS Stage 5",
+            srsStageNum: 5,
+            score: 88,
+            status: .pending,
+            nuance: "Not only... but also...",
+            formality: "Standard",
+            usage: "Connects two progressive clauses where the second clause adds stronger emphasis or additional information.",
+            construction: "Subject + 不但 + A，而且 + B (if subjects differ, place 不但 before the first subject).",
+            examples: [
+                "她不但会说中文，而且写得很好。",
+                "这家店不但便宜，而且服务很好。",
+            ],
+            meaningShort: "Not only... but also... · HSK 4 · Conjunction",
+            reviewsCount: 88,
+            retention: "88.0%"
+        ),
+        GrammarPointItem(
+            id: "hsk-ba",
+            track: .hsk,
+            title: "把 + Obj + Verb",
+            badge: "HSK 4 · Grammar",
+            level: "HSK 4",
+            pos: "Subject + 把 + Object + Verb + Complement",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 64,
+            status: .pending,
+            nuance: "Disposal construction",
+            formality: "Standard",
+            usage: "Highlights how an action changes, moves, or handles a specific definite object.",
+            construction: "Subject + 把 + Definite Object + Verb + Result/Direction.",
+            examples: [
+                "请把门关上，外面风很大。",
+                "我把作业做完了。",
+            ],
+            meaningShort: "Disposal construction · HSK 4 · Sentence Structure",
+            reviewsCount: 74,
+            retention: "77.0%"
+        ),
+        GrammarPointItem(
+            id: "hsk-yuelaiyue",
+            track: .hsk,
+            title: "越来越……",
+            badge: "HSK 4 · Grammar",
+            level: "HSK 4",
+            pos: "Subject + 越来越 + Adj / Mental Verb",
+            srsStage: "Master",
+            srsStageNum: 7,
+            score: 90,
+            status: .mastered,
+            nuance: "More and more...",
+            formality: "Standard",
+            usage: "Expresses a gradual increase in degree over time.",
+            construction: "越来越 + Adjective (never add 很 before the adjective).",
+            examples: [
+                "天气越来越冷了，多穿点衣服。",
+                "现在城市里的公园越来越多了。",
+            ],
+            meaningShort: "More and more · HSK 4 · Adverbial",
+            reviewsCount: 105,
+            retention: "91.4%"
+        ),
+        // TOPIK
+        GrammarPointItem(
+            id: "topik-ppunman",
+            track: .topik,
+            title: "-(으)ㄹ 뿐만 아니라",
+            badge: "TOPIK II · Connector",
+            level: "TOPIK II",
+            pos: "Verb/Adj + -(으)ㄹ 뿐만 아니라",
+            srsStage: "SRS Stage 5",
+            srsStageNum: 5,
+            score: 80,
+            status: .pending,
+            nuance: "Not only... but also...",
+            formality: "Formal / Everyday",
+            usage: "Formal and everyday connector expressing addition in TOPIK II reading and writing.",
+            construction: "Stem ending in vowel + -ㄹ 뿐만 아니라; consonant + -을 뿐만 아니라.",
+            examples: [
+                "이 식당은 음식이 맛있을 뿐만 아니라 가격도 싸요.",
+                "그는 한국어뿐만 아니라 영어도 잘해요.",
+            ],
+            meaningShort: "Not only... but also... · TOPIK II · Connector",
+            reviewsCount: 68,
+            retention: "82.0%"
+        ),
+        GrammarPointItem(
+            id: "topik-barame",
+            track: .topik,
+            title: "-는 바람에",
+            badge: "TOPIK II · Cause",
+            level: "TOPIK II",
+            pos: "Verb + -는 바람에",
+            srsStage: "SRS Stage 3",
+            srsStageNum: 3,
+            score: 60,
+            status: .pending,
+            nuance: "Because of (unexpected outcome)",
+            formality: "Standard",
+            usage: "Explains a sudden or unintended cause that led to a negative result.",
+            construction: "Action Verb stem + -는 바람에 + Past/Negative clause.",
+            examples: [
+                "비가 오는 바람에 소풍을 못 갔어요.",
+                "늦잠을 자는 바람에 버스를 놓쳤어요.",
+            ],
+            meaningShort: "Because of (unintended result) · TOPIK II · Cause",
+            reviewsCount: 54,
+            retention: "74.5%"
+        ),
+        GrammarPointItem(
+            id: "topik-myeondoeda",
+            track: .topik,
+            title: "-(으)면 되다",
+            badge: "TOPIK II · Expression",
+            level: "TOPIK II",
+            pos: "Verb + -(으)면 되다",
+            srsStage: "Master",
+            srsStageNum: 7,
+            score: 92,
+            status: .mastered,
+            nuance: "All you need to do is...",
+            formality: "Standard",
+            usage: "Explains a sufficient condition to accomplish a task.",
+            construction: "Vowel stem + -면 되다; Consonant stem + -으면 되다.",
+            examples: [
+                "여기에 이름만 쓰면 됩니다.",
+                "궁금한 점이 있으면 언제든지 물어보면 돼요.",
+            ],
+            meaningShort: "All you need to do is... · TOPIK II · Expression",
+            reviewsCount: 91,
+            retention: "92.3%"
+        ),
+    ]
+
+    // Evidence: src/data/tracksData.ts DEFAULT_SAVED_IDS (L593-598)
+    public static let defaultSavedIds: [String] = [
+        "jlpt-wake",
+        "jlpt-zaru",
+        "jlpt-okagede",
+        "jlpt-kuseni",
+    ]
+
+    // Evidence: src/data/tracksData.ts FLASHCARDS_BY_TRACK (L600-623)
+    public static let flashcardsByTrack: [TrackKey: [FlashcardItem]] = [
+        .jlpt: [
+            FlashcardItem(id: "fc-j1", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 6", pattern: "～わけにはいかない", pos: "Verb + わけにはいかない", meaning: "Must not / Cannot afford to", nuance: "Moral obligation or social pressure prevents the action.", jp: "明日テストがあるので、今夜は寝るわけにはいかない。", en: "I have a test tomorrow, so I cannot afford to sleep tonight."),
+            FlashcardItem(id: "fc-j2", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 4", pattern: "～ざるを得ない", pos: "Verb (ない-stem) + ざるを得ない", meaning: "Have no choice but to", nuance: "Forced by circumstances to do something reluctantly.", jp: "雨がひどいので、試合は中止せざるを得ない。", en: "Because the rain is heavy, we have no choice but to cancel the match."),
+            FlashcardItem(id: "fc-j3", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 3", pattern: "にかかっている", pos: "Noun + にかかっている", meaning: "Depending on / To hinge upon", nuance: "Outcome relies completely on a decisive factor.", jp: "チームの勝利は、次の試合にかかっている。", en: "The team’s victory hinges on the next game."),
+            FlashcardItem(id: "fc-j4", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 5", pattern: "～っこない", pos: "Verb (ます-stem) + っこない", meaning: "No chance of / Definitely not", nuance: "Casual expression of strong impossibility.", jp: "こんな難しい漢字、一日で覚えられっこない。", en: "There is no way I can memorize such difficult kanji in one day."),
+            FlashcardItem(id: "fc-j5", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 8", pattern: "～おかげで", pos: "Noun / Verb + おかげで", meaning: "Thanks to / Because of", nuance: "Used when attributing a positive outcome.", jp: "先生のおかげで、JLPT N3に合格できました。", en: "Thanks to my teacher, I was able to pass JLPT N3."),
+        ],
+        .toeic: [
+            FlashcardItem(id: "fc-t1", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Business", pattern: "In spite of + Noun", pos: "Prepositional Phrase", meaning: "Regardless of / Despite", nuance: "Followed by a noun or gerund, never a full clause.", jp: "In spite of the delay, the conference started smoothly.", en: "Despite the delay, the conference started smoothly."),
+            FlashcardItem(id: "fc-t2", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Grammar", pattern: "Be supposed to", pos: "Modal Expression", meaning: "Expected or required to", nuance: "Common in TOEIC Part 5 & 7 office schedules.", jp: "All staff are supposed to submit the report by Friday.", en: "All staff are expected to submit the report by Friday."),
+            FlashcardItem(id: "fc-t3", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Vocab", pattern: "Tentative", pos: "Adjective", meaning: "Not certain or fixed; provisional", nuance: "Frequently paired with schedule, date, or agreement.", jp: "We have a tentative meeting scheduled for next Tuesday.", en: "We have a provisional meeting scheduled for next Tuesday."),
+        ],
+        .hsk: [
+            FlashcardItem(id: "fc-h1", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Grammar", pattern: "不但……而且……", pos: "Conjunction Pair", meaning: "Not only... but also...", nuance: "Connects two progressive clauses with increasing emphasis.", jp: "她不但会说中文，而且写得很好。", en: "She not only speaks Chinese, but also writes very well."),
+            FlashcardItem(id: "fc-h2", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Structure", pattern: "把 + Object + Verb", pos: "Disposal Sentence", meaning: "Indicates handling or changing an object", nuance: "Object must be definite and placed before the verb.", jp: "请把门关上，外面风很大。", en: "Please close the door; it is very windy outside."),
+            FlashcardItem(id: "fc-h3", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Adverb", pattern: "越来越……", pos: "Adverbial Phrase", meaning: "More and more...", nuance: "Expresses gradual change over time.", jp: "天气越来越冷了，多穿点衣服。", en: "The weather is getting colder and colder; wear more clothes."),
+        ],
+        .topik: [
+            FlashcardItem(id: "fc-k1", track: .topik, lang: "ko-KR", stage: "TOPIK II · Connector", pattern: "-(으)ㄹ 뿐만 아니라", pos: "Verb/Adj + -(으)ㄹ 뿐만 아니라", meaning: "Not only... but also...", nuance: "Used in formal writing and TOPIK II reading.", jp: "이 식당은 음식이 맛있을 뿐만 아니라 가격도 싸요.", en: "This restaurant is not only delicious but also affordable."),
+            FlashcardItem(id: "fc-k2", track: .topik, lang: "ko-KR", stage: "TOPIK II · Cause", pattern: "-는 바람에", pos: "Verb + -는 바람에", meaning: "Because of (unexpected outcome)", nuance: "Usually followed by a negative or unintended result.", jp: "비가 오는 바람에 소풍을 못 갔어요.", en: "Because it rained, we could not go on the picnic."),
+            FlashcardItem(id: "fc-k3", track: .topik, lang: "ko-KR", stage: "TOPIK II · Expression", pattern: "-(으)면 되다", pos: "Verb + -(으)면 되다", meaning: "All you need to do is...", nuance: "Explains a sufficient condition.", jp: "여기에 이름만 쓰면 됩니다.", en: "All you need to do is write your name here."),
+        ],
+    ]
+
+    // Evidence: src/data/tracksData.ts SRS_ITEMS_BY_TRACK (L625-643)
+    public static let srsItemsByTrack: [TrackKey: [SRSPromptItem]] = [
+        .jlpt: [
+            SRSPromptItem(id: "srs-j1", grammarId: "jlpt-wake", stage: "SRS Stage 4 · Verb", before: "明日テストがあるので、今夜は寝る", blank: "わけにはいかない", after: "。", en: "I have a test tomorrow, so I cannot afford to sleep tonight.", hint: "Moral obligation or social pressure prevents the action.", speech: "明日テストがあるので、今夜は寝るわけにはいかない。"),
+            SRSPromptItem(id: "srs-j2", grammarId: "jlpt-zaru", stage: "SRS Stage 5 · Verb", before: "雨がひどいので、試合は中止せ", blank: "ざるを得ない", after: "。", en: "Because the rain is heavy, we have no choice but to cancel.", hint: "Forced by circumstances.", speech: "雨がひどいので、試合は中止せざるを得ない。"),
+            SRSPromptItem(id: "srs-j3", grammarId: "jlpt-okagede", stage: "SRS Stage 6 · Conjunction", before: "先生の", blank: "おかげで", after: "、JLPT N3に合格できました。", en: "Thanks to my teacher, I was able to pass JLPT N3.", hint: "Attribute a positive result with gratitude.", speech: "先生のおかげで、JLPT N3に合格できました。"),
+        ],
+        .toeic: [
+            SRSPromptItem(id: "srs-t1", grammarId: "toeic-inspite", stage: "SRS Stage 4 · Connector", before: "", blank: "In spite of", after: " the delay, the meeting started on time.", en: "Despite the delay, the meeting started on time.", hint: "Followed by a noun phrase.", speech: "In spite of the delay, the meeting started on time."),
+            SRSPromptItem(id: "srs-t2", grammarId: "toeic-supposed", stage: "SRS Stage 5 · Modal", before: "All staff are ", blank: "supposed to", after: " submit reports by Friday.", en: "All staff are expected to submit reports by Friday.", hint: "Expected schedule or duty.", speech: "All staff are supposed to submit reports by Friday."),
+        ],
+        .hsk: [
+            SRSPromptItem(id: "srs-h1", grammarId: "hsk-budan", stage: "SRS Stage 4 · Conjunction", before: "她", blank: "不但", after: "会说中文，而且写得很好。", en: "She not only speaks Chinese, but also writes very well.", hint: "Paired with 而且 (not only... but also...).", speech: "她不但会说中文，而且写得很好。"),
+            SRSPromptItem(id: "srs-h2", grammarId: "hsk-yuelaiyue", stage: "SRS Stage 5 · Adverb", before: "天气", blank: "越来越", after: "冷了，多穿点衣服。", en: "The weather is getting colder and colder.", hint: "Gradual change over time.", speech: "天气越来越冷了，多穿点衣服。"),
+        ],
+        .topik: [
+            SRSPromptItem(id: "srs-k1", grammarId: "topik-barame", stage: "SRS Stage 4 · Cause", before: "비가 오는 ", blank: "바람에", after: " 소풍을 못 갔어요.", en: "Because it rained, we could not go on the picnic.", hint: "Unintended negative result.", speech: "비가 오는 바람에 소풍을 못 갔어요."),
+            SRSPromptItem(id: "srs-k2", grammarId: "topik-ppunman", stage: "SRS Stage 5 · Connector", before: "이 식당은 맛있을 ", blank: "뿐만 아니라", after: " 가격도 싸요.", en: "This restaurant is not only delicious but also affordable.", hint: "Not only... but also...", speech: "이 식당은 맛있을 뿐만 아니라 가격도 싸요."),
+        ],
+    ]
+
+    // Evidence: src/data/tracksData.ts QUIZZES_BY_TRACK (L645-684)
+    public static let quizzesByTrack: [TrackKey: TrackQuizzes] = [
+        .jlpt: TrackQuizzes(
+            daily: [
+                QuizQuestion(cat: "Verb Conjugation", prompt: "明日テストがあるので、今夜は寝る（　　）。", en: "I have a test tomorrow, so I cannot afford to sleep tonight.", options: ["わけにはいかない", "おかげで", "っこない", "くせに"], answer: 0),
+                QuizQuestion(cat: "Particles & Conjunctions", prompt: "先生の（　　）、JLPT N3に合格できました。", en: "Thanks to my teacher, I was able to pass JLPT N3.", options: ["せいで", "おかげで", "くせに", "ばかりに"], answer: 1),
+                QuizQuestion(cat: "Nuance", prompt: "こんな難しい漢字、一日で覚えられ（　　）。", en: "There is no way I can memorize such difficult kanji in one day.", options: ["ざるを得ない", "わけにはいかない", "っこない", "にかかっている"], answer: 2),
+            ],
+            mini: [
+                QuizQuestion(cat: "Rapid Check", prompt: "雨がひどいので、試合は中止せ（　　）。", en: "Because the rain is heavy, we have no choice but to cancel.", options: ["ざるを得ない", "っこない", "おかげで", "くせに"], answer: 0),
+                QuizQuestion(cat: "Rapid Check", prompt: "チームの勝利は、次の試合に（　　）。", en: "The team’s victory hinges on the next game.", options: ["わけにはいかない", "かかっている", "かわからない", "ざるを得ない"], answer: 1),
+            ]
+        ),
+        .toeic: TrackQuizzes(
+            daily: [
+                QuizQuestion(cat: "TOEIC Part 5 · Preposition", prompt: "_______ the heavy rain, the outdoor event was not canceled.", en: "Choose the best connector before a noun phrase.", options: ["In spite of", "Although", "Even though", "Because"], answer: 0),
+                QuizQuestion(cat: "TOEIC Part 5 · Word Form", prompt: "All employees are _______ to attend the safety briefing.", en: "Passive obligation structure.", options: ["require", "required", "requiring", "requirement"], answer: 1),
+            ],
+            mini: [
+                QuizQuestion(cat: "Business Vocab", prompt: "The committee reached a _______ agreement on the budget.", en: "Provisional / not final yet.", options: ["tentative", "tentatively", "tentation", "tent"], answer: 0),
+            ]
+        ),
+        .hsk: TrackQuizzes(
+            daily: [
+                QuizQuestion(cat: "HSK 4 · Conjunction", prompt: "她_______会说中文，而且写得很好。", en: "She not only speaks Chinese, but also writes well.", options: ["不但", "虽然", "因为", "所以"], answer: 0),
+                QuizQuestion(cat: "HSK 4 · Sentence Order", prompt: "请_______门关上，外面风很大。", en: "Please close the door; it is windy outside.", options: ["被", "把", "让", "给"], answer: 1),
+            ],
+            mini: [
+                QuizQuestion(cat: "Rapid Check", prompt: "天气_______冷了，多穿点衣服。", en: "The weather is getting colder and colder.", options: ["越来越", "一边", "还是", "虽然"], answer: 0),
+            ]
+        ),
+        .topik: TrackQuizzes(
+            daily: [
+                QuizQuestion(cat: "TOPIK II · Cause", prompt: "비가 오는 _______ 소풍을 못 갔어요.", en: "Because it rained, we could not go on the picnic.", options: ["바람에", "뿐만 아니라", "면 되다", "덕분에"], answer: 0),
+                QuizQuestion(cat: "TOPIK II · Connector", prompt: "이 식당은 맛있을 _______ 가격도 싸요.", en: "This restaurant is not only delicious but also cheap.", options: ["바람에", "뿐만 아니라", "기 때문에", "거나"], answer: 1),
+            ],
+            mini: [
+                QuizQuestion(cat: "Rapid Check", prompt: "여기에 이름만 쓰면 _______.", en: "All you need to do is write your name here.", options: ["됩니다", "바람입니다", "뿐입니다", "안 됩니다"], answer: 0),
+            ]
+        ),
+    ]
+
+    // Evidence: src/data/tracksData.ts NEWS_BY_TRACK (L686-973)
+    public static let newsByTrack: [TrackKey: [NewsArticle]] = [
+        .jlpt: [
+            NewsArticle(
+                id: "news-jlpt-1",
+                track: .jlpt,
+                lang: "ja-JP",
+                badge: "Today's Read · JLPT N3",
+                date: "Dec 8",
+                readTime: "3 min",
+                titleSegments: [
+                    NewsSegment(text: "日本", ruby: "にほん"),
+                    NewsSegment(text: "の"),
+                    NewsSegment(text: "鉄道", ruby: "てつどう"),
+                    NewsSegment(text: "とキャッシュレス"),
+                    NewsSegment(text: "化", ruby: "か"),
+                ],
+                paragraphs: [
+                    [
+                        NewsSegment(text: "最近", ruby: "さいきん"),
+                        NewsSegment(text: "、ICカードの"),
+                        NewsSegment(
+                            text: "おかげで",
+                            dictWord: NewsDictWord(word: "おかげで", reading: "お陰で · okagede", meaning: "Thanks to, because of (positive)"),
+                            grammarId: "jlpt-okagede"
+                        ),
+                        NewsSegment(text: "、"),
+                        NewsSegment(
+                            text: "切符",
+                            ruby: "きっぷ",
+                            dictWord: NewsDictWord(word: "切符", reading: "きっぷ · kippu", meaning: "Ticket (train, bus)")
+                        ),
+                        NewsSegment(text: "を"),
+                        NewsSegment(text: "買", ruby: "か"),
+                        NewsSegment(text: "わずに"),
+                        NewsSegment(text: "電車", ruby: "でんしゃ"),
+                        NewsSegment(text: "に"),
+                        NewsSegment(text: "乗", ruby: "の"),
+                        NewsSegment(text: "る"),
+                        NewsSegment(text: "人", ruby: "ひと"),
+                        NewsSegment(text: "が"),
+                        NewsSegment(text: "増", ruby: "ふ"),
+                        NewsSegment(text: "えています。"),
+                    ],
+                    [
+                        NewsSegment(text: "しかし、"),
+                        NewsSegment(text: "安全", ruby: "あんぜん"),
+                        NewsSegment(text: "のため、"),
+                        NewsSegment(text: "駅員", ruby: "えきいん"),
+                        NewsSegment(text: "は"),
+                        NewsSegment(
+                            text: "点検",
+                            ruby: "てんけん",
+                            dictWord: NewsDictWord(word: "点検", reading: "てんけん · tenken", meaning: "Inspection, maintenance check")
+                        ),
+                        NewsSegment(text: "を"),
+                        NewsSegment(text: "休", ruby: "やす"),
+                        NewsSegment(text: "む"),
+                        NewsSegment(
+                            text: "わけにはいかない",
+                            dictWord: NewsDictWord(word: "わけにはいかない", reading: "wake ni wa ikanai", meaning: "Must not / Cannot afford to"),
+                            grammarId: "jlpt-wake"
+                        ),
+                        NewsSegment(text: "と"),
+                        NewsSegment(text: "話", ruby: "はな"),
+                        NewsSegment(text: "しています。"),
+                    ],
+                ],
+                translation: "Recently, thanks to IC cards, more people ride trains without buying paper tickets. However, for safety, station staff say they cannot afford to skip inspections.",
+                speech: "日本の鉄道とキャッシュレス化。最近、ICカードのおかげで、切符を買わずに電車に乗る人が増えています。しかし、安全のため、駅員は点検を休むわけにはいかないと話しています。",
+                grammarIds: ["jlpt-okagede", "jlpt-wake"]
+            ),
+            NewsArticle(
+                id: "news-jlpt-2",
+                track: .jlpt,
+                lang: "ja-JP",
+                badge: "Dec 7 · 4 N3 grammar points",
+                date: "Dec 7",
+                readTime: "4 min",
+                titleSegments: [
+                    NewsSegment(text: "東京", ruby: "とうきょう"),
+                    NewsSegment(text: "の"),
+                    NewsSegment(text: "新", ruby: "あたら"),
+                    NewsSegment(text: "しい"),
+                    NewsSegment(text: "図書館", ruby: "としょかん"),
+                    NewsSegment(text: "が"),
+                    NewsSegment(text: "開館", ruby: "かいかん"),
+                ],
+                paragraphs: [
+                    [
+                        NewsSegment(text: "先週", ruby: "せんしゅう"),
+                        NewsSegment(text: "、"),
+                        NewsSegment(text: "駅前", ruby: "えきまえ"),
+                        NewsSegment(text: "に"),
+                        NewsSegment(text: "静", ruby: "しず"),
+                        NewsSegment(text: "かな"),
+                        NewsSegment(
+                            text: "図書館",
+                            ruby: "としょかん",
+                            dictWord: NewsDictWord(word: "図書館", reading: "としょかん · toshokan", meaning: "Library")
+                        ),
+                        NewsSegment(text: "が"),
+                        NewsSegment(text: "開館", ruby: "かいかん"),
+                        NewsSegment(text: "しました。"),
+                        NewsSegment(text: "夜遅", ruby: "よるおそ"),
+                        NewsSegment(text: "くまで"),
+                        NewsSegment(text: "開", ruby: "ひら"),
+                        NewsSegment(text: "いている"),
+                        NewsSegment(
+                            text: "おかげで",
+                            dictWord: NewsDictWord(word: "おかげで", reading: "okagede", meaning: "Thanks to"),
+                            grammarId: "jlpt-okagede"
+                        ),
+                        NewsSegment(text: "、"),
+                        NewsSegment(text: "仕事帰り", ruby: "しごとがえ"),
+                        NewsSegment(text: "の"),
+                        NewsSegment(text: "会社員", ruby: "かいしゃいん"),
+                        NewsSegment(text: "もよく"),
+                        NewsSegment(text: "利用", ruby: "りよう"),
+                        NewsSegment(text: "しています。"),
+                    ],
+                ],
+                translation: "Last week, a quiet library opened in front of the station. Thanks to staying open late at night, office workers returning from work also use it frequently.",
+                speech: "東京の新しい図書館が開館。先週、駅前に静かな図書館が開館しました。夜遅くまで開いているおかげで、仕事帰りの会社員もよく利用しています。",
+                grammarIds: ["jlpt-okagede"]
+            ),
+            NewsArticle(
+                id: "news-jlpt-3",
+                track: .jlpt,
+                lang: "ja-JP",
+                badge: "Dec 6 · 3 N3 grammar points",
+                date: "Dec 6",
+                readTime: "3 min",
+                titleSegments: [
+                    NewsSegment(text: "冬", ruby: "ふゆ"),
+                    NewsSegment(text: "の"),
+                    NewsSegment(text: "省エネ", ruby: "しょうえね"),
+                    NewsSegment(text: "対策", ruby: "たいさく"),
+                    NewsSegment(text: "について"),
+                ],
+                paragraphs: [
+                    [
+                        NewsSegment(text: "今年", ruby: "ことし"),
+                        NewsSegment(text: "の"),
+                        NewsSegment(text: "冬", ruby: "ふゆ"),
+                        NewsSegment(text: "は"),
+                        NewsSegment(text: "電気代", ruby: "でんきだい"),
+                        NewsSegment(text: "が"),
+                        NewsSegment(text: "高", ruby: "たか"),
+                        NewsSegment(text: "いため、"),
+                        NewsSegment(text: "家庭", ruby: "かてい"),
+                        NewsSegment(text: "でも"),
+                        NewsSegment(
+                            text: "節電",
+                            ruby: "せつでん",
+                            dictWord: NewsDictWord(word: "節電", reading: "せつでん · setsuden", meaning: "Saving electricity")
+                        ),
+                        NewsSegment(text: "せ"),
+                        NewsSegment(
+                            text: "ざるを得ない",
+                            dictWord: NewsDictWord(word: "ざるを得ない", reading: "zaru wo enai", meaning: "Have no choice but to"),
+                            grammarId: "jlpt-zaru"
+                        ),
+                        NewsSegment(text: "という"),
+                        NewsSegment(text: "声", ruby: "こえ"),
+                        NewsSegment(text: "が"),
+                        NewsSegment(text: "多", ruby: "おお"),
+                        NewsSegment(text: "いです。"),
+                    ],
+                ],
+                translation: "Because electricity bills are high this winter, many households say they have no choice but to conserve power.",
+                speech: "冬の省エネ対策について。今年の冬は電気代が高いため、家庭でも節電せざるを得ないという声が多いです。",
+                grammarIds: ["jlpt-zaru"]
+            ),
+        ],
+        .toeic: [
+            NewsArticle(
+                id: "news-toeic-1",
+                track: .toeic,
+                lang: "en-US",
+                badge: "Today's Read · TOEIC 750",
+                date: "Dec 8",
+                readTime: "3 min",
+                titleSegments: [NewsSegment(text: "Remote Work Shifts Urban Office Demand")],
+                paragraphs: [
+                    [
+                        NewsSegment(
+                            text: "In spite of",
+                            dictWord: NewsDictWord(word: "In spite of", reading: "/ɪn spaɪt əv/", meaning: "Regardless of / Despite (+ Noun/Gerund)"),
+                            grammarId: "toeic-inspite"
+                        ),
+                        NewsSegment(text: " rising commercial rents, many tech firms are adopting flexible hybrid schedules."),
+                    ],
+                    [
+                        NewsSegment(text: "Managers are "),
+                        NewsSegment(
+                            text: "supposed to",
+                            dictWord: NewsDictWord(word: "supposed to", reading: "be supposed to + V", meaning: "Expected or required to"),
+                            grammarId: "toeic-supposed"
+                        ),
+                        NewsSegment(text: " finalize "),
+                        NewsSegment(
+                            text: "tentative",
+                            dictWord: NewsDictWord(word: "tentative", reading: "/ˈtentətɪv/", meaning: "Provisional, not fixed yet")
+                        ),
+                        NewsSegment(text: " Q3 budgets before Friday."),
+                    ],
+                ],
+                translation: "Despite rising commercial office rents, many technology companies are implementing flexible hybrid work schedules. Department managers are expected to finalize provisional Q3 budgets prior to Friday.",
+                speech: "Remote work shifts urban office demand. In spite of rising commercial rents, many tech firms are adopting flexible hybrid schedules. Managers are supposed to finalize tentative Q3 budgets before Friday.",
+                grammarIds: ["toeic-inspite", "toeic-supposed"]
+            ),
+        ],
+        .hsk: [
+            NewsArticle(
+                id: "news-hsk-1",
+                track: .hsk,
+                lang: "zh-CN",
+                badge: "Today's Read · HSK 4",
+                date: "Dec 8",
+                readTime: "3 min",
+                titleSegments: [NewsSegment(text: "城市公园的新变化")],
+                paragraphs: [
+                    [
+                        NewsSegment(text: "现在城市里的公园"),
+                        NewsSegment(
+                            text: "越来越",
+                            dictWord: NewsDictWord(word: "越来越", reading: "yuè lái yuè", meaning: "More and more..."),
+                            grammarId: "hsk-yuelaiyue"
+                        ),
+                        NewsSegment(text: "多，周末去"),
+                        NewsSegment(
+                            text: "散步",
+                            dictWord: NewsDictWord(word: "散步", reading: "sànbù", meaning: "To take a walk")
+                        ),
+                        NewsSegment(text: "的人也多了。"),
+                    ],
+                    [
+                        NewsSegment(text: "大家"),
+                        NewsSegment(
+                            text: "不但",
+                            dictWord: NewsDictWord(word: "不但……而且……", reading: "bùdàn... érqiě...", meaning: "Not only... but also..."),
+                            grammarId: "hsk-budan"
+                        ),
+                        NewsSegment(text: "可以在那里跑步，而且可以和朋友聊天。"),
+                    ],
+                ],
+                translation: "Nowadays there are more and more parks in the city, and more people go for walks on weekends. Everyone can not only jog there, but also chat with friends.",
+                speech: "城市公园的新变化。现在城市里的公园越来越多，周末去散步的人也多了。大家不但可以在那里跑步，而且可以和朋友聊天。",
+                grammarIds: ["hsk-yuelaiyue", "hsk-budan"]
+            ),
+        ],
+        .topik: [
+            NewsArticle(
+                id: "news-topik-1",
+                track: .topik,
+                lang: "ko-KR",
+                badge: "Today's Read · TOPIK II",
+                date: "Dec 8",
+                readTime: "3 min",
+                titleSegments: [NewsSegment(text: "대중교통 이용과 친환경 생활")],
+                paragraphs: [
+                    [
+                        NewsSegment(text: "요즘 "),
+                        NewsSegment(
+                            text: "환경 보호",
+                            dictWord: NewsDictWord(word: "환경 보호", reading: "hwangyeong boho", meaning: "Environmental protection")
+                        ),
+                        NewsSegment(text: "를 위해 지하철을 이용하는 사람이 많습니다. 지하철은 빠를 "),
+                        NewsSegment(
+                            text: "뿐만 아니라",
+                            dictWord: NewsDictWord(word: "-(으)ㄹ 뿐만 아니라", reading: "ppunman anira", meaning: "Not only... but also..."),
+                            grammarId: "topik-ppunman"
+                        ),
+                        NewsSegment(text: " 시간도 정확합니다."),
+                    ],
+                ],
+                translation: "Recently many people use the subway to protect the environment. Not only is the subway fast, but it is also punctual.",
+                speech: "대중교통 이용과 친환경 생활. 요즘 환경 보호를 위해 지하철을 이용하는 사람이 많습니다. 지하철은 빠를 뿐만 아니라 시간도 정확합니다.",
+                grammarIds: ["topik-ppunman"]
+            ),
+        ],
+    ]
+
+    // Evidence: src/data/tracksData.ts KANJI_VOCAB_BY_TRACK (L975-1031)
+    public static let kanjiVocabByTrack: [TrackKey: TrackKanjiVocab] = [
+        .jlpt: TrackKanjiVocab(
+            chars: [
+                CharPracticeItem(ch: "鉄", meaning: "Iron / Railway", readings: "On: テツ · Kun: くろがね · 13 strokes", speak: "てつ"),
+                CharPracticeItem(ch: "駅", meaning: "Train Station", readings: "On: エキ · 14 strokes", speak: "えき"),
+                CharPracticeItem(ch: "届", meaning: "Deliver / Reach", readings: "On: カイ · Kun: とど(ける) · 8 strokes", speak: "とどける"),
+                CharPracticeItem(ch: "信", meaning: "Believe / Trust", readings: "On: シン · 9 strokes", speak: "しんじる"),
+            ],
+            vocab: [
+                VocabItem(word: "鉄道（てつどう）", sub: "Railroad, railway · Noun", speak: "てつどう", raw: "鉄道", reading: "てつどう", meaning: "Railway"),
+                VocabItem(word: "切符（きっぷ）", sub: "Ticket (train/bus) · Noun", speak: "きっぷ", raw: "切符", reading: "きっぷ", meaning: "Ticket"),
+                VocabItem(word: "点検（てんけん）", sub: "Inspection, check · Suru-verb", speak: "てんけん", raw: "点検", reading: "てんけん", meaning: "Inspection"),
+            ]
+        ),
+        .toeic: TrackKanjiVocab(
+            chars: [
+                CharPracticeItem(ch: "KPI", meaning: "Key Performance Indicator", readings: "Business Metric · Abbreviation", speak: "Key performance indicator"),
+                CharPracticeItem(ch: "ROI", meaning: "Return on Investment", readings: "Finance · Abbreviation", speak: "Return on investment"),
+                CharPracticeItem(ch: "ETA", meaning: "Estimated Time of Arrival", readings: "Logistics · Abbreviation", speak: "Estimated time of arrival"),
+                CharPracticeItem(ch: "B2B", meaning: "Business to Business", readings: "Commerce · Abbreviation", speak: "Business to business"),
+            ],
+            vocab: [
+                VocabItem(word: "Tentative", sub: "Not fixed; provisional · Adj", speak: "Tentative", raw: "Tentative", reading: "/ˈtentətɪv/", meaning: "Provisional, not final"),
+                VocabItem(word: "Itinerary", sub: "Planned travel route · Noun", speak: "Itinerary", raw: "Itinerary", reading: "/aɪˈtɪnəreri/", meaning: "Planned travel route"),
+                VocabItem(word: "Reimburse", sub: "Repay expenses · Verb", speak: "Reimburse", raw: "Reimburse", reading: "/ˌriːɪmˈbɜːrs/", meaning: "Repay expenses"),
+            ]
+        ),
+        .hsk: TrackKanjiVocab(
+            chars: [
+                CharPracticeItem(ch: "铁", meaning: "Iron / Subway", readings: "tiě · 10 strokes", speak: "铁"),
+                CharPracticeItem(ch: "站", meaning: "Station / Stand", readings: "zhàn · 10 strokes", speak: "站"),
+                CharPracticeItem(ch: "信", meaning: "Letter / Trust", readings: "xìn · 9 strokes", speak: "信"),
+                CharPracticeItem(ch: "电", meaning: "Electricity", readings: "diàn · 5 strokes", speak: "电"),
+            ],
+            vocab: [
+                VocabItem(word: "地铁 (dìtiě)", sub: "Subway, metro · Noun", speak: "地铁", raw: "地铁", reading: "dìtiě", meaning: "Subway, metro"),
+                VocabItem(word: "打算 (dǎsuàn)", sub: "Plan, intend · Verb/Noun", speak: "打算", raw: "打算", reading: "dǎsuàn", meaning: "Plan, intend"),
+                VocabItem(word: "决定 (juédìng)", sub: "Decide, decision · Verb", speak: "决定", raw: "决定", reading: "juédìng", meaning: "Decide, decision"),
+            ]
+        ),
+        .topik: TrackKanjiVocab(
+            chars: [
+                CharPracticeItem(ch: "한", meaning: "Korea / Great", readings: "ㅎ + ㅏ + ㄴ (han)", speak: "한"),
+                CharPracticeItem(ch: "글", meaning: "Writing / Script", readings: "ㄱ + ㅡ + ㄹ (geul)", speak: "글"),
+                CharPracticeItem(ch: "역", meaning: "Station", readings: "ㅇ + ㅕ + ㄱ (yeok)", speak: "역"),
+                CharPracticeItem(ch: "약", meaning: "Promise / Medicine", readings: "ㅇ + ㅑ + ㄱ (yak)", speak: "약"),
+            ],
+            vocab: [
+                VocabItem(word: "지하철 (jihacheol)", sub: "Subway · Noun", speak: "지하철", raw: "지하철", reading: "jihacheol", meaning: "Subway"),
+                VocabItem(word: "약속 (yaksok)", sub: "Promise, appointment · Noun", speak: "약속", raw: "약속", reading: "yaksok", meaning: "Promise, appointment"),
+                VocabItem(word: "결정 (gyeoljeong)", sub: "Decision · Noun", speak: "결정", raw: "결정", reading: "gyeoljeong", meaning: "Decision"),
+            ]
+        ),
+    ]
+
+    // Evidence: src/data/tracksData.ts LISTENING_BY_TRACK (L1033-1090) + src/views/ListeningView.tsx EXTRA_LISTENING_TRACKS (L10-67)
+    public static let listeningByTrack: [TrackKey: [ListeningExercise]] = [
+        .jlpt: [
+            ListeningExercise(
+                badge: "JLPT N3 · Track 04",
+                topic: "Station Conversation",
+                native: "「明日テストがあるので、今夜は寝るわけにはいかないんです。」",
+                trans: "\"Because I have a test tomorrow, I can't afford to sleep tonight.\"",
+                speech: "明日テストがあるので、今夜は寝るわけにはいかないんです。",
+                q: "Why won't the speaker sleep tonight?",
+                opts: [
+                    ListeningOption(text: "A. They have a test tomorrow", ok: true),
+                    ListeningOption(text: "B. They missed the last train", ok: false),
+                    ListeningOption(text: "C. They are working overtime", ok: false),
+                ],
+                shadow: "今夜は寝るわけにはいかない。"
+            ),
+            ListeningExercise(
+                badge: "JLPT N3 · Track 05",
+                topic: "Library Announcement",
+                native: "「先生のおかげで、今年の試験に無事合格することができました。」",
+                trans: "\"Thanks to my teacher, I was able to safely pass this year’s exam.\"",
+                speech: "先生のおかげで、今年の試験に無事合格することができました。",
+                q: "Why did the speaker pass the exam?",
+                opts: [
+                    ListeningOption(text: "A. Thanks to their teacher’s help", ok: true),
+                    ListeningOption(text: "B. They studied abroad for a year", ok: false),
+                    ListeningOption(text: "C. The exam was postponed", ok: false),
+                ],
+                shadow: "先生のおかげで、試験に合格できました。"
+            ),
+        ],
+        .toeic: [
+            ListeningExercise(
+                badge: "TOEIC Part 3 · Track 12",
+                topic: "Office Schedule",
+                native: "\"In spite of the delay, all staff are supposed to join the 3 PM briefing.\"",
+                trans: "\"Despite the delay, all staff are required to join the 3:00 PM briefing.\"",
+                speech: "In spite of the delay, all staff are supposed to join the 3 PM briefing.",
+                q: "When will the staff briefing take place?",
+                opts: [
+                    ListeningOption(text: "A. At 3:00 PM", ok: true),
+                    ListeningOption(text: "B. Tomorrow morning", ok: false),
+                    ListeningOption(text: "C. It was canceled", ok: false),
+                ],
+                shadow: "All staff are supposed to join the briefing."
+            ),
+            ListeningExercise(
+                badge: "TOEIC Part 4 · Track 15",
+                topic: "Quarterly Briefing",
+                native: "\"We had better finalize the tentative itinerary before the client arrives.\"",
+                trans: "\"We should strongly make sure to finalize the provisional schedule before the client gets here.\"",
+                speech: "We had better finalize the tentative itinerary before the client arrives.",
+                q: "What should the team finalize?",
+                opts: [
+                    ListeningOption(text: "A. The tentative itinerary", ok: true),
+                    ListeningOption(text: "B. The cafeteria menu", ok: false),
+                    ListeningOption(text: "C. The parking permits", ok: false),
+                ],
+                shadow: "We had better finalize the tentative itinerary."
+            ),
+        ],
+        .hsk: [
+            ListeningExercise(
+                badge: "HSK 4 · Track 08",
+                topic: "Daily Weather",
+                native: "「天气越来越冷了，请把窗户关上吧。」",
+                trans: "\"The weather is getting colder and colder; please close the window.\"",
+                speech: "天气越来越冷了，请把窗户关上吧。",
+                q: "What does the speaker ask you to do?",
+                opts: [
+                    ListeningOption(text: "A. Close the window", ok: true),
+                    ListeningOption(text: "B. Turn on the fan", ok: false),
+                    ListeningOption(text: "C. Go outside for a walk", ok: false),
+                ],
+                shadow: "天气越来越冷了，请把窗户关上。"
+            ),
+            ListeningExercise(
+                badge: "HSK 4 · Track 09",
+                topic: "Restaurant Review",
+                native: "「这家店不但便宜，而且服务态度也非常好。」",
+                trans: "\"This restaurant is not only affordable, but the service attitude is also very good.\"",
+                speech: "这家店不但便宜，而且服务态度也非常好。",
+                q: "What does the speaker praise about the restaurant?",
+                opts: [
+                    ListeningOption(text: "A. Both low prices and great service", ok: true),
+                    ListeningOption(text: "B. It is open 24 hours", ok: false),
+                    ListeningOption(text: "C. It is right next to the airport", ok: false),
+                ],
+                shadow: "这家店不但便宜，而且服务很好。"
+            ),
+        ],
+        .topik: [
+            ListeningExercise(
+                badge: "TOPIK II · Track 05",
+                topic: "Weekend Plan",
+                native: "「비가 오는 바람에 오늘 소풍을 못 갔어요.」",
+                trans: "\"Because it rained, we could not go on the picnic today.\"",
+                speech: "비가 오는 바람에 오늘 소풍을 못 갔어요.",
+                q: "Why could they not go on the picnic?",
+                opts: [
+                    ListeningOption(text: "A. Because it rained", ok: true),
+                    ListeningOption(text: "B. Because the bus was full", ok: false),
+                    ListeningOption(text: "C. Because they woke up late", ok: false),
+                ],
+                shadow: "비가 오는 바람에 소풍을 못 갔어요."
+            ),
+            ListeningExercise(
+                badge: "TOPIK II · Track 06",
+                topic: "Campus Cafe",
+                native: "「이 식당은 음식이 맛있을 뿐만 아니라 가격도 싸서 학생들에게 인기가 많아요.」",
+                trans: "\"This restaurant is not only delicious but also affordable, so it is popular with students.\"",
+                speech: "이 식당은 음식이 맛있을 뿐만 아니라 가격도 싸서 학생들에게 인기가 많아요.",
+                q: "Why is the restaurant popular with students?",
+                opts: [
+                    ListeningOption(text: "A. Good food and reasonable prices", ok: true),
+                    ListeningOption(text: "B. Free delivery all night", ok: false),
+                    ListeningOption(text: "C. Live music every Friday", ok: false),
+                ],
+                shadow: "음식이 맛있을 뿐만 아니라 가격도 싸요."
+            ),
+        ],
+    ]
+
+    // Evidence: src/data/tracksData.ts INITIAL_NOTIFICATIONS (L1092-1133)
+    public static let initialNotifications: [NotificationItem] = [
+        NotificationItem(
+            id: "n1",
+            section: .today,
+            sfSymbol: "rectangle.stack.fill",
+            iconStyle: .primarySoft,
+            title: "142 N3 Reviews Ready",
+            body: "Your evening SRS queue is ready. Clear 20 items to protect your 28-day streak.",
+            time: "2h ago",
+            unread: true
+        ),
+        NotificationItem(
+            id: "n2",
+            section: .today,
+            sfSymbol: "flame.fill",
+            iconStyle: .secondary,
+            title: "28-Day Streak Milestone",
+            body: "Four full weeks of daily Japanese grammar practice. Keep going toward 30 days!",
+            time: "6h ago",
+            unread: false
+        ),
+        NotificationItem(
+            id: "n3",
+            section: .earlier,
+            sfSymbol: "trophy.fill",
+            iconStyle: .tertiary,
+            title: "Retention Up +2.1%",
+            body: "Your 30-day retention climbed to 84.5% across JLPT N3 grammar points.",
+            time: "Dec 7",
+            unread: false
+        ),
+        NotificationItem(
+            id: "n4",
+            section: .earlier,
+            sfSymbol: "speaker.wave.2.fill",
+            iconStyle: .surface2,
+            title: "Native Audio Pack Updated",
+            body: "Natural Voice (Keiko) recordings added for 45 new JLPT N3 example sentences.",
+            time: "Dec 5",
+            unread: false
+        ),
+    ]
+
+    // Evidence: src/views/NotificationsView.tsx NOTIFICATION_TARGET (L5-10)
+    public static let notificationTargets: [String: RouteId] = [
+        "n1": .srsSession,
+        "n2": .profile,
+        "n3": .stats,
+        "n4": .listening,
+    ]
+
+    // Evidence: src/context/AppContext.tsx INITIAL_STUDY_HISTORY (L61-92)
+    public static let initialStudyHistory: [StudyHistoryEntry] = [
+        StudyHistoryEntry(
+            id: "hist-1",
+            grammarId: "jlpt-wake",
+            track: .jlpt,
+            title: "～わけにはいかない",
+            subtitle: "Master · SRS Reviewed",
+            dateLabel: "Dec 8",
+            xp: 15,
+            kind: .srs
+        ),
+        StudyHistoryEntry(
+            id: "hist-2",
+            grammarId: "jlpt-zaru",
+            track: .jlpt,
+            title: "～ざるを得ない",
+            subtitle: "SRS Stage 4 · Practiced",
+            dateLabel: "Dec 7",
+            xp: 15,
+            kind: .srs
+        ),
+        StudyHistoryEntry(
+            id: "hist-3",
+            grammarId: "jlpt-okagede",
+            track: .jlpt,
+            title: "～おかげで",
+            subtitle: "SRS Stage 8 · Mastered",
+            dateLabel: "Dec 6",
+            xp: 20,
+            kind: .srs
+        ),
+    ]
+}
