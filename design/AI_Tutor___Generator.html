@@ -1,0 +1,503 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Tutor &amp; Generator — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-2xl">
+
+    <!-- Contextual Header -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <div class="flex items-center gap-sm">
+        <a href="../review/Review.html" aria-label="Back to Review" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <div class="flex flex-col">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-ink">AI Tutor &amp; Gen</h1>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Gemini 2.5 Flash · Bunpro</span>
+        </div>
+      </div>
+      <span id="api-status-pill" data-design-text-token="label-sm" class="font-label text-label-sm bg-primary-soft text-on-primary-soft px-md py-xs rounded-full shrink-0">Demo Mode</span>
+    </header>
+
+    <main class="px-lg flex flex-col gap-lg">
+      <!-- Gemini API Key Card -->
+      <section aria-label="Gemini API Key">
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-sm">
+          <div class="flex items-center justify-between gap-sm">
+            <label for="gemini-key-input" data-design-text-token="label-md" class="font-label text-label-md text-ink">Gemini API Key</label>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Stored locally</span>
+          </div>
+          <div class="flex items-center gap-sm">
+            <input id="gemini-key-input" type="password" placeholder="Paste AIza... key" class="flex-1 min-w-0 bg-surface-2 border border-line rounded-lg px-md py-sm font-body text-body-sm text-ink placeholder:text-ink-2 focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+            <button id="btn-save-key" type="button" class="px-md py-sm rounded-lg bg-primary text-on-primary font-label text-label-md hover:opacity-95 shrink-0">
+              <span data-design-text-token="label-md">Save</span>
+            </button>
+          </div>
+        </article>
+      </section>
+
+      <!-- Track Switcher -->
+      <div role="tablist" aria-label="AI language track" class="grid grid-cols-4 gap-xs bg-surface-2 p-xs rounded-full border border-line">
+        <button type="button" data-track="jlpt" class="ai-track-pill py-xs px-xs rounded-full bg-primary text-on-primary font-label text-label-sm">JLPT</button>
+        <button type="button" data-track="toeic" class="ai-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOEIC</button>
+        <button type="button" data-track="hsk" class="ai-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">HSK</button>
+        <button type="button" data-track="topik" class="ai-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOPIK</button>
+      </div>
+
+      <!-- Mode Switcher: Ask AI vs Generate Lesson -->
+      <div role="tablist" aria-label="AI Studio modes" class="grid grid-cols-2 bg-surface-2 p-xs rounded-full border border-line gap-xs">
+        <button id="tab-ask" role="tab" aria-selected="true" type="button" class="py-sm px-md rounded-full bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">Ask AI</span>
+        </button>
+        <button id="tab-gen" role="tab" aria-selected="false" type="button" class="py-sm px-md rounded-full text-ink-2 hover:text-ink font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">Generate Lesson</span>
+        </button>
+      </div>
+
+      <!-- Panel 1: Ask AI -->
+      <section id="panel-ask" aria-label="Ask AI Tutor" class="flex flex-col gap-md">
+        <div class="flex items-center gap-sm overflow-x-auto pb-xs">
+          <button type="button" class="prompt-chip px-md py-xs rounded-full bg-surface border border-line text-ink hover:border-primary shrink-0">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Explain ～わけにはいかない</span>
+          </button>
+          <button type="button" class="prompt-chip px-md py-xs rounded-full bg-surface border border-line text-ink hover:border-primary shrink-0">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Compare おかげで vs せいで</span>
+          </button>
+          <button type="button" class="prompt-chip px-md py-xs rounded-full bg-surface border border-line text-ink hover:border-primary shrink-0">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Give 3 N3 examples</span>
+          </button>
+        </div>
+
+        <div id="chat-log" class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-md min-h-[220px]">
+          <div class="bg-surface-2 rounded-lg p-md flex flex-col gap-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink">Bunpro AI</span>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-ink text-pretty">Ask me anything about Japanese grammar, nuance, or example sentences. Add your Gemini API key above for live answers, or try a quick question now!</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-sm">
+          <input id="chat-input" type="text" placeholder="Ask about any grammar point..." aria-label="Ask AI question" class="flex-1 bg-surface border border-line rounded-full px-lg py-md font-body text-body-md text-ink placeholder:text-ink-2 focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+          <button id="btn-send-chat" type="button" aria-label="Send message" class="w-11 h-11 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-sm hover:opacity-95 shrink-0">
+            <span class="material-symbols-outlined text-[20px]">send</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Panel 2: Generate Lesson -->
+      <section id="panel-gen" aria-label="Generate new lesson" class="hidden flex-col gap-lg">
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-md">
+          <div class="flex flex-col gap-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-ink">What do you want to generate?</span>
+            <div class="grid grid-cols-3 gap-sm">
+              <button type="button" data-gen-type="flashcards" class="gen-type-btn py-sm px-xs rounded-lg bg-primary-soft text-on-primary-soft border border-primary font-label text-label-sm">Flashcards</button>
+              <button type="button" data-gen-type="quiz" class="gen-type-btn py-sm px-xs rounded-lg bg-surface-2 text-ink border border-line font-label text-label-sm">Mini Test</button>
+              <button type="button" data-gen-type="news" class="gen-type-btn py-sm px-xs rounded-lg bg-surface-2 text-ink border border-line font-label text-label-sm">Daily News</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-sm">
+            <div class="flex flex-col gap-xs">
+              <label for="gen-level" data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">JLPT Level</label>
+              <select id="gen-level" class="bg-surface-2 border border-line rounded-lg px-md py-sm font-body text-body-sm text-ink focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+                <option value="N5">JLPT N5</option>
+                <option value="N4">JLPT N4</option>
+                <option value="N3" selected>JLPT N3</option>
+                <option value="N2">JLPT N2</option>
+                <option value="N1">JLPT N1</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-xs">
+              <label for="gen-topic" data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Topic</label>
+              <input id="gen-topic" type="text" value="Daily Life &amp; Work" class="bg-surface-2 border border-line rounded-lg px-md py-sm font-body text-body-sm text-ink focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+            </div>
+          </div>
+
+          <button id="btn-generate" type="button" class="w-full py-md px-xl rounded-full bg-primary text-on-primary font-label text-label-lg flex items-center justify-center gap-sm hover:opacity-95">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">auto_awesome</span>
+            <span data-design-text-token="label-lg">Generate with Gemini</span>
+          </button>
+        </article>
+
+        <article id="gen-output" class="hidden bg-surface border border-line rounded-xl p-lg shadow-sm flex-col gap-md">
+          <div class="flex items-center justify-between gap-sm">
+            <span id="gen-output-badge" data-design-text-token="label-sm" class="font-label text-label-sm bg-secondary text-on-secondary px-md py-xs rounded-full">Generated</span>
+            <a id="gen-open-link" href="../flashcard/Flashcard.html" data-design-text-token="label-sm" class="font-label text-label-sm text-primary underline">Open in Study Mode</a>
+          </div>
+          <div id="gen-output-body" class="font-body text-body-md text-ink whitespace-pre-wrap text-pretty"></div>
+        </article>
+      </section>
+    </main>
+
+  </div>
+
+  <script>
+    (function () {
+      var STORAGE_KEY = 'bunpro_gemini_api_key';
+      var keyInput = document.getElementById('gemini-key-input');
+      var statusPill = document.getElementById('api-status-pill');
+
+      function getSavedKey() {
+        try { return localStorage.getItem(STORAGE_KEY) || ''; } catch (e) { return ''; }
+      }
+      function setSavedKey(val) {
+        try { localStorage.setItem(STORAGE_KEY, val); } catch (e) {}
+      }
+      function refreshKeyUI() {
+        var k = getSavedKey();
+        if (k) {
+          keyInput.value = k;
+          statusPill.textContent = 'API Connected';
+          statusPill.classList.remove('bg-primary-soft', 'text-on-primary-soft');
+          statusPill.classList.add('bg-secondary', 'text-on-secondary');
+        } else {
+          statusPill.textContent = 'Demo Mode';
+          statusPill.classList.add('bg-primary-soft', 'text-on-primary-soft');
+          statusPill.classList.remove('bg-secondary', 'text-on-secondary');
+        }
+      }
+      refreshKeyUI();
+
+      document.getElementById('btn-save-key').addEventListener('click', function () {
+        setSavedKey(keyInput.value.trim());
+        refreshKeyUI();
+      });
+
+      var tabAsk = document.getElementById('tab-ask');
+      var tabGen = document.getElementById('tab-gen');
+      var panelAsk = document.getElementById('panel-ask');
+      var panelGen = document.getElementById('panel-gen');
+
+      function switchTab(isAsk) {
+        tabAsk.setAttribute('aria-selected', String(isAsk));
+        tabGen.setAttribute('aria-selected', String(!isAsk));
+        tabAsk.classList.toggle('bg-primary', isAsk);
+        tabAsk.classList.toggle('text-on-primary', isAsk);
+        tabAsk.classList.toggle('text-ink-2', !isAsk);
+        tabGen.classList.toggle('bg-primary', !isAsk);
+        tabGen.classList.toggle('text-on-primary', !isAsk);
+        tabGen.classList.toggle('text-ink-2', isAsk);
+        panelAsk.classList.toggle('hidden', !isAsk);
+        panelAsk.classList.toggle('flex', isAsk);
+        panelGen.classList.toggle('hidden', isAsk);
+        panelGen.classList.toggle('flex', !isAsk);
+      }
+      tabAsk.addEventListener('click', function () { switchTab(true); });
+      tabGen.addEventListener('click', function () { switchTab(false); });
+
+      async function callGemini(promptText) {
+        var key = getSavedKey();
+        if (!key) return null;
+        var res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] })
+        });
+        if (!res.ok) throw new Error('API error ' + res.status);
+        var data = await res.json();
+        return data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts[0].text;
+      }
+
+      var chatLog = document.getElementById('chat-log');
+      var chatInput = document.getElementById('chat-input');
+
+      function appendMsg(sender, text, isUser) {
+        var box = document.createElement('div');
+        box.className = isUser ? 'bg-primary-soft rounded-lg p-md flex flex-col gap-xs self-end max-w-[85%]' : 'bg-surface-2 rounded-lg p-md flex flex-col gap-xs';
+        var label = document.createElement('span');
+        label.className = 'font-label text-label-sm ' + (isUser ? 'text-on-primary-soft' : 'text-on-surface-2');
+        label.textContent = sender;
+        var body = document.createElement('p');
+        body.className = 'font-body text-body-md text-ink whitespace-pre-wrap text-pretty';
+        body.textContent = text;
+        box.appendChild(label);
+        box.appendChild(body);
+        chatLog.appendChild(box);
+      }
+
+      var activeTrack = 'jlpt';
+      try { activeTrack = localStorage.getItem('bunpro_active_track') || 'jlpt'; } catch (e) {}
+      var trackLevels = {
+        jlpt: { name: 'Japanese (JLPT)', levels: ['JLPT N5', 'JLPT N4', 'JLPT N3', 'JLPT N2', 'JLPT N1'], def: 2 },
+        toeic: { name: 'English (TOEIC)', levels: ['TOEIC 450', 'TOEIC 600', 'TOEIC 750', 'TOEIC 900'], def: 2 },
+        hsk: { name: 'Chinese (HSK)', levels: ['HSK 1', 'HSK 2', 'HSK 3', 'HSK 4', 'HSK 5', 'HSK 6'], def: 3 },
+        topik: { name: 'Korean (TOPIK)', levels: ['TOPIK I (1-2)', 'TOPIK II (3-4)', 'TOPIK II (5-6)'], def: 1 }
+      };
+      var levelSel = document.getElementById('gen-level');
+
+      function applyAiTrack(key) {
+        activeTrack = trackLevels[key] ? key : 'jlpt';
+        try { localStorage.setItem('bunpro_active_track', activeTrack); } catch (e) {}
+        if (globalThis.applyBunproWarmTheme) globalThis.applyBunproWarmTheme(activeTrack);
+        document.querySelectorAll('.ai-track-pill').forEach(function (p) {
+          var on = p.getAttribute('data-track') === activeTrack;
+          p.classList.toggle('bg-primary', on);
+          p.classList.toggle('text-on-primary', on);
+          p.classList.toggle('text-ink-2', !on);
+        });
+        var t = trackLevels[activeTrack];
+        levelSel.innerHTML = t.levels.map(function (lv, i) {
+          return '<option value="' + lv + '"' + (i === t.def ? ' selected' : '') + '>' + lv + '</option>';
+        }).join('');
+      }
+      document.querySelectorAll('.ai-track-pill').forEach(function (p) {
+        p.addEventListener('click', function () { applyAiTrack(p.getAttribute('data-track')); });
+      });
+      applyAiTrack(activeTrack);
+
+      async function sendChat(text) {
+        if (!text) return;
+        appendMsg('Kenji', text, true);
+        chatInput.value = '';
+        var tName = (trackLevels[activeTrack] || trackLevels.jlpt).name;
+        try {
+          var reply = await callGemini('You are a concise, friendly ' + tName + ' tutor. Answer clearly with examples: ' + text);
+          if (!reply) {
+            reply = 'Demo response (' + tName + '): Add your Gemini API key above for live AI explanations and custom ' + tName + ' examples!';
+          }
+          appendMsg('Bunpro AI', reply, false);
+        } catch (err) {
+          appendMsg('Bunpro AI', 'Could not reach Gemini API (' + err.message + '). Check your key and try again.', false);
+        }
+      }
+
+      document.getElementById('btn-send-chat').addEventListener('click', function () {
+        sendChat(chatInput.value.trim());
+      });
+      document.querySelectorAll('.prompt-chip').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          sendChat(chip.textContent.trim());
+        });
+      });
+
+      var selectedGenType = 'flashcards';
+      document.querySelectorAll('.gen-type-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectedGenType = btn.getAttribute('data-gen-type');
+          document.querySelectorAll('.gen-type-btn').forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('bg-primary-soft', active);
+            b.classList.toggle('text-on-primary-soft', active);
+            b.classList.toggle('border-primary', active);
+            b.classList.toggle('bg-surface-2', !active);
+            b.classList.toggle('text-ink', !active);
+            b.classList.toggle('border-line', !active);
+          });
+        });
+      });
+
+      document.getElementById('btn-generate').addEventListener('click', async function () {
+        var level = document.getElementById('gen-level').value;
+        var topic = document.getElementById('gen-topic').value.trim() || 'Daily Life';
+        var outBox = document.getElementById('gen-output');
+        var outBody = document.getElementById('gen-output-body');
+        var outLink = document.getElementById('gen-open-link');
+        var badge = document.getElementById('gen-output-badge');
+
+        outBox.classList.remove('hidden');
+        outBox.classList.add('flex');
+        outBody.textContent = 'Generating ' + level + ' ' + selectedGenType + ' on "' + topic + '"…';
+
+        var linkMap = {
+          flashcards: '../flashcard/Flashcard.html',
+          quiz: '../tests/Tests.html',
+          news: '../daily-news/DailyNews.html'
+        };
+        outLink.setAttribute('href', linkMap[selectedGenType] || '../flashcard/Flashcard.html');
+        badge.textContent = level + ' · ' + selectedGenType;
+
+        try {
+          var tName = (trackLevels[activeTrack] || trackLevels.jlpt).name;
+          var prompt = 'Generate a short ' + tName + ' ' + selectedGenType + ' lesson for ' + level + ' on topic "' + topic + '" with 3 items + English/Vietnamese meaning.';
+          var res = await callGemini(prompt);
+          if (!res) {
+            if (selectedGenType === 'flashcards') {
+              res = '1. ～てばかりいる — Only doing X\n例: ゲームをしてばかりいないで、勉強しなさい。\n\n2. ～べきだ — Should / Ought to\n例: 約束は守るべきだ。\n\n3. ～おかげで — Thanks to\n例: 毎日練習したおかげで、上手になった。';
+            } else if (selectedGenType === 'quiz') {
+              res = 'Q1: 毎日練習した（　　）、日本語が上手になりました。\nA) おかげで  B) くせに  C) っこない\nAnswer: A) おかげで\n\nQ2: ここは図書館だから、大声で話す（　　）。\nAnswer: わけにはいかない';
+            } else {
+              res = 'タイトル: 新しいカフェが駅前にオープン\n駅の近くに静かなカフェができました。学生のおかげで、毎日とてもにぎやかです。テスト前にはここで勉強する人も増えています。';
+            }
+          }
+          if (selectedGenType === 'flashcards') {
+            try {
+              var existingCards = JSON.parse(localStorage.getItem('bunpro_custom_flashcards') || '[]');
+              existingCards.unshift({
+                stage: level + ' · AI Generated',
+                pattern: '～てばかりいる (' + topic + ')',
+                pos: 'Verb (て) + ばかりいる',
+                meaning: 'Only doing X / Nothing but',
+                nuance: 'AI-generated card on ' + topic,
+                jp: 'ゲームをしてばかりいないで、勉強しなさい。',
+                en: 'Stop only playing games and study.'
+              });
+              localStorage.setItem('bunpro_custom_flashcards', JSON.stringify(existingCards.slice(0, 10)));
+            } catch (e) {}
+          } else if (selectedGenType === 'news') {
+            try {
+              var existingNews = JSON.parse(localStorage.getItem('bunpro_custom_news') || '[]');
+              existingNews.unshift({ title: topic + ' (' + level + ' AI)', body: res, date: 'Just now' });
+              localStorage.setItem('bunpro_custom_news', JSON.stringify(existingNews.slice(0, 5)));
+            } catch (e) {}
+          }
+          outBody.textContent = res;
+        } catch (err) {
+          outBody.textContent = 'Generation failed (' + err.message + '). Check your Gemini API key.';
+        }
+      });
+    })();
+  </script>
+
+
+</body></html>

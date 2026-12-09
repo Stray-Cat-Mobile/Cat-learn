@@ -1,0 +1,406 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-24">
+
+    <!-- App Bar -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <div class="flex flex-col">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary uppercase tracking-wider">Bunpro</span>
+        <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-ink text-balance">Settings</h1>
+      </div>
+      <div class="flex items-center gap-sm">
+        <a href="../saved/Saved.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Saved" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">bookmark</span>
+        </a>
+        <a href="../notifications/Notifications.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Notifications" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">notifications</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="px-lg flex flex-col gap-2xl">
+      <!-- Group 1: SRS & Study -->
+      <section aria-label="SRS &amp; Study" class="flex flex-col gap-md">
+        <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">SRS &amp; Study</h2>
+        <ul data-component-id="list-trailing-action" data-component-type="list" data-component-variant="with-trailing-action" class="bg-surface border border-line rounded-xl divide-y divide-line shadow-sm">
+          <li>
+            <button type="button" class="w-full p-lg flex items-center justify-between gap-md text-left hover:bg-surface-2 transition-colors duration-state-change ease-state-change rounded-t-xl">
+              <div class="flex flex-col gap-xs min-w-0">
+                <div class="flex items-center gap-sm flex-wrap">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-ink">SRS Interval Multiplier</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm bg-primary-soft text-on-primary-soft px-sm py-xs rounded-full">Standard (1.0x)</span>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2 text-pretty">Adjust timing intervals for review stages 1 through 10</span>
+              </div>
+              <span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">chevron_right</span>
+            </button>
+          </li>
+
+          <li class="p-lg flex items-center justify-between gap-md">
+            <div class="flex flex-col gap-xs min-w-0">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-ink">Vacation Mode</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2 text-pretty">Freeze your 28-day streak while away from reviews</span>
+            </div>
+            <button type="button" role="switch" aria-checked="false" aria-label="Vacation Mode" class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border border-line bg-surface-2 transition-colors duration-state-change ease-state-change">
+              <span class="inline-block h-5 w-5 translate-x-1 translate-y-0.5 rounded-full bg-surface border border-line shadow-sm transition-transform duration-state-change ease-state-change"></span>
+            </button>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Group 2: Audio & Display -->
+      <section aria-label="Audio &amp; Display" class="flex flex-col gap-md">
+        <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Audio &amp; Display</h2>
+        <ul data-component-id="list-audio-group" data-component-type="list" data-component-variant="with-trailing-action" class="bg-surface border border-line rounded-xl divide-y divide-line shadow-sm">
+          <li>
+            <div class="p-lg flex flex-col gap-md">
+              <div class="flex items-center justify-between gap-md">
+                <div class="flex flex-col gap-xs min-w-0">
+                  <div class="flex items-center gap-sm flex-wrap">
+                    <span data-design-text-token="title-md" class="font-title text-title-md text-ink">Native Audio &amp; 11Labs</span>
+                    <span id="active-voice-badge" data-design-text-token="label-sm" class="font-label text-label-sm bg-surface-2 text-on-surface-2 px-sm py-xs rounded-full">Keiko</span>
+                  </div>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2 text-pretty">Choose built-in Japanese voice or replace with ElevenLabs</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-sm">
+                <label for="voice-preset-select" data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Voice Preset</label>
+                <select id="voice-preset-select" class="bg-surface-2 border border-line rounded-lg px-md py-sm font-body text-body-sm text-ink focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+                  <option value="keiko">Keiko (Natural Female · Built-in)</option>
+                  <option value="kenji">Kenji (Calm Male · Built-in)</option>
+                  <option value="haruka">Haruka (Slow Clear · Built-in)</option>
+                  <option value="elevenlabs">ElevenLabs Custom Voice (11Labs)</option>
+                </select>
+              </div>
+
+              <div id="elevenlabs-config" class="hidden flex-col gap-sm bg-surface-2 rounded-lg p-md border border-line">
+                <div class="flex flex-col gap-xs">
+                  <label for="elevenlabs-key" data-design-text-token="label-sm" class="font-label text-label-sm text-ink">ElevenLabs API Key</label>
+                  <input id="elevenlabs-key" type="password" placeholder="sk_..." class="bg-surface border border-line rounded-lg px-md py-sm font-body text-body-sm text-ink placeholder:text-ink-2 focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+                </div>
+                <div class="flex flex-col gap-xs">
+                  <label for="elevenlabs-voice-id" data-design-text-token="label-sm" class="font-label text-label-sm text-ink">11Labs Voice ID</label>
+                  <input id="elevenlabs-voice-id" type="text" placeholder="e.g. 21m00Tcm4TlvDq8ikWAM" class="bg-surface border border-line rounded-lg px-md py-sm font-body text-body-sm text-ink placeholder:text-ink-2 focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+                </div>
+                <button id="btn-save-11labs" type="button" class="py-sm px-md rounded-full bg-primary text-on-primary font-label text-label-sm hover:opacity-95 w-fit">Save 11Labs Voice</button>
+              </div>
+            </div>
+          </li>
+
+          <li>
+            <button type="button" class="w-full p-lg flex items-center justify-between gap-md text-left hover:bg-surface-2 transition-colors duration-state-change ease-state-change">
+              <div class="flex flex-col gap-xs min-w-0">
+                <div class="flex items-center gap-sm flex-wrap">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-ink">Translation Language</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm bg-surface-2 text-on-surface-2 px-sm py-xs rounded-full">English</span>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2 text-pretty">Primary glosses and grammar explanations language</span>
+              </div>
+              <span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">chevron_right</span>
+            </button>
+          </li>
+
+          <li>
+            <button type="button" class="w-full p-lg flex items-center justify-between gap-md text-left hover:bg-surface-2 transition-colors duration-state-change ease-state-change">
+              <div class="flex flex-col gap-xs min-w-0">
+                <div class="flex items-center gap-sm flex-wrap">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-ink">Furigana Display</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm bg-primary-soft text-on-primary-soft px-sm py-xs rounded-full">Always Show</span>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2 text-pretty">Show reading guides above kanji compounds</span>
+              </div>
+              <span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">chevron_right</span>
+            </button>
+          </li>
+
+          <li class="p-lg flex items-center justify-between gap-md">
+            <div class="flex flex-col gap-xs min-w-0">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-ink">Dark Mode</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2 text-pretty">Use dark theme for late night study sessions</span>
+            </div>
+            <button id="switch-dark-mode" type="button" role="switch" aria-checked="false" aria-label="Dark Mode" class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border border-line bg-surface-2 transition-colors duration-state-change ease-state-change">
+              <span class="inline-block h-5 w-5 translate-x-1 translate-y-0.5 rounded-full bg-surface border border-line shadow-sm transition-transform duration-state-change ease-state-change"></span>
+            </button>
+          </li>
+        </ul>
+      </section>
+      <!-- Group 3: AI & Gemini -->
+      <section aria-label="AI &amp; Gemini" class="flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-sm">
+          <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">AI &amp; Gemini</h2>
+          <a href="../ai-studio/AiStudio.html" data-design-text-token="label-sm" class="font-label text-label-sm bg-primary-soft text-on-primary-soft px-md py-xs rounded-full hover:bg-surface-2">Open AI Tutor</a>
+        </div>
+        <div class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-sm">
+          <label for="settings-gemini-key" data-design-text-token="title-md" class="font-title text-title-md text-ink">Gemini API Key</label>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Used for AI grammar Q&amp;A and generating new flashcards, tests, and daily news.</span>
+          <div class="flex items-center gap-sm pt-xs">
+            <input id="settings-gemini-key" type="password" placeholder="AIza..." class="flex-1 min-w-0 bg-surface-2 border border-line rounded-lg px-md py-sm font-body text-body-sm text-ink placeholder:text-ink-2 focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+            <button id="btn-settings-save-key" type="button" class="px-md py-sm rounded-lg bg-primary text-on-primary font-label text-label-md hover:opacity-95 shrink-0">Save</button>
+          </div>
+          <span id="settings-key-status" data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2"></span>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Bar -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-30 max-w-[390px] mx-auto bg-surface border-t border-line px-md py-sm">
+      <div data-component-id="tabs-with-icon" data-component-type="tabs" data-component-variant="with-icon" role="tablist" class="grid grid-cols-4 gap-xs">
+        <a href="../review/Review.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">style</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Review</span>
+        </a>
+        <a href="../stats/Stats.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">bar_chart</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Stats</span>
+        </a>
+        <a href="../profile/Profile.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">person</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Profile</span>
+        </a>
+        <a href="../settings/Settings.html" role="tab" aria-selected="true" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md bg-primary-soft text-on-primary-soft">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1;">settings</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Settings</span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+  <script>
+    function setSwitchVisual(sw, next) {
+      sw.setAttribute('aria-checked', String(next));
+      sw.classList.toggle('bg-primary', next);
+      sw.classList.toggle('bg-surface-2', !next);
+      var thumb = sw.querySelector('span');
+      if (thumb) {
+        thumb.classList.toggle('translate-x-6', next);
+        thumb.classList.toggle('translate-x-1', !next);
+      }
+    }
+    document.querySelectorAll('[role="switch"]').forEach(function (sw) {
+      sw.addEventListener('click', function () {
+        var next = sw.getAttribute('aria-checked') !== 'true';
+        setSwitchVisual(sw, next);
+        if (sw.id === 'switch-dark-mode') {
+          var tr = 'jlpt';
+          try {
+            localStorage.setItem('bunpro_dark_mode', String(next));
+            tr = localStorage.getItem('bunpro_active_track') || 'jlpt';
+          } catch (e) {}
+          if (globalThis.applyBunproWarmTheme) globalThis.applyBunproWarmTheme(tr, next);
+        }
+      });
+    });
+    (function () {
+      var darkSw = document.getElementById('switch-dark-mode');
+      try {
+        if (localStorage.getItem('bunpro_dark_mode') === 'true' && darkSw) setSwitchVisual(darkSw, true);
+      } catch (e) {}
+    })();
+    (function () {
+      var STORAGE_KEY = 'bunpro_gemini_api_key';
+      var inp = document.getElementById('settings-gemini-key');
+      var st = document.getElementById('settings-key-status');
+      try {
+        var existing = localStorage.getItem(STORAGE_KEY) || '';
+        if (existing) { inp.value = existing; st.textContent = 'Gemini API key saved.'; }
+      } catch (e) {}
+      document.getElementById('btn-settings-save-key').addEventListener('click', function () {
+        var v = inp.value.trim();
+        try { localStorage.setItem(STORAGE_KEY, v); } catch (e) {}
+        st.textContent = v ? 'Gemini API key saved.' : 'Key cleared (Demo Mode).';
+      });
+
+      var voiceSel = document.getElementById('voice-preset-select');
+      var elBox = document.getElementById('elevenlabs-config');
+      var elKey = document.getElementById('elevenlabs-key');
+      var elVoice = document.getElementById('elevenlabs-voice-id');
+      var voiceBadge = document.getElementById('active-voice-badge');
+      var labels = { keiko: 'Keiko', kenji: 'Kenji', haruka: 'Haruka', elevenlabs: '11Labs' };
+
+      function syncVoiceUI(val) {
+        voiceBadge.textContent = labels[val] || 'Keiko';
+        elBox.classList.toggle('hidden', val !== 'elevenlabs');
+        elBox.classList.toggle('flex', val === 'elevenlabs');
+      }
+      try {
+        var savedPreset = localStorage.getItem('bunpro_voice_preset') || 'keiko';
+        voiceSel.value = savedPreset;
+        elKey.value = localStorage.getItem('bunpro_11labs_key') || '';
+        elVoice.value = localStorage.getItem('bunpro_11labs_voice_id') || '';
+        syncVoiceUI(savedPreset);
+      } catch (e) {}
+
+      voiceSel.addEventListener('change', function () {
+        var v = voiceSel.value;
+        try { localStorage.setItem('bunpro_voice_preset', v); } catch (e) {}
+        syncVoiceUI(v);
+      });
+      document.getElementById('btn-save-11labs').addEventListener('click', function () {
+        try {
+          localStorage.setItem('bunpro_voice_preset', 'elevenlabs');
+          localStorage.setItem('bunpro_11labs_key', elKey.value.trim());
+          localStorage.setItem('bunpro_11labs_voice_id', elVoice.value.trim());
+        } catch (e) {}
+        voiceBadge.textContent = '11Labs Ready';
+      });
+    })();
+  </script>
+
+
+</body></html>

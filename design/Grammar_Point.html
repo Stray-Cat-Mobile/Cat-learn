@@ -1,0 +1,391 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grammar Point — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-24">
+
+    <!-- App Bar -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <div class="flex items-center gap-sm">
+        <a href="../review/Review.html" aria-label="Back to Review" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-ink">Grammar Point</h1>
+      </div>
+      <div class="flex items-center gap-sm">
+        <a href="../saved/Saved.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Saved" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">bookmark</span>
+        </a>
+        <a href="../notifications/Notifications.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Notifications" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">notifications</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="px-lg flex flex-col gap-2xl">
+      <!-- 1. Detail Header -->
+      <section aria-label="Grammar Point Header">
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-lg">
+          <div class="flex flex-col gap-xs">
+            <span id="gp-badge" data-design-text-token="label-md" class="font-label text-label-md text-primary">JLPT N3 · Bunpro</span>
+            <h2 id="gp-title" data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-ink text-balance">~わけにはいかない</h2>
+          </div>
+
+          <div class="flex items-center gap-sm">
+            <button id="btn-favorite" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Save grammar point" aria-pressed="false" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[20px]">favorite</span>
+            </button>
+            <button id="btn-audio" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Play audio" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[20px]">volume_up</span>
+            </button>
+            <button id="btn-share" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Share grammar point" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[20px]">share</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-sm pt-md border-t border-line">
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink tabular-nums">142</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Reviews</span>
+            </div>
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink tabular-nums">28</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Streak</span>
+            </div>
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="headline-sm" class="font-headline text-headline-sm text-primary tabular-nums">84.5%</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Retention</span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- 2. Property List -->
+      <section aria-label="Grammar Properties" class="flex flex-col gap-md">
+        <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Grammar Properties</h2>
+        <dl class="bg-surface border border-line rounded-xl divide-y divide-line shadow-sm">
+          <div class="p-lg flex flex-col gap-xs">
+            <dt data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Exam Level</dt>
+            <dd id="gp-level" data-design-text-token="title-md" class="font-title text-title-md text-ink">JLPT N3</dd>
+          </div>
+          <div class="p-lg flex flex-col gap-xs">
+            <dt data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Structure</dt>
+            <dd id="gp-pos" data-design-text-token="title-md" class="font-title text-title-md text-ink">Verb + わけにはいかない</dd>
+          </div>
+          <div class="p-lg flex flex-col gap-xs">
+            <dt data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">SRS Stage</dt>
+            <dd data-design-text-token="title-md" class="font-title text-title-md text-success">Master</dd>
+          </div>
+          <div class="p-lg flex flex-col gap-xs">
+            <dt data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Nuance</dt>
+            <dd id="gp-nuance" data-design-text-token="title-md" class="font-title text-title-md text-ink">Moral obligation / Cannot afford to</dd>
+          </div>
+          <div class="p-lg flex flex-col gap-xs">
+            <dt data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Formality</dt>
+            <dd data-design-text-token="title-md" class="font-title text-title-md text-ink">Standard</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- 3. Prose Block -->
+      <section aria-label="Usage, Construction, and Examples" class="flex flex-col gap-lg">
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-lg">
+          <div class="flex flex-col gap-sm">
+            <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Usage and Nuance</h2>
+            <p id="gp-usage" data-design-text-token="body-md" class="font-body text-body-md text-ink-2 text-pretty">
+              This grammar point is used to express that the speaker cannot do something because of social pressure, common sense, or moral duty, even if they might personally want to.
+            </p>
+          </div>
+
+          <div class="flex flex-col gap-sm pt-md border-t border-line">
+            <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Construction Rules</h2>
+            <p id="gp-construction" data-design-text-token="body-md" class="font-body text-body-md text-ink-2 text-pretty">
+              Attach this pattern directly to the dictionary form of a verb. For negative verbs, use the nai-form plus わけにはいかない.
+            </p>
+          </div>
+
+          <div class="flex flex-col gap-sm pt-md border-t border-line">
+            <h3 data-design-text-token="title-md" class="font-title text-title-md text-ink">Example Sentences</h3>
+            <ul id="gp-examples" class="flex flex-col gap-sm">
+              <li class="bg-surface-2 rounded-lg p-md flex items-start gap-sm">
+                <span class="material-symbols-outlined text-primary text-[18px] mt-0.5 shrink-0" aria-hidden="true">volume_up</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink">明日テストがあるので、今夜は寝るわけにはいかない。</span>
+              </li>
+              <li class="bg-surface-2 rounded-lg p-md flex items-start gap-sm">
+                <span class="material-symbols-outlined text-primary text-[18px] mt-0.5 shrink-0" aria-hidden="true">volume_up</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink">上司の頼みだから、断るわけにはいかない。</span>
+              </li>
+            </ul>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Toast Feedback -->
+    <div id="toast-feedback" role="status" aria-live="polite" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-40 bg-inverse text-on-inverse px-lg py-sm rounded-full shadow-md font-label text-label-md whitespace-nowrap"></div>
+
+    <!-- Bottom Tab Bar -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-30 max-w-[390px] mx-auto bg-surface border-t border-line px-md py-sm">
+      <div data-component-id="tabs-with-icon" data-component-type="tabs" data-component-variant="with-icon" role="tablist" class="grid grid-cols-4 gap-xs">
+        <a href="../review/Review.html" role="tab" aria-selected="true" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md bg-primary-soft text-on-primary-soft">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1;">style</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Review</span>
+        </a>
+        <a href="../stats/Stats.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">bar_chart</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Stats</span>
+        </a>
+        <a href="../profile/Profile.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">person</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Profile</span>
+        </a>
+        <a href="../settings/Settings.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">settings</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Settings</span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+  <script>
+    (function () {
+      var gpTracks = {
+        jlpt: {
+          lang: 'ja-JP', badge: 'JLPT N3 · Bunpro', title: '~わけにはいかない', level: 'JLPT N3', pos: 'Verb + わけにはいかない',
+          nuance: 'Moral obligation / Cannot afford to',
+          usage: 'Used when social pressure, common sense, or moral duty prevents an action.',
+          construction: 'Attach directly to the dictionary or nai-form of a verb.',
+          examples: ['明日テストがあるので、今夜は寝るわけにはいかない。', '上司の頼みだから、断るわけにはいかない。']
+        },
+        toeic: {
+          lang: 'en-US', badge: 'TOEIC 750 · Business', title: 'In spite of', level: 'TOEIC 750', pos: 'In spite of + Noun / V-ing',
+          nuance: 'Contrast connector (Part 5 & 6)',
+          usage: 'Shows contrast before a noun phrase or gerund, unlike although which takes a full clause.',
+          construction: 'In spite of + Noun / Gerund, + Main Clause.',
+          examples: ['In spite of the heavy rain, the event started on time.', 'In spite of rising costs, profits remained steady.']
+        },
+        hsk: {
+          lang: 'zh-CN', badge: 'HSK 4 · Grammar', title: '不但……而且……', level: 'HSK 4', pos: '不但 + A，而且 + B',
+          nuance: 'Not only... but also...',
+          usage: 'Connects two clauses where the second adds stronger emphasis.',
+          construction: 'Subject + 不但 + Clause 1，而且 + Clause 2.',
+          examples: ['她不但会说中文，而且写得很好。', '这家店不但便宜，而且服务很好。']
+        },
+        topik: {
+          lang: 'ko-KR', badge: 'TOPIK II · Connector', title: '-(으)ㄹ 뿐만 아니라', level: 'TOPIK II', pos: 'Verb/Adj + -(으)ㄹ 뿐만 아니라',
+          nuance: 'Not only... but also...',
+          usage: 'Formal and everyday connector expressing addition in TOPIK II.',
+          construction: 'Stem ending in vowel + -ㄹ 뿐만 아니라; consonant + -을 뿐만 아니라.',
+          examples: ['이 식당은 음식이 맛있을 뿐만 아니라 가격도 싸요.', '그는 한국어뿐만 아니라 영어도 잘해요.']
+        }
+      };
+
+      var activeTrack = 'jlpt';
+      try { activeTrack = localStorage.getItem('bunpro_active_track') || 'jlpt'; } catch (e) {}
+      var gp = gpTracks[activeTrack] || gpTracks.jlpt;
+
+      document.getElementById('gp-badge').textContent = gp.badge;
+      document.getElementById('gp-title').textContent = gp.title;
+      document.getElementById('gp-level').textContent = gp.level;
+      document.getElementById('gp-pos').textContent = gp.pos;
+      document.getElementById('gp-nuance').textContent = gp.nuance;
+      document.getElementById('gp-usage').textContent = gp.usage;
+      document.getElementById('gp-construction').textContent = gp.construction;
+      document.getElementById('gp-examples').innerHTML = gp.examples.map(function (ex) {
+        return '<li class="bg-surface-2 rounded-lg p-md flex items-start gap-sm"><span class="material-symbols-outlined text-primary text-[18px] mt-0.5 shrink-0" aria-hidden="true">volume_up</span><span class="font-body text-body-md text-ink">' + ex + '</span></li>';
+      }).join('');
+
+      var toast = document.getElementById('toast-feedback');
+      var toastTimer;
+      function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toast.classList.add('hidden'); }, 2000);
+      }
+      var fav = document.getElementById('btn-favorite');
+      if (fav) {
+        fav.addEventListener('click', function () {
+          var pressed = fav.getAttribute('aria-pressed') === 'true';
+          fav.setAttribute('aria-pressed', String(!pressed));
+          var icon = fav.querySelector('.material-symbols-outlined');
+          if (icon) icon.style.fontVariationSettings = pressed ? "'FILL' 0" : "'FILL' 1";
+          fav.classList.toggle('text-primary', !pressed);
+          showToast(pressed ? 'Removed from Saved' : 'Saved to bookmarks');
+        });
+      }
+      var audio = document.getElementById('btn-audio');
+      if (audio) {
+        audio.addEventListener('click', function () {
+          showToast('Playing ' + gp.lang + ' audio…');
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            var u = new SpeechSynthesisUtterance(gp.examples[0]);
+            u.lang = gp.lang;
+            window.speechSynthesis.speak(u);
+          }
+        });
+      }
+      var share = document.getElementById('btn-share');
+      if (share) {
+        share.addEventListener('click', function () { showToast('Grammar link copied'); });
+      }
+    })();
+  </script>
+
+
+</body></html>

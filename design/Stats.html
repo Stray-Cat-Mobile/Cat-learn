@@ -1,0 +1,363 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stats — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-24">
+
+    <!-- App Bar -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <div class="flex flex-col">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary uppercase tracking-wider">Bunpro</span>
+        <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-ink text-balance">Stats</h1>
+      </div>
+      <div class="flex items-center gap-sm">
+        <a href="../saved/Saved.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Saved" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">bookmark</span>
+        </a>
+        <a href="../notifications/Notifications.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Notifications" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">notifications</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="px-lg flex flex-col gap-2xl">
+      <!-- Track Switcher -->
+      <div role="tablist" aria-label="Stats language track" class="grid grid-cols-4 gap-xs bg-surface-2 p-xs rounded-full border border-line">
+        <button type="button" data-track="jlpt" class="stats-track-pill py-xs px-xs rounded-full bg-primary text-on-primary font-label text-label-sm">JLPT</button>
+        <button type="button" data-track="toeic" class="stats-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOEIC</button>
+        <button type="button" data-track="hsk" class="stats-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">HSK</button>
+        <button type="button" data-track="topik" class="stats-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOPIK</button>
+      </div>
+
+      <!-- 1. Status Card -->
+      <section aria-label="Path Mastery">
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-md">
+          <header class="flex items-start justify-between gap-md">
+            <div class="flex flex-col gap-xs">
+              <span id="stats-path-label" data-design-text-token="label-sm" class="font-label text-label-sm text-primary">N3 Path</span>
+              <h2 id="stats-path-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-ink">JLPT N3 Mastery</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Bunpro SRS Level 5 Average</p>
+            </div>
+            <a href="../review-session/ReviewSession.html" data-design-text-token="label-md" class="font-label text-label-md bg-primary-soft text-on-primary-soft hover:bg-surface-2 px-md py-xs rounded-full shrink-0 transition-colors duration-state-change ease-state-change">Review SRS</a>
+          </header>
+
+          <div class="bg-surface-2 rounded-lg p-md flex flex-col gap-xs">
+            <span id="stats-learned" data-design-text-token="title-lg" class="font-title text-title-lg text-ink tabular-nums">1,420 of 1,680 grammar points learned</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-sm">
+            <div class="bg-surface-2 rounded-md p-md flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Passed</span>
+              <span id="stats-passed" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink tabular-nums">1,278</span>
+            </div>
+            <div class="bg-surface-2 rounded-md p-md flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Pending</span>
+              <span id="stats-pending" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-surface-2 tabular-nums">142</span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- 2. Stat Tiles -->
+      <section aria-label="Key metrics" class="grid grid-cols-1 gap-sm">
+        <div class="grid grid-cols-3 gap-sm items-stretch">
+          <article class="bg-surface border border-line rounded-lg p-md shadow-sm flex flex-col justify-between gap-xs h-full">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Reviews Due</span>
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md text-ink tabular-nums">142</span>
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary tabular-nums">+18 vs yesterday</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">of 250 daily cap</span>
+            </div>
+          </article>
+
+          <article class="bg-surface border border-line rounded-lg p-md shadow-sm flex flex-col justify-between gap-xs h-full">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Streak</span>
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md text-ink tabular-nums">28d</span>
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-success tabular-nums">+1d vs last streak</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">of 30d goal</span>
+            </div>
+          </article>
+
+          <article class="bg-surface border border-line rounded-lg p-md shadow-sm flex flex-col justify-between gap-xs h-full">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Retention Rate</span>
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md text-ink tabular-nums">84.5%</span>
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-success tabular-nums">+2.1% vs last week</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">of 85.0% target</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 3. Retention by SRS Stage Chart -->
+      <section aria-label="Retention by SRS Stage">
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-lg">
+          <header class="flex items-center justify-between gap-sm">
+            <div>
+              <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Retention by SRS Stage</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Last 30 days</p>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm bg-secondary text-on-secondary px-md py-xs rounded-full tabular-nums">+2.1%</span>
+          </header>
+
+          <div class="flex flex-col items-center gap-md">
+            <div class="relative w-44 h-44 flex items-center justify-center">
+              <svg viewBox="0 0 120 120" class="w-full h-full -rotate-90" aria-hidden="true">
+                <circle cx="60" cy="60" r="48" fill="none" stroke="#FFE7ED" stroke-width="12"></circle>
+                <circle cx="60" cy="60" r="48" fill="none" stroke="#D70070" stroke-width="12" stroke-dasharray="165 302" stroke-linecap="round"></circle>
+                <circle cx="60" cy="60" r="48" fill="none" stroke="#7DC852" stroke-width="12" stroke-dasharray="62 302" stroke-dashoffset="-172" stroke-linecap="round"></circle>
+                <circle cx="60" cy="60" r="48" fill="none" stroke="#A77BE8" stroke-width="12" stroke-dasharray="30 302" stroke-dashoffset="-240" stroke-linecap="round"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-ink tabular-nums">84.5%</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Retention</span>
+              </div>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-success text-center">+2.1% improvement this month</p>
+          </div>
+
+          <ul class="flex flex-col gap-sm pt-sm border-t border-line">
+            <li class="flex items-center justify-between gap-md">
+              <div class="flex items-center gap-sm">
+                <span class="w-3 h-3 rounded-full bg-primary shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink">Mastered Stages 6-10</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-ink-2 tabular-nums">55%</span>
+            </li>
+            <li class="flex items-center justify-between gap-md">
+              <div class="flex items-center gap-sm">
+                <span class="w-3 h-3 rounded-full bg-secondary shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink">Learning Stages 2-5</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-ink-2 tabular-nums">21%</span>
+            </li>
+            <li class="flex items-center justify-between gap-md">
+              <div class="flex items-center gap-sm">
+                <span class="w-3 h-3 rounded-full bg-tertiary shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink">New Stage 1</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-ink-2 tabular-nums">10%</span>
+            </li>
+          </ul>
+        </article>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Bar -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-30 max-w-[390px] mx-auto bg-surface border-t border-line px-md py-sm">
+      <div data-component-id="tabs-with-icon" data-component-type="tabs" data-component-variant="with-icon" role="tablist" class="grid grid-cols-4 gap-xs">
+        <a href="../review/Review.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">style</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Review</span>
+        </a>
+        <a href="../stats/Stats.html" role="tab" aria-selected="true" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md bg-primary-soft text-on-primary-soft">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1;">bar_chart</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Stats</span>
+        </a>
+        <a href="../profile/Profile.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">person</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Profile</span>
+        </a>
+        <a href="../settings/Settings.html" role="tab" aria-selected="false" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-ink-2 hover:text-ink">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">settings</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Settings</span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      var statsTracks = {
+        jlpt:  { label: 'N3 Path',       title: 'JLPT N3 Mastery',   learned: '1,420 of 1,680 grammar points learned', passed: '1,278', pending: '142' },
+        toeic: { label: '750 Target',    title: 'TOEIC 750 Mastery', learned: '640 of 850 business terms learned',     passed: '554',   pending: '86' },
+        hsk:   { label: 'HSK 4 Path',    title: 'HSK 4 Mastery',     learned: '920 of 1,200 words & patterns learned', passed: '856',   pending: '64' },
+        topik: { label: 'TOPIK II Path', title: 'TOPIK II Mastery',  learned: '510 of 780 grammar & vocab learned',    passed: '457',   pending: '53' }
+      };
+
+      var activeTrack = 'jlpt';
+      try { activeTrack = localStorage.getItem('bunpro_active_track') || 'jlpt'; } catch (e) {}
+      if (!statsTracks[activeTrack]) activeTrack = 'jlpt';
+
+      function applyStatsTrack(key) {
+        activeTrack = statsTracks[key] ? key : 'jlpt';
+        try { localStorage.setItem('bunpro_active_track', activeTrack); } catch (e) {}
+        if (globalThis.applyBunproWarmTheme) globalThis.applyBunproWarmTheme(activeTrack);
+        document.querySelectorAll('.stats-track-pill').forEach(function (p) {
+          var on = p.getAttribute('data-track') === activeTrack;
+          p.classList.toggle('bg-primary', on);
+          p.classList.toggle('text-on-primary', on);
+          p.classList.toggle('text-ink-2', !on);
+        });
+        var t = statsTracks[activeTrack];
+        document.getElementById('stats-path-label').textContent = t.label;
+        document.getElementById('stats-path-title').textContent = t.title;
+        document.getElementById('stats-learned').textContent = t.learned;
+        document.getElementById('stats-passed').textContent = t.passed;
+        document.getElementById('stats-pending').textContent = t.pending;
+      }
+
+      document.querySelectorAll('.stats-track-pill').forEach(function (p) {
+        p.addEventListener('click', function () { applyStatsTrack(p.getAttribute('data-track')); });
+      });
+      applyStatsTrack(activeTrack);
+    })();
+  </script>
+
+
+</body></html>

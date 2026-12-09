@@ -1,0 +1,10 @@
+{
+  "name": "Bunpro",
+  "description": "Multi-track grammar SRS, flashcards, daily news, kanji writing, listening, and AI tutor for JLPT, TOEIC, HSK, and TOPIK.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

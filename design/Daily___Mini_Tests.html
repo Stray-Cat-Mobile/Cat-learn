@@ -1,0 +1,583 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily &amp; Mini Tests — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-2xl">
+
+    <!-- Contextual Header -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <div class="flex items-center gap-sm">
+        <a href="../review/Review.html" aria-label="Back to Review" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <div class="flex flex-col">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-ink">Daily &amp; Mini Tests</h1>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">JLPT N3 Practice &amp; Section Checks</span>
+        </div>
+      </div>
+      <span data-design-text-token="label-md" class="font-label text-label-md bg-secondary text-on-secondary px-md py-xs rounded-full tabular-nums shrink-0">Day 28</span>
+    </header>
+
+    <!-- Hub View -->
+    <main id="tests-hub" class="px-lg flex flex-col gap-2xl">
+      <!-- Track Switcher -->
+      <div role="tablist" aria-label="Test language track" class="grid grid-cols-4 gap-xs bg-surface-2 p-xs rounded-full border border-line">
+        <button type="button" data-track="jlpt" class="test-track-pill py-xs px-xs rounded-full bg-primary text-on-primary font-label text-label-sm">JLPT</button>
+        <button type="button" data-track="toeic" class="test-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOEIC</button>
+        <button type="button" data-track="hsk" class="test-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">HSK</button>
+        <button type="button" data-track="topik" class="test-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOPIK</button>
+      </div>
+
+      <!-- 1. Daily Test Featured Card -->
+      <section aria-label="Daily Test">
+        <article class="bg-inverse text-on-inverse rounded-xl p-lg shadow-sm flex flex-col gap-md">
+          <div class="flex items-start justify-between gap-md">
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm bg-primary text-on-primary px-md py-xs rounded-full w-fit">Today&#39;s Challenge</span>
+              <h2 id="daily-test-title" data-design-text-token="headline-md" class="font-headline text-headline-md">JLPT N3 Daily Test</h2>
+              <p id="daily-test-desc" data-design-text-token="body-sm" class="font-body text-body-sm opacity-90">Mixed grammar, particles, and nuance · 5 min</p>
+            </div>
+            <div class="w-11 h-11 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">quiz</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-sm">
+            <div class="bg-surface text-ink rounded-md p-sm flex flex-col">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Questions</span>
+              <span data-design-text-token="title-lg" class="font-title text-title-lg tabular-nums">10</span>
+            </div>
+            <div class="bg-surface text-ink rounded-md p-sm flex flex-col">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Best Score</span>
+              <span data-design-text-token="title-lg" class="font-title text-title-lg text-success tabular-nums">90%</span>
+            </div>
+            <div class="bg-surface text-ink rounded-md p-sm flex flex-col">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Bonus</span>
+              <span data-design-text-token="title-lg" class="font-title text-title-lg text-primary tabular-nums">+50 XP</span>
+            </div>
+          </div>
+
+          <button type="button" data-quiz="daily" class="start-quiz-btn w-full py-md px-xl rounded-full bg-primary text-on-primary font-label text-label-lg hover:opacity-95 transition-opacity duration-state-change ease-state-change">
+            <span data-design-text-token="label-lg">Start Daily Test</span>
+          </button>
+        </article>
+      </section>
+
+      <!-- 2. Mini Test & Timed Mock Exam -->
+      <section aria-label="Mini Test and Mock Exam" class="flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-sm">
+          <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Mini &amp; Mock Tests</h2>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Sprint or timed exam</span>
+        </div>
+
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex items-center justify-between gap-md">
+          <div class="flex items-center gap-md min-w-0">
+            <div class="w-11 h-11 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">bolt</span>
+            </div>
+            <div class="flex flex-col gap-xs min-w-0">
+              <span data-design-text-token="title-lg" class="font-title text-title-lg text-ink">Rapid Mini Test</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Quick weak points · Instant check</span>
+            </div>
+          </div>
+          <button type="button" data-quiz="mini" class="start-quiz-btn px-lg py-sm rounded-full bg-primary-soft text-on-primary-soft hover:bg-surface-2 font-label text-label-md shrink-0 transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Start</span>
+          </button>
+        </article>
+
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex items-center justify-between gap-md">
+          <div class="flex items-center gap-md min-w-0">
+            <div class="w-11 h-11 rounded-full bg-secondary text-on-secondary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">timer</span>
+            </div>
+            <div class="flex flex-col gap-xs min-w-0">
+              <span id="mock-exam-title" data-design-text-token="title-lg" class="font-title text-title-lg text-ink">Timed Mock Exam</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">3-minute countdown · Exam mode</span>
+            </div>
+          </div>
+          <button type="button" data-quiz="mock" class="start-quiz-btn px-lg py-sm rounded-full bg-primary text-on-primary hover:opacity-95 font-label text-label-md shrink-0 transition-opacity duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Exam</span>
+          </button>
+        </article>
+      </section>
+
+      <!-- 3. Section Quizzes (Kiểm tra các phần) -->
+      <section aria-label="Section Quizzes" class="flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-sm">
+          <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Section Quizzes</h2>
+          <span data-design-text-token="label-md" class="font-label text-label-md bg-surface-2 text-on-surface-2 px-sm py-xs rounded-full tabular-nums">3 parts</span>
+        </div>
+
+        <ul class="flex flex-col gap-sm">
+          <li>
+            <button type="button" data-quiz="verbs" class="start-quiz-btn w-full text-left bg-surface border border-line rounded-xl p-lg shadow-sm flex items-center justify-between gap-md hover:border-primary transition-colors duration-state-change ease-state-change">
+              <div class="flex items-center gap-md min-w-0">
+                <div class="w-10 h-10 rounded-full bg-secondary text-on-secondary flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">sync_alt</span>
+                </div>
+                <div class="flex flex-col gap-xs min-w-0">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-ink">Part 1 · Verb Conjugation</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Core structures · 88% avg</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">chevron_right</span>
+            </button>
+          </li>
+
+          <li>
+            <button type="button" data-quiz="particles" class="start-quiz-btn w-full text-left bg-surface border border-line rounded-xl p-lg shadow-sm flex items-center justify-between gap-md hover:border-primary transition-colors duration-state-change ease-state-change">
+              <div class="flex items-center gap-md min-w-0">
+                <div class="w-10 h-10 rounded-full bg-tertiary text-on-tertiary flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">extension</span>
+                </div>
+                <div class="flex flex-col gap-xs min-w-0">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-ink">Part 2 · Connectors &amp; Clauses</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Linking &amp; contrast · 82% avg</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">chevron_right</span>
+            </button>
+          </li>
+
+          <li>
+            <button type="button" data-quiz="nuance" class="start-quiz-btn w-full text-left bg-surface border border-line rounded-xl p-lg shadow-sm flex items-center justify-between gap-md hover:border-primary transition-colors duration-state-change ease-state-change">
+              <div class="flex items-center gap-md min-w-0">
+                <div class="w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">psychology</span>
+                </div>
+                <div class="flex flex-col gap-xs min-w-0">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-ink">Part 3 · Nuance &amp; Usage</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Context &amp; flow · 79% avg</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">chevron_right</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <!-- Active Quiz View (Hidden until a test starts) -->
+    <main id="quiz-active" class="hidden px-lg flex-1 flex-col justify-between gap-xl">
+      <div class="flex flex-col gap-lg">
+        <div class="flex items-center justify-between gap-md">
+          <button id="btn-back-hub" type="button" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-surface border border-line text-ink hover:bg-primary-soft">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">All Tests</span>
+          </button>
+          <span id="quiz-title-badge" data-design-text-token="label-md" class="font-label text-label-md bg-primary-soft text-on-primary-soft px-md py-xs rounded-full">Daily Test</span>
+          <span id="quiz-timer-badge" data-design-text-token="label-md" class="hidden font-label text-label-md bg-inverse text-on-inverse px-sm py-xs rounded-full tabular-nums">03:00</span>
+          <span id="quiz-progress-text" data-design-text-token="label-md" class="font-label text-label-md text-ink tabular-nums">1 / 3</span>
+        </div>
+
+        <article id="quiz-question-card" class="bg-surface border border-line rounded-xl p-xl shadow-sm flex flex-col gap-lg">
+          <span id="quiz-category" data-design-text-token="label-sm" class="font-label text-label-sm text-primary uppercase tracking-wider">JLPT N3 Grammar</span>
+          <p id="quiz-prompt" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink leading-relaxed"></p>
+          <p id="quiz-translation" data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2"></p>
+
+          <div id="quiz-options" class="flex flex-col gap-sm"></div>
+
+          <div id="quiz-feedback" class="hidden rounded-lg p-md flex items-center justify-between gap-sm">
+            <span id="quiz-feedback-text" data-design-text-token="label-md" class="font-label text-label-md"></span>
+            <button id="btn-next-question" type="button" class="px-lg py-xs rounded-full bg-primary text-on-primary font-label text-label-md shrink-0">Next</button>
+          </div>
+        </article>
+
+        <article id="quiz-result-card" class="hidden bg-surface border border-line rounded-xl p-xl shadow-sm flex-col items-center text-center gap-md">
+          <div class="w-14 h-14 rounded-full bg-secondary text-on-secondary flex items-center justify-center">
+            <span class="material-symbols-outlined text-[28px]" aria-hidden="true">emoji_events</span>
+          </div>
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-ink">Test Complete!</h2>
+          <p id="quiz-score-summary" data-design-text-token="title-lg" class="font-title text-title-lg text-primary tabular-nums"></p>
+          <button id="btn-finish-quiz" type="button" class="w-full py-md px-xl rounded-full bg-primary text-on-primary font-label text-label-lg">Back to Tests</button>
+        </article>
+      </div>
+    </main>
+
+  </div>
+
+  <script>
+    (function () {
+      var trackQuizzes = {
+        jlpt: {
+          title: 'JLPT N3 Daily Test',
+          desc: 'Mixed grammar, particles, and nuance · 5 min',
+          daily: {
+            title: 'JLPT Daily Test',
+            questions: [
+              { cat: 'Verb Conjugation', prompt: '明日テストがあるので、今夜は寝る（　　）。', en: 'I have a test tomorrow, so I cannot afford to sleep tonight.', options: ['わけにはいかない', 'おかげで', 'っこない', 'くせに'], answer: 0 },
+              { cat: 'Particles & Conjunctions', prompt: '先生の（　　）、JLPT N3に合格できました。', en: 'Thanks to my teacher, I was able to pass JLPT N3.', options: ['せいで', 'おかげで', 'くせに', 'ばかりに'], answer: 1 },
+              { cat: 'Nuance', prompt: 'こんな難しい漢字、一日で覚えられ（　　）。', en: 'There is no way I can memorize such difficult kanji in one day.', options: ['ざるを得ない', 'わけにはいかない', 'っこない', 'にかかっている'], answer: 2 }
+            ]
+          },
+          mini: {
+            title: 'JLPT Mini Test',
+            questions: [
+              { cat: 'Rapid Check', prompt: '雨がひどいので、試合は中止せ（　　）。', en: 'Because the rain is heavy, we have no choice but to cancel.', options: ['ざるを得ない', 'っこない', 'おかげで', 'くせに'], answer: 0 },
+              { cat: 'Rapid Check', prompt: 'チームの勝利は、次の試合に（　　）。', en: 'The team’s victory hinges on the next game.', options: ['わけにはいかない', 'かかっている', 'かわからない', 'ざるを得ない'], answer: 1 }
+            ]
+          }
+        },
+        toeic: {
+          title: 'TOEIC 750 Daily Test',
+          desc: 'Part 5 grammar, business vocab & reading · 5 min',
+          daily: {
+            title: 'TOEIC Daily Test',
+            questions: [
+              { cat: 'TOEIC Part 5 · Preposition', prompt: '_______ the heavy rain, the outdoor event was not canceled.', en: 'Choose the best connector before a noun phrase.', options: ['In spite of', 'Although', 'Even though', 'Because'], answer: 0 },
+              { cat: 'TOEIC Part 5 · Word Form', prompt: 'All employees are _______ to attend the safety briefing.', en: 'Passive obligation structure.', options: ['require', 'required', 'requiring', 'requirement'], answer: 1 }
+            ]
+          },
+          mini: {
+            title: 'TOEIC Mini Test',
+            questions: [
+              { cat: 'Business Vocab', prompt: 'The committee reached a _______ agreement on the budget.', en: 'Provisional / not final yet.', options: ['tentative', 'tentatively', 'tentation', 'tent'], answer: 0 }
+            ]
+          }
+        },
+        hsk: {
+          title: 'HSK 4 Daily Test',
+          desc: 'Conjunctions, 把-sentences & vocabulary · 5 min',
+          daily: {
+            title: 'HSK 4 Daily Test',
+            questions: [
+              { cat: 'HSK 4 · Conjunction', prompt: '她_______会说中文，而且写得很好。', en: 'She not only speaks Chinese, but also writes well.', options: ['不但', '虽然', '因为', '所以'], answer: 0 },
+              { cat: 'HSK 4 · Sentence Order', prompt: '请_______门关上，外面风很大。', en: 'Please close the door; it is windy outside.', options: ['被', '把', '让', '给'], answer: 1 }
+            ]
+          },
+          mini: {
+            title: 'HSK 4 Mini Test',
+            questions: [
+              { cat: 'Rapid Check', prompt: '天气_______冷了，多穿点衣服。', en: 'The weather is getting colder and colder.', options: ['越来越', '一边', '还是', '虽然'], answer: 0 }
+            ]
+          }
+        },
+        topik: {
+          title: 'TOPIK II Daily Test',
+          desc: 'Connectors, cause/effect & formal writing · 5 min',
+          daily: {
+            title: 'TOPIK II Daily Test',
+            questions: [
+              { cat: 'TOPIK II · Cause', prompt: '비가 오는 _______ 소풍을 못 갔어요.', en: 'Because it rained, we could not go on the picnic.', options: ['바람에', '뿐만 아니라', '면 되다', '덕분에'], answer: 0 },
+              { cat: 'TOPIK II · Connector', prompt: '이 식당은 맛있을 _______ 가격도 싸요.', en: 'This restaurant is not only delicious but also cheap.', options: ['바람에', '뿐만 아니라', '기 때문에', '거나'], answer: 1 }
+            ]
+          },
+          mini: {
+            title: 'TOPIK II Mini Test',
+            questions: [
+              { cat: 'Rapid Check', prompt: '여기에 이름만 쓰면 _______.', en: 'All you need to do is write your name here.', options: ['됩니다', '바람입니다', '뿐입니다', '안 됩니다'], answer: 0 }
+            ]
+          }
+        }
+      };
+
+      var activeTrack = 'jlpt';
+      try { activeTrack = localStorage.getItem('bunpro_active_track') || 'jlpt'; } catch (e) {}
+      if (!trackQuizzes[activeTrack]) activeTrack = 'jlpt';
+
+      var quizzes = {
+        daily: trackQuizzes[activeTrack].daily,
+        mini: trackQuizzes[activeTrack].mini,
+        verbs: trackQuizzes[activeTrack].daily,
+        particles: trackQuizzes[activeTrack].mini,
+        nuance: trackQuizzes[activeTrack].daily
+      };
+
+      function applyTestTrack(key) {
+        activeTrack = trackQuizzes[key] ? key : 'jlpt';
+        try { localStorage.setItem('bunpro_active_track', activeTrack); } catch (e) {}
+        if (globalThis.applyBunproWarmTheme) globalThis.applyBunproWarmTheme(activeTrack);
+        document.querySelectorAll('.test-track-pill').forEach(function (p) {
+          var on = p.getAttribute('data-track') === activeTrack;
+          p.classList.toggle('bg-primary', on);
+          p.classList.toggle('text-on-primary', on);
+          p.classList.toggle('text-ink-2', !on);
+        });
+        var t = trackQuizzes[activeTrack];
+        document.getElementById('daily-test-title').textContent = t.title;
+        document.getElementById('daily-test-desc').textContent = t.desc;
+        quizzes.daily = t.daily;
+        quizzes.mini = t.mini;
+        quizzes.mock = { title: activeTrack.toUpperCase() + ' Mock Exam', questions: t.daily.questions.concat(t.mini.questions) };
+        quizzes.verbs = t.daily;
+        quizzes.particles = t.mini;
+        quizzes.nuance = t.daily;
+      }
+
+      var timerBadge = document.getElementById('quiz-timer-badge');
+      var examTimer = null;
+      var secsLeft = 180;
+
+      function stopTimer() {
+        if (examTimer) { clearInterval(examTimer); examTimer = null; }
+        if (timerBadge) timerBadge.classList.add('hidden');
+      }
+
+      function startTimer() {
+        stopTimer();
+        secsLeft = 180;
+        timerBadge.classList.remove('hidden');
+        function drawTime() {
+          var m = Math.floor(secsLeft / 60);
+          var s = secsLeft % 60;
+          timerBadge.textContent = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+        }
+        drawTime();
+        examTimer = setInterval(function () {
+          secsLeft = Math.max(0, secsLeft - 1);
+          drawTime();
+          if (secsLeft === 0) {
+            stopTimer();
+            qIdx = currentQuiz.questions.length;
+            renderQuestion();
+          }
+        }, 1000);
+      }
+
+      document.querySelectorAll('.test-track-pill').forEach(function (p) {
+        p.addEventListener('click', function () { applyTestTrack(p.getAttribute('data-track')); });
+      });
+      applyTestTrack(activeTrack);
+
+      var hub = document.getElementById('tests-hub');
+      var active = document.getElementById('quiz-active');
+      var qCard = document.getElementById('quiz-question-card');
+      var rCard = document.getElementById('quiz-result-card');
+      var currentQuiz = null;
+      var qIdx = 0;
+      var score = 0;
+      var answered = false;
+
+      function renderQuestion() {
+        var qs = currentQuiz.questions;
+        if (qIdx >= qs.length) {
+          stopTimer();
+          qCard.classList.add('hidden');
+          rCard.classList.remove('hidden');
+          rCard.classList.add('flex');
+          document.getElementById('quiz-score-summary').textContent = 'Score: ' + score + ' / ' + qs.length + ' (' + Math.round((score / qs.length) * 100) + '%)';
+          return;
+        }
+        qCard.classList.remove('hidden');
+        rCard.classList.add('hidden');
+        rCard.classList.remove('flex');
+        answered = false;
+
+        var q = qs[qIdx];
+        document.getElementById('quiz-title-badge').textContent = currentQuiz.title;
+        document.getElementById('quiz-progress-text').textContent = (qIdx + 1) + ' / ' + qs.length;
+        document.getElementById('quiz-category').textContent = q.cat;
+        document.getElementById('quiz-prompt').textContent = q.prompt;
+        document.getElementById('quiz-translation').textContent = q.en;
+
+        var fb = document.getElementById('quiz-feedback');
+        fb.classList.add('hidden');
+
+        var optsEl = document.getElementById('quiz-options');
+        optsEl.innerHTML = '';
+        q.options.forEach(function (opt, i) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full text-left px-lg py-md rounded-lg border border-line bg-surface-2 text-ink font-title text-title-md hover:border-primary transition-colors duration-state-change ease-state-change';
+          btn.textContent = opt;
+          btn.addEventListener('click', function () {
+            if (answered) return;
+            answered = true;
+            var isRight = i === q.answer;
+            if (isRight) score += 1;
+            btn.classList.remove('bg-surface-2', 'text-ink', 'border-line');
+            btn.classList.add(isRight ? 'bg-success' : 'bg-danger', isRight ? 'text-on-success' : 'text-on-danger', isRight ? 'border-success' : 'border-danger');
+            fb.classList.remove('hidden', 'bg-success', 'bg-danger', 'text-on-success', 'text-on-danger');
+            fb.classList.add(isRight ? 'bg-primary-soft' : 'bg-surface-2', 'text-ink');
+            document.getElementById('quiz-feedback-text').textContent = isRight ? 'Correct! Great job.' : 'Answer: ' + q.options[q.answer];
+          });
+          optsEl.appendChild(btn);
+        });
+      }
+
+      document.querySelectorAll('.start-quiz-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var key = btn.getAttribute('data-quiz');
+          currentQuiz = quizzes[key] || quizzes.daily;
+          qIdx = 0;
+          score = 0;
+          hub.classList.add('hidden');
+          active.classList.remove('hidden');
+          active.classList.add('flex');
+          if (key === 'mock') startTimer(); else stopTimer();
+          renderQuestion();
+        });
+      });
+
+      document.getElementById('btn-next-question').addEventListener('click', function () {
+        qIdx += 1;
+        renderQuestion();
+      });
+
+      function backToHub() {
+        stopTimer();
+        active.classList.add('hidden');
+        active.classList.remove('flex');
+        hub.classList.remove('hidden');
+      }
+
+      document.getElementById('btn-back-hub').addEventListener('click', backToHub);
+      document.getElementById('btn-finish-quiz').addEventListener('click', backToHub);
+    })();
+  </script>
+
+
+</body></html>

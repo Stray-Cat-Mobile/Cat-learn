@@ -1,0 +1,518 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily News — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-2xl">
+
+    <!-- Contextual Header -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <div class="flex items-center gap-sm">
+        <a href="../review/Review.html" aria-label="Back to Review" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <div class="flex flex-col">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-ink">Daily News</h1>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">JLPT N3 Graded Reading · Dec 8</span>
+        </div>
+      </div>
+
+      <button id="btn-furigana" type="button" aria-pressed="true" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-primary-soft text-on-primary-soft hover:bg-surface-2 transition-colors duration-state-change ease-state-change shrink-0">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">translate</span>
+        <span id="furigana-label" data-design-text-token="label-sm" class="font-label text-label-sm">Furigana: On</span>
+      </button>
+    </header>
+
+    <main class="px-lg flex flex-col gap-2xl">
+      <!-- Track Switcher -->
+      <div role="tablist" aria-label="News language track" class="grid grid-cols-4 gap-xs bg-surface-2 p-xs rounded-full border border-line">
+        <button type="button" data-track="jlpt" class="news-track-pill py-xs px-xs rounded-full bg-primary text-on-primary font-label text-label-sm">JLPT</button>
+        <button type="button" data-track="toeic" class="news-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOEIC</button>
+        <button type="button" data-track="hsk" class="news-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">HSK</button>
+        <button type="button" data-track="topik" class="news-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOPIK</button>
+      </div>
+
+      <!-- Featured Daily Article -->
+      <section aria-label="Featured Article">
+        <article class="bg-surface border border-line rounded-xl overflow-hidden shadow-sm flex flex-col">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCrUawlNXigzYP6yZA9R6aMrNTRmUXrXVJK6Mj56dfs0RPBz0V20Tq69F4gETCowVjA4LrE_sLMT4owjeBYhn_KkHPCU-Ilnu7xjG4ZafZH4JseK6dp8_NNQNVzN9IdOsXPdlG8HUUx9Cb1zaAMhD1dsD_F6DjWM8rSZzQE3f4uLECsA_vnvEo4O-8ocZaoKHMuY-CLrQJSEgpnrpvb3i6NhFO3MOGQNVwnvDtE78A77uxBCxhX_RzKFKhlAQ" alt="Tokyo commuter train and neighborhood street" class="w-full h-44 object-cover" data-stitch-original-src="00190e8a12acf1d9===../../images/news_tokyo_autumn.jpg">
+          <div class="p-lg flex flex-col gap-md">
+            <div class="flex items-center justify-between gap-sm">
+              <span id="news-badge" data-design-text-token="label-sm" class="font-label text-label-sm bg-secondary text-on-secondary px-md py-xs rounded-full">Today&#39;s Read · 3 min</span>
+              <div class="flex items-center gap-xs">
+                <select id="news-voice-select" aria-label="Choose reading voice" class="bg-surface-2 border border-line rounded-full px-sm py-xs font-label text-label-sm text-ink focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+                  <option value="keiko">Keiko</option>
+                  <option value="kenji">Kenji</option>
+                  <option value="haruka">Haruka</option>
+                  <option value="elevenlabs">11Labs</option>
+                </select>
+                <button id="btn-news-audio" type="button" aria-label="Listen to article" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-surface-2 text-on-surface-2 hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">Listen</span>
+                </button>
+              </div>
+            </div>
+
+            <h2 id="news-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-ink text-balance">
+              <ruby>日本<rt class="text-label-sm text-ink-2">にほん</rt></ruby>の<ruby>鉄道<rt class="text-label-sm text-ink-2">てつどう</rt></ruby>とキャッシュレス<ruby>化<rt class="text-label-sm text-ink-2">か</rt></ruby>
+            </h2>
+
+            <div id="news-body" class="flex flex-col gap-md">
+              <p data-design-text-token="body-md" class="font-body text-body-md text-ink leading-relaxed text-pretty">
+                <ruby>最近<rt class="text-label-sm text-ink-2">さいきん</rt></ruby>、ICカードの<a href="../grammar-point/GrammarPoint.html" class="px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">おかげで</a>、<ruby>切符<rt class="text-label-sm text-ink-2">きっぷ</rt></ruby>を<ruby>買<rt class="text-label-sm text-ink-2">か</rt></ruby>わずに<ruby>電車<rt class="text-label-sm text-ink-2">でんしゃ</rt></ruby>に<ruby>乗<rt class="text-label-sm text-ink-2">の</rt></ruby>る<ruby>人<rt class="text-label-sm text-ink-2">ひと</rt></ruby>が<ruby>増<rt class="text-label-sm text-ink-2">ふ</rt></ruby>えています。
+              </p>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-ink leading-relaxed text-pretty">
+                しかし、<ruby>安全<rt class="text-label-sm text-ink-2">あんぜん</rt></ruby>のため、<ruby>駅員<rt class="text-label-sm text-ink-2">えきいん</rt></ruby>は<ruby>点検<rt class="text-label-sm text-ink-2">てんけん</rt></ruby>を<ruby>休<rt class="text-label-sm text-ink-2">やす</rt></ruby>む<a href="../grammar-point/GrammarPoint.html" class="px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">わけにはいかない</a>と<ruby>話<rt class="text-label-sm text-ink-2">はな</rt></ruby>しています。
+              </p>
+            </div>
+
+            <!-- English Translation Toggle -->
+            <div class="pt-sm border-t border-line flex flex-col gap-sm">
+              <button id="btn-toggle-en" type="button" class="inline-flex items-center justify-between w-full text-left text-ink-2 hover:text-ink">
+                <span data-design-text-token="label-md" class="font-label text-label-md">Show English Translation</span>
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">expand_more</span>
+              </button>
+              <p id="news-en-box" class="hidden font-body text-body-sm text-ink-2 bg-surface-2 rounded-lg p-md text-pretty">
+                Recently, thanks to IC cards, more people ride trains without buying paper tickets. However, for safety, station staff say they cannot afford to skip inspections.
+              </p>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Grammar Spotted in Article -->
+      <section aria-label="N3 Grammar in this article" class="flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-sm">
+          <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">N3 Grammar in Article</h2>
+          <span data-design-text-token="label-md" class="font-label text-label-md bg-primary-soft text-on-primary-soft px-sm py-xs rounded-full tabular-nums">2</span>
+        </div>
+
+        <ul class="flex flex-col gap-sm">
+          <li>
+            <a href="../grammar-point/GrammarPoint.html" class="bg-surface border border-line rounded-xl p-lg shadow-sm flex items-center justify-between gap-md hover:border-primary transition-colors duration-state-change ease-state-change">
+              <div class="flex flex-col gap-xs">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-ink">～おかげで</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Thanks to, because of (positive outcome)</span>
+              </div>
+              <span class="material-symbols-outlined text-ink-2 text-[20px]" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+          <li>
+            <a href="../grammar-point/GrammarPoint.html" class="bg-surface border border-line rounded-xl p-lg shadow-sm flex items-center justify-between gap-md hover:border-primary transition-colors duration-state-change ease-state-change">
+              <div class="flex flex-col gap-xs">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-ink">～わけにはいかない</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Must not / Cannot afford to</span>
+              </div>
+              <span class="material-symbols-outlined text-ink-2 text-[20px]" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <!-- More Daily Articles -->
+      <section aria-label="Earlier Articles" class="flex flex-col gap-md">
+        <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Earlier Articles</h2>
+        <ul id="earlier-articles-list" class="bg-surface border border-line rounded-xl divide-y divide-line shadow-sm">
+          <li class="p-lg flex items-center justify-between gap-md">
+            <div class="flex flex-col gap-xs min-w-0">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-ink">東京の新しい図書館が開館</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Dec 7 · 4 N3 grammar points · 4 min</span>
+            </div>
+            <span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">chevron_right</span>
+          </li>
+          <li class="p-lg flex items-center justify-between gap-md">
+            <div class="flex flex-col gap-xs min-w-0">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-ink">冬の省エネ対策について</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Dec 6 · 3 N3 grammar points · 3 min</span>
+            </div>
+            <span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">chevron_right</span>
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <!-- Smart Dictionary Popup -->
+    <div id="dict-popup" role="dialog" aria-label="Word Lookup" class="hidden fixed bottom-16 inset-x-0 z-40 max-w-[360px] mx-auto bg-surface border-2 border-primary rounded-xl p-lg shadow-lg flex-col gap-sm">
+      <div class="flex items-start justify-between gap-sm">
+        <div class="flex flex-col">
+          <span id="dict-word" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink"></span>
+          <span id="dict-reading" data-design-text-token="label-sm" class="font-label text-label-sm text-primary"></span>
+        </div>
+        <button id="btn-dict-close" type="button" aria-label="Close dictionary" class="w-8 h-8 rounded-full bg-surface-2 text-ink flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+      <p id="dict-meaning" data-design-text-token="body-md" class="font-body text-body-md text-ink-2"></p>
+      <div class="flex items-center gap-sm pt-xs">
+        <button id="btn-dict-speak" type="button" class="px-md py-xs rounded-full bg-surface-2 text-on-surface-2 font-label text-label-sm inline-flex items-center gap-xs">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
+          <span>Listen</span>
+        </button>
+        <button id="btn-dict-save" type="button" class="flex-1 px-md py-xs rounded-full bg-primary text-on-primary font-label text-label-sm">Save to Flashcards</button>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="news-toast" role="status" aria-live="polite" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-inverse text-on-inverse px-lg py-sm rounded-full shadow-md font-label text-label-md whitespace-nowrap"></div>
+
+  </div>
+
+  <script>
+    (function () {
+      var furiganaBtn = document.getElementById('btn-furigana');
+      var furiganaLabel = document.getElementById('furigana-label');
+      var showRt = true;
+      furiganaBtn.addEventListener('click', function () {
+        showRt = !showRt;
+        furiganaBtn.setAttribute('aria-pressed', String(showRt));
+        furiganaLabel.textContent = showRt ? 'Furigana: On' : 'Furigana: Off';
+        document.querySelectorAll('ruby rt').forEach(function (rt) {
+          rt.style.visibility = showRt ? 'visible' : 'hidden';
+        });
+      });
+
+      var enBtn = document.getElementById('btn-toggle-en');
+      var enBox = document.getElementById('news-en-box');
+      enBtn.addEventListener('click', function () {
+        var hidden = enBox.classList.contains('hidden');
+        enBox.classList.toggle('hidden', !hidden);
+        enBtn.querySelector('span').textContent = hidden ? 'Hide English Translation' : 'Show English Translation';
+      });
+
+      var voiceSel = document.getElementById('news-voice-select');
+      try {
+        var savedV = localStorage.getItem('bunpro_voice_preset') || 'keiko';
+        voiceSel.value = savedV;
+        var customNews = JSON.parse(localStorage.getItem('bunpro_custom_news') || '[]');
+        var list = document.getElementById('earlier-articles-list');
+        customNews.forEach(function (n) {
+          var li = document.createElement('li');
+          li.className = 'p-lg flex items-center justify-between gap-md';
+          li.innerHTML = '<div class="flex flex-col gap-xs min-w-0"><span class="font-title text-title-md text-ink">' + n.title + '</span><span class="font-body text-body-sm text-ink-2">' + n.date + ' · AI Generated</span></div><span class="material-symbols-outlined text-ink-2 text-[20px] shrink-0">auto_awesome</span>';
+          list.prepend(li);
+        });
+      } catch (e) {}
+
+      voiceSel.addEventListener('change', function () {
+        try { localStorage.setItem('bunpro_voice_preset', voiceSel.value); } catch (e) {}
+      });
+
+      var toast = document.getElementById('news-toast');
+      var timer;
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(timer);
+        timer = setTimeout(function () { toast.classList.add('hidden'); }, 2200);
+      }
+
+      var newsTracks = {
+        jlpt: {
+          lang: 'ja-JP',
+          badge: "Today's Read · JLPT N3",
+          titleHTML: '<ruby>日本<rt class="text-label-sm text-ink-2">にほん</rt></ruby>の<ruby>鉄道<rt class="text-label-sm text-ink-2">てつどう</rt></ruby>とキャッシュレス<ruby>化<rt class="text-label-sm text-ink-2">か</rt></ruby>',
+          bodyHTML: '<p class="font-body text-body-md text-ink leading-relaxed text-pretty"><ruby>最近<rt class="text-label-sm text-ink-2">さいきん</rt></ruby>、ICカードの<button type="button" data-word="おかげで" data-reading="お陰で · okagede" data-meaning="Thanks to, because of (positive)" class="dict-word px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">おかげで</button>、<button type="button" data-word="切符" data-reading="きっぷ · kippu" data-meaning="Ticket (train, bus)" class="dict-word px-xs rounded-sm bg-surface-2 text-on-surface-2 font-semibold underline"><ruby>切符<rt class="text-label-sm text-ink-2">きっぷ</rt></ruby></button>を<ruby>買<rt class="text-label-sm text-ink-2">か</rt></ruby>わずに<ruby>電車<rt class="text-label-sm text-ink-2">でんしゃ</rt></ruby>に<ruby>乗<rt class="text-label-sm text-ink-2">の</rt></ruby>る<ruby>人<rt class="text-label-sm text-ink-2">ひと</rt></ruby>が<ruby>増<rt class="text-label-sm text-ink-2">ふ</rt></ruby>えています。</p><p class="font-body text-body-md text-ink leading-relaxed text-pretty">しかし、<ruby>安全<rt class="text-label-sm text-ink-2">あんぜん</rt></ruby>のため、<ruby>駅員<rt class="text-label-sm text-ink-2">えきいん</rt></ruby>は<button type="button" data-word="点検" data-reading="てんけん · tenken" data-meaning="Inspection, maintenance check" class="dict-word px-xs rounded-sm bg-surface-2 text-on-surface-2 font-semibold underline"><ruby>点検<rt class="text-label-sm text-ink-2">てんけん</rt></ruby></button>を<ruby>休<rt class="text-label-sm text-ink-2">やす</rt></ruby>む<button type="button" data-word="わけにはいかない" data-reading="wake ni wa ikanai" data-meaning="Must not / Cannot afford to" class="dict-word px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">わけにはいかない</button>と<ruby>話<rt class="text-label-sm text-ink-2">はな</rt></ruby>しています。</p>',
+          en: 'Recently, thanks to IC cards, more people ride trains without buying paper tickets. However, for safety, station staff say they cannot afford to skip inspections.',
+          speech: '日本の鉄道とキャッシュレス化。最近、ICカードのおかげで、切符を買わずに電車に乗る人が増えています。'
+        },
+        toeic: {
+          lang: 'en-US',
+          badge: "Today's Read · TOEIC 750",
+          titleHTML: 'Remote Work Shifts Urban Office Demand',
+          bodyHTML: '<p class="font-body text-body-md text-ink leading-relaxed text-pretty"><button type="button" data-word="In spite of" data-reading="/ɪn spaɪt əv/" data-meaning="Mặc dù (+ Noun/Gerund)" class="dict-word px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">In spite of</button> rising commercial rents, many tech firms are adopting flexible hybrid schedules.</p><p class="font-body text-body-md text-ink leading-relaxed text-pretty">Managers are <button type="button" data-word="supposed to" data-reading="be supposed to + V" data-meaning="Được kỳ vọng / phải làm gì" class="dict-word px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">supposed to</button> finalize <button type="button" data-word="tentative" data-reading="/ˈtentətɪv/" data-meaning="Dự kiến, tạm thời" class="dict-word px-xs rounded-sm bg-surface-2 text-on-surface-2 font-semibold underline">tentative</button> Q3 budgets before Friday.</p>',
+          en: 'Bất chấp giá thuê văn phòng tăng cao, nhiều công ty công nghệ đang áp dụng lịch làm việc kết hợp linh hoạt. Các quản lý dự kiến hoàn tất ngân sách quý 3 trước thứ Sáu.',
+          speech: 'Remote work shifts urban office demand. In spite of rising commercial rents, many tech firms are adopting flexible hybrid schedules.'
+        },
+        hsk: {
+          lang: 'zh-CN',
+          badge: "Today's Read · HSK 4",
+          titleHTML: '城市公园的新变化',
+          bodyHTML: '<p class="font-body text-body-md text-ink leading-relaxed text-pretty">现在城市里的公园<button type="button" data-word="越来越" data-reading="yuè lái yuè" data-meaning="Ngày càng..." class="dict-word px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">越来越</button>多，周末去<button type="button" data-word="散步" data-reading="sànbù" data-meaning="Đi dạo" class="dict-word px-xs rounded-sm bg-surface-2 text-on-surface-2 font-semibold underline">散步</button>的人也多了。</p><p class="font-body text-body-md text-ink leading-relaxed text-pretty">大家<button type="button" data-word="不但……而且……" data-reading="bùdàn... érqiě..." data-meaning="Không những... mà còn..." class="dict-word px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">不但</button>可以在那里跑步，而且可以和朋友聊天。</p>',
+          en: 'Hiện nay công viên trong thành phố ngày càng nhiều. Mọi người không chỉ có thể chạy bộ ở đó mà còn có thể trò chuyện cùng bạn bè.',
+          speech: '城市公园的新变化。现在城市里的公园越来越多，大家不但可以在那里跑步，而且可以和朋友聊天。'
+        },
+        topik: {
+          lang: 'ko-KR',
+          badge: "Today's Read · TOPIK II",
+          titleHTML: '대중교통 이용과 친환경 생활',
+          bodyHTML: '<p class="font-body text-body-md text-ink leading-relaxed text-pretty">요즘 <button type="button" data-word="환경 보호" data-reading="hwangyeong boho" data-meaning="Bảo vệ môi trường" class="dict-word px-xs rounded-sm bg-surface-2 text-on-surface-2 font-semibold underline">환경 보호</button>를 위해 지하철을 이용하는 사람이 많습니다. 지하철은 빠를 <button type="button" data-word="-(으)ㄹ 뿐만 아니라" data-reading="ppunman anira" data-meaning="Không chỉ... mà còn..." class="dict-word px-xs rounded-sm bg-primary-soft text-on-primary-soft font-semibold underline">뿐만 아니라</button> 시간도 정확합니다.</p>',
+          en: 'Gần đây có nhiều người đi tàu điện ngầm để bảo vệ môi trường. Tàu điện ngầm không chỉ nhanh mà còn đúng giờ.',
+          speech: '대중교통 이용과 친환경 생활. 지하철은 빠를 뿐만 아니라 시간도 정확합니다.'
+        }
+      };
+
+      var activeTrack = 'jlpt';
+      try { activeTrack = localStorage.getItem('bunpro_active_track') || 'jlpt'; } catch (e) {}
+      if (!newsTracks[activeTrack]) activeTrack = 'jlpt';
+
+      var dictPopup = document.getElementById('dict-popup');
+      var dictCurrent = null;
+
+      function bindDictWords() {
+        document.querySelectorAll('.dict-word').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            dictCurrent = {
+              word: btn.getAttribute('data-word'),
+              reading: btn.getAttribute('data-reading'),
+              meaning: btn.getAttribute('data-meaning')
+            };
+            document.getElementById('dict-word').textContent = dictCurrent.word;
+            document.getElementById('dict-reading').textContent = dictCurrent.reading;
+            document.getElementById('dict-meaning').textContent = dictCurrent.meaning;
+            dictPopup.classList.remove('hidden');
+            dictPopup.classList.add('flex');
+          });
+        });
+      }
+
+      document.getElementById('btn-dict-close').addEventListener('click', function () {
+        dictPopup.classList.add('hidden');
+        dictPopup.classList.remove('flex');
+      });
+
+      document.getElementById('btn-dict-speak').addEventListener('click', function () {
+        if (!dictCurrent) return;
+        var t = newsTracks[activeTrack] || newsTracks.jlpt;
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(dictCurrent.word);
+          u.lang = t.lang;
+          window.speechSynthesis.speak(u);
+        }
+      });
+
+      document.getElementById('btn-dict-save').addEventListener('click', function () {
+        if (!dictCurrent) return;
+        var t = newsTracks[activeTrack] || newsTracks.jlpt;
+        try {
+          var cards = JSON.parse(localStorage.getItem('bunpro_custom_flashcards') || '[]');
+          cards.unshift({
+            lang: t.lang,
+            stage: activeTrack.toUpperCase() + ' · News Lookup',
+            pattern: dictCurrent.word,
+            pos: dictCurrent.reading,
+            meaning: dictCurrent.meaning,
+            nuance: 'Saved from Daily News',
+            jp: dictCurrent.word,
+            en: dictCurrent.meaning
+          });
+          localStorage.setItem('bunpro_custom_flashcards', JSON.stringify(cards.slice(0, 15)));
+        } catch (e) {}
+        showToast('Saved "' + dictCurrent.word + '" to Flashcards');
+      });
+
+      function applyNewsTrack(key) {
+        activeTrack = newsTracks[key] ? key : 'jlpt';
+        try { localStorage.setItem('bunpro_active_track', activeTrack); } catch (e) {}
+        if (globalThis.applyBunproWarmTheme) globalThis.applyBunproWarmTheme(activeTrack);
+        document.querySelectorAll('.news-track-pill').forEach(function (p) {
+          var on = p.getAttribute('data-track') === activeTrack;
+          p.classList.toggle('bg-primary', on);
+          p.classList.toggle('text-on-primary', on);
+          p.classList.toggle('text-ink-2', !on);
+        });
+        var t = newsTracks[activeTrack];
+        document.getElementById('news-badge').textContent = t.badge;
+        document.getElementById('news-title').innerHTML = t.titleHTML;
+        document.getElementById('news-body').innerHTML = t.bodyHTML;
+        enBox.textContent = t.en;
+        dictPopup.classList.add('hidden');
+        dictPopup.classList.remove('flex');
+        bindDictWords();
+      }
+
+      document.querySelectorAll('.news-track-pill').forEach(function (p) {
+        p.addEventListener('click', function () { applyNewsTrack(p.getAttribute('data-track')); });
+      });
+      applyNewsTrack(activeTrack);
+
+      document.getElementById('btn-news-audio').addEventListener('click', async function () {
+        var preset = voiceSel.value;
+        var t = newsTracks[activeTrack] || newsTracks.jlpt;
+        var text = t.speech;
+        var elKey = '', elVoice = '';
+        try {
+          elKey = localStorage.getItem('bunpro_11labs_key') || '';
+          elVoice = localStorage.getItem('bunpro_11labs_voice_id') || '';
+        } catch (e) {}
+        if (preset === 'elevenlabs' && elKey && elVoice) {
+          showToast('Reading with 11Labs voice…');
+          try {
+            var res = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(elVoice), {
+              method: 'POST',
+              headers: { 'xi-api-key': elKey, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text: text, model_id: 'eleven_multilingual_v2' })
+            });
+            if (res.ok) {
+              var blob = await res.blob();
+              new Audio(URL.createObjectURL(blob)).play();
+              return;
+            }
+          } catch (e) {}
+        }
+        showToast('Reading article (' + t.lang + ')…');
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(text);
+          u.lang = t.lang;
+          u.rate = preset === 'haruka' ? 0.8 : 1.0;
+          window.speechSynthesis.speak(u);
+        }
+      });
+    })();
+  </script>
+
+
+</body></html>

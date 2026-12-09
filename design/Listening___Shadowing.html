@@ -1,0 +1,432 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Listening &amp; Shadowing — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-2xl">
+
+    <!-- Contextual Header -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <div class="flex items-center gap-sm">
+        <a href="../review/Review.html" aria-label="Back to Review" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <div class="flex flex-col">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-ink">Listening</h1>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Choukai &amp; Shadowing · 11Labs</span>
+        </div>
+      </div>
+      <button id="btn-speed" type="button" class="px-md py-xs rounded-full bg-primary-soft text-on-primary-soft font-label text-label-sm tabular-nums shrink-0">1.0x</button>
+    </header>
+
+    <main class="px-lg flex flex-col gap-2xl">
+      <!-- Track Switcher -->
+      <div role="tablist" aria-label="Listening language track" class="grid grid-cols-4 gap-xs bg-surface-2 p-xs rounded-full border border-line">
+        <button type="button" data-track="jlpt" class="listen-track-pill py-xs px-xs rounded-full bg-primary text-on-primary font-label text-label-sm">JLPT</button>
+        <button type="button" data-track="toeic" class="listen-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOEIC</button>
+        <button type="button" data-track="hsk" class="listen-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">HSK</button>
+        <button type="button" data-track="topik" class="listen-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOPIK</button>
+      </div>
+
+      <!-- 1. Audio Player & Dialogue -->
+      <section aria-label="Listening Exercise">
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-md">
+          <div class="flex items-center justify-between gap-sm">
+            <span id="listen-badge" data-design-text-token="label-sm" class="font-label text-label-sm bg-secondary text-on-secondary px-md py-xs rounded-full">JLPT N3 · Track 04</span>
+            <span id="listen-topic" data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">Station Conversation</span>
+          </div>
+
+          <div class="bg-surface-2 rounded-xl p-lg flex items-center justify-between gap-md">
+            <button id="btn-play-track" type="button" aria-label="Play dialogue" class="w-12 h-12 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-sm hover:opacity-95 shrink-0">
+              <span class="material-symbols-outlined text-[24px]">play_arrow</span>
+            </button>
+            <div class="flex-1 flex flex-col gap-xs">
+              <div class="w-full h-2 bg-surface rounded-full overflow-hidden border border-line">
+                <div id="track-bar" class="h-full w-1/3 bg-primary rounded-full"></div>
+              </div>
+              <div class="flex items-center justify-between text-ink-2 font-label text-label-sm tabular-nums">
+                <span>0:04</span>
+                <span>0:14</span>
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-toggle-script" type="button" class="inline-flex items-center justify-between w-full text-left text-ink-2 hover:text-ink pt-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Show Transcript</span>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">expand_more</span>
+          </button>
+
+          <div id="script-box" class="hidden bg-surface-2 rounded-lg p-md flex-col gap-xs">
+            <p id="script-native" data-design-text-token="body-md" class="font-body text-body-md text-ink">「明日テストがあるので、今夜は寝るわけにはいかないんです。」</p>
+            <p id="script-trans" data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">&#34;Because I have a test tomorrow, I can&#39;t afford to sleep tonight.&#34;</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- 2. Comprehension Check -->
+      <section aria-label="Comprehension Question" class="flex flex-col gap-md">
+        <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Comprehension Check</h2>
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col gap-md">
+          <p id="listen-q" data-design-text-token="title-md" class="font-title text-title-md text-ink">Why won&#39;t the speaker sleep tonight?</p>
+          <div id="listen-opts" class="flex flex-col gap-sm">
+            <button type="button" data-correct="true" class="listen-opt w-full text-left px-lg py-md rounded-lg bg-surface-2 border border-line font-body text-body-md text-ink hover:border-primary">A. They have a test tomorrow</button>
+            <button type="button" data-correct="false" class="listen-opt w-full text-left px-lg py-md rounded-lg bg-surface-2 border border-line font-body text-body-md text-ink hover:border-primary">B. They missed the last train</button>
+            <button type="button" data-correct="false" class="listen-opt w-full text-left px-lg py-md rounded-lg bg-surface-2 border border-line font-body text-body-md text-ink hover:border-primary">C. They are working overtime</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- 3. Shadowing Practice -->
+      <section aria-label="Shadowing Practice" class="flex flex-col gap-md">
+        <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-ink">Shadowing Practice</h2>
+        <article class="bg-surface border border-line rounded-xl p-lg shadow-sm flex flex-col items-center text-center gap-md">
+          <p id="shadow-sentence" data-design-text-token="title-lg" class="font-title text-title-lg text-ink">今夜は寝るわけにはいかない。</p>
+          <button id="btn-shadow-mic" type="button" aria-pressed="false" class="w-16 h-16 rounded-full bg-primary-soft text-on-primary-soft border border-primary flex items-center justify-center hover:bg-surface-2 transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[28px]">mic</span>
+          </button>
+          <span id="shadow-status" data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Tap mic to record and check pitch &amp; pace</span>
+        </article>
+      </section>
+    </main>
+
+    <div id="listen-toast" role="status" aria-live="polite" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-inverse text-on-inverse px-lg py-sm rounded-full shadow-md font-label text-label-md whitespace-nowrap"></div>
+
+  </div>
+
+  <script>
+    (function () {
+      var listenTracks = {
+        jlpt: {
+          lang: 'ja-JP',
+          badge: 'JLPT N3 · Track 04',
+          topic: 'Station Conversation',
+          native: '「明日テストがあるので、今夜は寝るわけにはいかないんです。」',
+          trans: '"Because I have a test tomorrow, I can\'t afford to sleep tonight."',
+          speech: '明日テストがあるので、今夜は寝るわけにはいかないんです。',
+          q: "Why won't the speaker sleep tonight?",
+          opts: [
+            { text: 'A. They have a test tomorrow', ok: true },
+            { text: 'B. They missed the last train', ok: false },
+            { text: 'C. They are working overtime', ok: false }
+          ],
+          shadow: '今夜は寝るわけにはいかない。'
+        },
+        toeic: {
+          lang: 'en-US',
+          badge: 'TOEIC Part 3 · Track 12',
+          topic: 'Office Schedule',
+          native: '"In spite of the delay, all staff are supposed to join the 3 PM briefing."',
+          trans: '"Mặc dù bị trễ, toàn bộ nhân viên vẫn phải tham gia buổi họp lúc 3 giờ chiều."',
+          speech: 'In spite of the delay, all staff are supposed to join the 3 PM briefing.',
+          q: 'When will the staff briefing take place?',
+          opts: [
+            { text: 'A. At 3:00 PM', ok: true },
+            { text: 'B. Tomorrow morning', ok: false },
+            { text: 'C. It was canceled', ok: false }
+          ],
+          shadow: 'All staff are supposed to join the briefing.'
+        },
+        hsk: {
+          lang: 'zh-CN',
+          badge: 'HSK 4 · Track 08',
+          topic: 'Daily Weather',
+          native: '「天气越来越冷了，请把窗户关上吧。」',
+          trans: '"Trời ngày càng lạnh rồi, làm ơn đóng cửa sổ lại nhé."',
+          speech: '天气越来越冷了，请把窗户关上吧。',
+          q: 'What does the speaker ask you to do?',
+          opts: [
+            { text: 'A. Close the window', ok: true },
+            { text: 'B. Turn on the fan', ok: false },
+            { text: 'C. Go outside for a walk', ok: false }
+          ],
+          shadow: '天气越来越冷了，请把窗户关上。'
+        },
+        topik: {
+          lang: 'ko-KR',
+          badge: 'TOPIK II · Track 05',
+          topic: 'Weekend Plan',
+          native: '「비가 오는 바람에 오늘 소풍을 못 갔어요.」',
+          trans: '"Vì trời mưa nên hôm nay chúng tôi không đi dã ngoại được."',
+          speech: '비가 오는 바람에 오늘 소풍을 못 갔어요.',
+          q: 'Why could they not go on the picnic?',
+          opts: [
+            { text: 'A. Because it rained', ok: true },
+            { text: 'B. Because the bus was full', ok: false },
+            { text: 'C. Because they woke up late', ok: false }
+          ],
+          shadow: '비가 오는 바람에 소풍을 못 갔어요.'
+        }
+      };
+
+      var activeTrack = 'jlpt';
+      try { activeTrack = localStorage.getItem('bunpro_active_track') || 'jlpt'; } catch (e) {}
+      if (!listenTracks[activeTrack]) activeTrack = 'jlpt';
+
+      function bindOpts() {
+        document.querySelectorAll('.listen-opt').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var ok = btn.getAttribute('data-correct') === 'true';
+            btn.classList.remove('bg-surface-2', 'text-ink', 'border-line');
+            btn.classList.add(ok ? 'bg-success' : 'bg-danger', ok ? 'text-on-success' : 'text-on-danger', ok ? 'border-success' : 'border-danger');
+          });
+        });
+      }
+
+      function applyListenTrack(key) {
+        activeTrack = listenTracks[key] ? key : 'jlpt';
+        try { localStorage.setItem('bunpro_active_track', activeTrack); } catch (e) {}
+        if (globalThis.applyBunproWarmTheme) globalThis.applyBunproWarmTheme(activeTrack);
+        document.querySelectorAll('.listen-track-pill').forEach(function (p) {
+          var on = p.getAttribute('data-track') === activeTrack;
+          p.classList.toggle('bg-primary', on);
+          p.classList.toggle('text-on-primary', on);
+          p.classList.toggle('text-ink-2', !on);
+        });
+        var t = listenTracks[activeTrack];
+        document.getElementById('listen-badge').textContent = t.badge;
+        document.getElementById('listen-topic').textContent = t.topic;
+        document.getElementById('script-native').textContent = t.native;
+        document.getElementById('script-trans').textContent = t.trans;
+        document.getElementById('listen-q').textContent = t.q;
+        document.getElementById('shadow-sentence').textContent = t.shadow;
+        document.getElementById('listen-opts').innerHTML = t.opts.map(function (o) {
+          return '<button type="button" data-correct="' + o.ok + '" class="listen-opt w-full text-left px-lg py-md rounded-lg bg-surface-2 border border-line font-body text-body-md text-ink hover:border-primary">' + o.text + '</button>';
+        }).join('');
+        bindOpts();
+      }
+
+      document.querySelectorAll('.listen-track-pill').forEach(function (p) {
+        p.addEventListener('click', function () { applyListenTrack(p.getAttribute('data-track')); });
+      });
+
+      var speed = 1.0;
+      var speedBtn = document.getElementById('btn-speed');
+      speedBtn.addEventListener('click', function () {
+        speed = speed === 1.0 ? 0.8 : 1.0;
+        speedBtn.textContent = speed.toFixed(1) + 'x';
+      });
+
+      var scriptBtn = document.getElementById('btn-toggle-script');
+      var scriptBox = document.getElementById('script-box');
+      scriptBtn.addEventListener('click', function () {
+        var hidden = scriptBox.classList.contains('hidden');
+        scriptBox.classList.toggle('hidden', !hidden);
+        scriptBox.classList.toggle('flex', hidden);
+        scriptBtn.querySelector('span').textContent = hidden ? 'Hide Transcript' : 'Show Transcript';
+      });
+
+      var toast = document.getElementById('listen-toast');
+      var timer;
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(timer);
+        timer = setTimeout(function () { toast.classList.add('hidden'); }, 2200);
+      }
+
+      document.getElementById('btn-play-track').addEventListener('click', async function () {
+        var t = listenTracks[activeTrack] || listenTracks.jlpt;
+        var text = t.speech;
+        var preset = 'keiko', elKey = '', elVoice = '';
+        try {
+          preset = localStorage.getItem('bunpro_voice_preset') || 'keiko';
+          elKey = localStorage.getItem('bunpro_11labs_key') || '';
+          elVoice = localStorage.getItem('bunpro_11labs_voice_id') || '';
+        } catch (e) {}
+        if (preset === 'elevenlabs' && elKey && elVoice) {
+          showToast('Playing 11Labs audio (' + speed.toFixed(1) + 'x)…');
+          try {
+            var res = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(elVoice), {
+              method: 'POST',
+              headers: { 'xi-api-key': elKey, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text: text, model_id: 'eleven_multilingual_v2' })
+            });
+            if (res.ok) {
+              var blob = await res.blob();
+              var audio = new Audio(URL.createObjectURL(blob));
+              audio.playbackRate = speed;
+              audio.play();
+              return;
+            }
+          } catch (e) {}
+        }
+        showToast('Playing ' + t.lang + ' (' + speed.toFixed(1) + 'x)…');
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(text);
+          u.lang = t.lang;
+          u.rate = speed;
+          window.speechSynthesis.speak(u);
+        }
+      });
+
+      var micBtn = document.getElementById('btn-shadow-mic');
+      var shadowStatus = document.getElementById('shadow-status');
+      micBtn.addEventListener('click', function () {
+        var active = micBtn.getAttribute('aria-pressed') === 'true';
+        micBtn.setAttribute('aria-pressed', String(!active));
+        micBtn.classList.toggle('bg-primary', !active);
+        micBtn.classList.toggle('text-on-primary', !active);
+        micBtn.classList.toggle('bg-primary-soft', active);
+        micBtn.classList.toggle('text-on-primary-soft', active);
+        shadowStatus.textContent = !active ? 'Listening… speak the sentence aloud' : 'Great pace! 92% pronunciation match';
+      });
+
+      applyListenTrack(activeTrack);
+    })();
+  </script>
+
+
+</body></html>

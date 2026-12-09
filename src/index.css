@@ -1,0 +1,251 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bp-primary: #D70070;
+  --bp-on-primary: #FFFFFF;
+  --bp-primary-soft: #FFDEE7;
+  --bp-on-primary-soft: #331820;
+  --bp-secondary: #7DC852;
+  --bp-on-secondary: #331820;
+  --bp-tertiary: #A77BE8;
+  --bp-on-tertiary: #331820;
+  --bp-background: #FFF3F6;
+  --bp-on-background: #331820;
+  --bp-surface: #FFFDFE;
+  --bp-on-surface: #331820;
+  --bp-surface-2: #FFE7ED;
+  --bp-on-surface-2: #331820;
+  --bp-ink: #331820;
+  --bp-ink-2: #6D585D;
+  --bp-line: #EAD7DC;
+  --bp-inverse: #4D132A;
+  --bp-on-inverse: #FFFDFE;
+  --bp-success: #217B44;
+  --bp-on-success: #FFFFFF;
+  --bp-warning: #AB6C00;
+  --bp-on-warning: #0D0D0D;
+  --bp-danger: #BE423F;
+  --bp-on-danger: #FFFFFF;
+}
+
+[data-track="toeic"] {
+  --bp-primary: #B84A00;
+  --bp-primary-soft: #FFE8D6;
+  --bp-on-primary-soft: #362012;
+  --bp-background: #FFF8F1;
+  --bp-surface: #FFFCF8;
+  --bp-surface-2: #FFEFDF;
+  --bp-on-surface-2: #362012;
+  --bp-ink: #362012;
+  --bp-ink-2: #6E5646;
+  --bp-line: #ECD8C6;
+  --bp-inverse: #4E2308;
+}
+
+[data-track="hsk"] {
+  --bp-primary: #C8281E;
+  --bp-primary-soft: #FFE0DC;
+  --bp-on-primary-soft: #381816;
+  --bp-background: #FFF4F2;
+  --bp-surface: #FFFDFC;
+  --bp-surface-2: #FFEAE6;
+  --bp-on-surface-2: #381816;
+  --bp-ink: #381816;
+  --bp-ink-2: #6F5250;
+  --bp-line: #ECCFD0;
+  --bp-inverse: #52120E;
+}
+
+[data-track="topik"] {
+  --bp-primary: #9D286B;
+  --bp-primary-soft: #F9DFF0;
+  --bp-on-primary-soft: #34182A;
+  --bp-background: #FDF3FA;
+  --bp-surface: #FFFCFE;
+  --bp-surface-2: #F7E6F2;
+  --bp-on-surface-2: #34182A;
+  --bp-ink: #34182A;
+  --bp-ink-2: #694F60;
+  --bp-line: #E7D2E0;
+  --bp-inverse: #4A1234;
+}
+
+.dark,
+.dark[data-track="jlpt"] {
+  --bp-primary: #F0529C;
+  --bp-on-primary: #1A0D12;
+  --bp-primary-soft: #4A1D33;
+  --bp-on-primary-soft: #FCEEF3;
+  --bp-background: #1B1015;
+  --bp-surface: #26171E;
+  --bp-surface-2: #331E28;
+  --bp-on-surface-2: #FCEEF3;
+  --bp-ink: #FCEEF3;
+  --bp-ink-2: #CFAEB9;
+  --bp-line: #4B2D3A;
+  --bp-inverse: #3D1528;
+}
+
+.dark[data-track="toeic"] {
+  --bp-primary: #F08A38;
+  --bp-on-primary: #1A0D12;
+  --bp-primary-soft: #472811;
+  --bp-on-primary-soft: #FDF3EA;
+  --bp-background: #1A130D;
+  --bp-surface: #251B13;
+  --bp-surface-2: #32241A;
+  --bp-on-surface-2: #FDF3EA;
+  --bp-ink: #FDF3EA;
+  --bp-ink-2: #CEB6A2;
+  --bp-line: #493525;
+  --bp-inverse: #3D200B;
+}
+
+.dark[data-track="hsk"] {
+  --bp-primary: #EE5D52;
+  --bp-on-primary: #1A0D12;
+  --bp-primary-soft: #4A1C19;
+  --bp-on-primary-soft: #FDEEEA;
+  --bp-background: #1B1110;
+  --bp-surface: #261817;
+  --bp-surface-2: #34201E;
+  --bp-on-surface-2: #FDEEEA;
+  --bp-ink: #FDEEEA;
+  --bp-ink-2: #CFAEA9;
+  --bp-line: #4B2E2B;
+  --bp-inverse: #3F1411;
+}
+
+.dark[data-track="topik"] {
+  --bp-primary: #D96CB0;
+  --bp-on-primary: #1A0D12;
+  --bp-primary-soft: #431D38;
+  --bp-on-primary-soft: #FBEFF8;
+  --bp-background: #191018;
+  --bp-surface: #241723;
+  --bp-surface-2: #311F2F;
+  --bp-on-surface-2: #FBEFF8;
+  --bp-ink: #FBEFF8;
+  --bp-ink-2: #CAAEC3;
+  --bp-line: #472D43;
+  --bp-inverse: #3A1432;
+}
+
+@theme {
+  --color-primary: var(--bp-primary);
+  --color-on-primary: var(--bp-on-primary);
+  --color-primary-soft: var(--bp-primary-soft);
+  --color-on-primary-soft: var(--bp-on-primary-soft);
+  --color-secondary: var(--bp-secondary);
+  --color-on-secondary: var(--bp-on-secondary);
+  --color-tertiary: var(--bp-tertiary);
+  --color-on-tertiary: var(--bp-on-tertiary);
+  --color-background: var(--bp-background);
+  --color-on-background: var(--bp-on-background);
+  --color-surface: var(--bp-surface);
+  --color-on-surface: var(--bp-on-surface);
+  --color-surface-2: var(--bp-surface-2);
+  --color-on-surface-2: var(--bp-on-surface-2);
+  --color-ink: var(--bp-ink);
+  --color-ink-2: var(--bp-ink-2);
+  --color-line: var(--bp-line);
+  --color-inverse: var(--bp-inverse);
+  --color-on-inverse: var(--bp-on-inverse);
+  --color-success: var(--bp-success);
+  --color-on-success: var(--bp-on-success);
+  --color-warning: var(--bp-warning);
+  --color-on-warning: var(--bp-on-warning);
+  --color-danger: var(--bp-danger);
+  --color-on-danger: var(--bp-on-danger);
+
+  --font-display: "Bricolage Grotesque", sans-serif;
+  --font-headline: "Bricolage Grotesque", sans-serif;
+  --font-title: "Plus Jakarta Sans", sans-serif;
+  --font-body: "Plus Jakarta Sans", sans-serif;
+  --font-label: "Plus Jakarta Sans", sans-serif;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.material-symbols-filled {
+  font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+}
+
+/* Type scale matching Stitch design tokens */
+.text-display-lg { font-size: 36px; line-height: 42px; letter-spacing: -0.5px; font-weight: 800; }
+.text-display-lg-mobile { font-size: 30px; line-height: 36px; letter-spacing: -0.4px; font-weight: 800; }
+.text-headline-lg { font-size: 28px; line-height: 34px; letter-spacing: -0.3px; font-weight: 700; }
+.text-headline-md { font-size: 22px; line-height: 28px; letter-spacing: -0.2px; font-weight: 700; }
+.text-headline-sm { font-size: 18px; line-height: 24px; letter-spacing: -0.1px; font-weight: 700; }
+.text-title-lg { font-size: 16px; line-height: 22px; letter-spacing: 0px; font-weight: 700; }
+.text-title-md { font-size: 15px; line-height: 20px; letter-spacing: 0px; font-weight: 600; }
+.text-body-lg { font-size: 16px; line-height: 24px; letter-spacing: 0px; font-weight: 400; }
+.text-body-md { font-size: 14px; line-height: 20px; letter-spacing: 0px; font-weight: 400; }
+.text-body-sm { font-size: 12px; line-height: 17px; letter-spacing: 0.1px; font-weight: 500; }
+.text-label-lg { font-size: 14px; line-height: 18px; letter-spacing: 0.1px; font-weight: 700; }
+.text-label-md { font-size: 12px; line-height: 16px; letter-spacing: 0.2px; font-weight: 600; }
+.text-label-sm { font-size: 11px; line-height: 14px; letter-spacing: 0.3px; font-weight: 600; }
+
+/* Native iOS app touch, safe-area, and frosted glass polish */
+html, body {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  overscroll-behavior-y: none;
+  touch-action: manipulation;
+}
+
+.ios-safe-top {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+
+.ios-safe-bottom {
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+.ios-glass-bar {
+  background-color: color-mix(in srgb, var(--bp-surface) 84%, transparent);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.ios-glass-header {
+  background-color: color-mix(in srgb, var(--bp-background) 86%, transparent);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+}
+
+.ios-press {
+  transition: transform 120ms cubic-bezier(0.32, 0.72, 0, 1), background-color 150ms ease, border-color 150ms ease;
+}
+
+.ios-press:active {
+  transform: scale(0.97);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

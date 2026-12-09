@@ -1,0 +1,354 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SRS Review Session — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-2xl">
+
+    <!-- Focused Task Header -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <a href="../review/Review.html" aria-label="Exit review session" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change shrink-0">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </a>
+
+      <div class="flex-1 flex flex-col gap-xs">
+        <div class="flex items-center justify-between gap-sm">
+          <span id="srs-session-title" data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">JLPT N3 Session</span>
+          <span id="srs-counter" data-design-text-token="label-md" class="font-label text-label-md text-ink tabular-nums">1 / 142</span>
+        </div>
+        <div class="w-full h-2.5 bg-surface-2 rounded-full overflow-hidden border border-line">
+          <div id="srs-progress" class="h-full w-1/3 bg-primary rounded-full"></div>
+        </div>
+      </div>
+
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Grammar info" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change shrink-0">
+        <span class="material-symbols-outlined text-[20px]">info</span>
+      </button>
+    </header>
+
+    <main class="px-lg flex-1 flex flex-col justify-between gap-xl">
+      <div class="flex flex-col gap-lg">
+        <!-- Prompt Card -->
+        <article class="bg-surface border border-line rounded-xl p-xl shadow-sm flex flex-col gap-lg">
+          <div class="flex items-center justify-between gap-sm">
+            <span id="srs-stage" data-design-text-token="label-md" class="font-label text-label-md bg-primary-soft text-on-primary-soft px-md py-xs rounded-full">SRS Stage 4 · Verb</span>
+            <button id="btn-srs-audio" type="button" aria-label="Play sentence audio" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-surface-2 text-on-surface-2 hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">volume_up</span>
+              <span id="srs-voice-label" data-design-text-token="label-sm" class="font-label text-label-sm">Listen</span>
+            </button>
+          </div>
+
+          <div class="flex flex-col gap-md">
+            <p id="srs-sentence" data-design-text-token="headline-md" class="font-headline text-headline-md text-ink leading-relaxed">
+              明日テストがあるので、今夜は寝る<span class="inline-block px-md py-xs mx-xs rounded-md bg-primary-soft text-on-primary-soft border border-primary">わけにはいかない</span>。
+            </p>
+            <p id="srs-translation" data-design-text-token="body-md" class="font-body text-body-md text-ink-2 text-pretty">
+              I have a test tomorrow, so I <strong class="text-ink font-semibold">cannot afford to</strong> sleep tonight.
+            </p>
+          </div>
+
+          <div class="bg-surface-2 rounded-lg p-md flex items-start gap-sm">
+            <span class="material-symbols-outlined text-ink-2 text-[18px] mt-0.5 shrink-0" aria-hidden="true">lightbulb</span>
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink">Nuance Hint</span>
+              <span id="srs-hint" data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">Moral obligation or social pressure prevents the action.</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Answer Input -->
+        <section aria-label="Type your answer" class="flex flex-col gap-sm">
+          <label id="srs-input-label" for="srs-answer" data-design-text-token="label-md" class="font-label text-label-md text-ink-2">Your Answer</label>
+          <div class="flex items-center gap-sm">
+            <input id="srs-answer" type="text" value="わけにはいかない" class="flex-1 bg-surface border-2 border-primary rounded-lg px-lg py-md font-title text-title-lg text-ink focus:outline-none focus:ring-2 focus:ring-primary">
+            <button id="btn-check-answer" type="button" aria-label="Check answer" class="w-12 h-12 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-sm hover:opacity-95 shrink-0">
+              <span class="material-symbols-outlined text-[22px]">check</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Quick Feedback Banner -->
+        <div id="srs-feedback" class="bg-success text-on-success rounded-xl p-lg flex items-center justify-between gap-md shadow-sm">
+          <div class="flex items-center gap-md">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">check_circle</span>
+            <div class="flex flex-col">
+              <span id="srs-fb-title" data-design-text-token="title-md" class="font-title text-title-md">Correct!</span>
+              <span id="srs-fb-sub" data-design-text-token="body-sm" class="font-body text-body-sm">Advancing to SRS Stage 5</span>
+            </div>
+          </div>
+          <a href="../grammar-point/GrammarPoint.html" data-design-text-token="label-md" class="font-label text-label-md bg-surface text-ink px-md py-xs rounded-full shrink-0">Details</a>
+        </div>
+      </div>
+
+      <!-- SRS Grading Actions -->
+      <section aria-label="Rate recall difficulty" class="flex flex-col gap-sm pt-md">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2 text-center">Rate your recall to schedule next review</span>
+        <div class="grid grid-cols-4 gap-sm">
+          <button type="button" class="srs-rate-btn bg-surface border border-line rounded-lg py-md px-xs flex flex-col items-center gap-xs hover:border-danger transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-danger">Again</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2 tabular-nums">10m</span>
+          </button>
+          <button type="button" class="srs-rate-btn bg-surface border border-line rounded-lg py-md px-xs flex flex-col items-center gap-xs hover:border-warning transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-ink">Hard</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2 tabular-nums">12h</span>
+          </button>
+          <button type="button" class="srs-rate-btn bg-primary text-on-primary rounded-lg py-md px-xs flex flex-col items-center gap-xs shadow-sm hover:opacity-95">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Good</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm tabular-nums">2d</span>
+          </button>
+          <button type="button" class="srs-rate-btn bg-surface border border-line rounded-lg py-md px-xs flex flex-col items-center gap-xs hover:border-success transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-success">Easy</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2 tabular-nums">5d</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+  </div>
+
+  <script>
+    (function () {
+      var srsTracks = {
+        jlpt: {
+          title: 'JLPT N3 Session', lang: 'ja-JP', label: 'Your Answer (Hiragana or Romaji)',
+          items: [
+            { stage: 'SRS Stage 4 · Verb', before: '明日テストがあるので、今夜は寝る', blank: 'わけにはいかない', after: '。', en: 'I have a test tomorrow, so I cannot afford to sleep tonight.', hint: 'Moral obligation or social pressure prevents the action.', speech: '明日テストがあるので、今夜は寝るわけにはいかない。' },
+            { stage: 'SRS Stage 5 · Verb', before: '雨がひどいので、試合は中止せ', blank: 'ざるを得ない', after: '。', en: 'Because the rain is heavy, we have no choice but to cancel.', hint: 'Forced by circumstances.', speech: '雨がひどいので、試合は中止せざるを得ない。' }
+          ]
+        },
+        toeic: {
+          title: 'TOEIC 750 Session', lang: 'en-US', label: 'Type the missing English phrase',
+          items: [
+            { stage: 'SRS Stage 4 · Connector', before: '', blank: 'In spite of', after: ' the delay, the meeting started on time.', en: 'Mặc dù bị trễ, cuộc họp vẫn bắt đầu đúng giờ.', hint: 'Followed by a noun phrase.', speech: 'In spite of the delay, the meeting started on time.' },
+            { stage: 'SRS Stage 5 · Modal', before: 'All staff are ', blank: 'supposed to', after: ' submit reports by Friday.', en: 'Tất cả nhân viên phải nộp báo cáo trước thứ Sáu.', hint: 'Expected schedule or duty.', speech: 'All staff are supposed to submit reports by Friday.' }
+          ]
+        },
+        hsk: {
+          title: 'HSK 4 Session', lang: 'zh-CN', label: 'Type the missing Chinese word',
+          items: [
+            { stage: 'SRS Stage 4 · Conjunction', before: '她', blank: '不但', after: '会说中文，而且写得很好。', en: 'Cô ấy không chỉ biết nói tiếng Trung mà còn viết rất tốt.', hint: 'Paired with 而且 (not only... but also...).', speech: '她不但会说中文，而且写得很好。' },
+            { stage: 'SRS Stage 5 · Adverb', before: '天气', blank: '越来越', after: '冷了，多穿点衣服。', en: 'Thời tiết ngày càng lạnh rồi.', hint: 'Gradual change over time.', speech: '天气越来越冷了，多穿点衣服。' }
+          ]
+        },
+        topik: {
+          title: 'TOPIK II Session', lang: 'ko-KR', label: 'Type the missing Korean expression',
+          items: [
+            { stage: 'SRS Stage 4 · Cause', before: '비가 오는 ', blank: '바람에', after: ' 소풍을 못 갔어요.', en: 'Vì trời mưa nên chúng tôi không đi dã ngoại được.', hint: 'Unintended negative result.', speech: '비가 오는 바람에 소풍을 못 갔어요.' },
+            { stage: 'SRS Stage 5 · Connector', before: '이 식당은 맛있을 ', blank: '뿐만 아니라', after: ' 가격도 싸요.', en: 'Nhà hàng này không chỉ ngon mà giá còn rẻ.', hint: 'Not only... but also...', speech: '이 식당은 맛있을 뿐만 아니라 가격도 싸요.' }
+          ]
+        }
+      };
+
+      var activeTrack = 'jlpt';
+      try { activeTrack = localStorage.getItem('bunpro_active_track') || 'jlpt'; } catch (e) {}
+      var t = srsTracks[activeTrack] || srsTracks.jlpt;
+      var idx = 0;
+
+      var input = document.getElementById('srs-answer');
+      var fb = document.getElementById('srs-feedback');
+      var fbTitle = document.getElementById('srs-fb-title');
+      var fbSub = document.getElementById('srs-fb-sub');
+
+      function renderItem() {
+        var it = t.items[idx % t.items.length];
+        document.getElementById('srs-session-title').textContent = t.title;
+        document.getElementById('srs-counter').textContent = ((idx % t.items.length) + 1) + ' / ' + t.items.length;
+        document.getElementById('srs-progress').style.width = ((((idx % t.items.length) + 1) / t.items.length) * 100) + '%';
+        document.getElementById('srs-stage').textContent = it.stage;
+        document.getElementById('srs-sentence').innerHTML = it.before + '<span class="inline-block px-md py-xs mx-xs rounded-md bg-primary-soft text-on-primary-soft border border-primary">' + it.blank + '</span>' + it.after;
+        document.getElementById('srs-translation').textContent = it.en;
+        document.getElementById('srs-hint').textContent = it.hint;
+        document.getElementById('srs-input-label').textContent = t.label;
+        input.value = it.blank;
+        fb.classList.remove('bg-danger', 'text-on-danger');
+        fb.classList.add('bg-success', 'text-on-success');
+        fbTitle.textContent = 'Correct!';
+        fbSub.textContent = 'Advancing SRS Stage';
+      }
+
+      document.getElementById('btn-check-answer').addEventListener('click', function () {
+        var it = t.items[idx % t.items.length];
+        var ok = input.value.trim().toLowerCase() === it.blank.toLowerCase();
+        fb.classList.toggle('bg-success', ok);
+        fb.classList.toggle('text-on-success', ok);
+        fb.classList.toggle('bg-danger', !ok);
+        fb.classList.toggle('text-on-danger', !ok);
+        fbTitle.textContent = ok ? 'Correct!' : 'Expected: ' + it.blank;
+        fbSub.textContent = ok ? 'Advancing SRS Stage' : 'Try again or rate Hard';
+      });
+
+      document.getElementById('btn-srs-audio').addEventListener('click', function () {
+        var it = t.items[idx % t.items.length];
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(it.speech);
+          u.lang = t.lang;
+          window.speechSynthesis.speak(u);
+        }
+      });
+
+      document.querySelectorAll('.srs-rate-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          idx += 1;
+          renderItem();
+        });
+      });
+
+      renderItem();
+    })();
+  </script>
+
+
+</body></html>

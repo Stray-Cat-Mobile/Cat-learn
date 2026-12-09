@@ -1,0 +1,459 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flashcard Study — Bunpro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="31e5c06cb24e966b===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D70070',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#FFDEE7',
+        'on-primary-soft': '#331820',
+        'secondary': '#7DC852',
+        'on-secondary': '#331820',
+        'tertiary': '#A77BE8',
+        'on-tertiary': '#331820',
+        'background': '#FFF3F6',
+        'on-background': '#331820',
+        'surface': '#FFFDFE',
+        'on-surface': '#331820',
+        'surface-2': '#FFE7ED',
+        'on-surface-2': '#331820',
+        'ink': '#331820',
+        'ink-2': '#6D585D',
+        'line': '#EAD7DC',
+        'inverse': '#4D132A',
+        'on-inverse': '#FFFDFE',
+        'success': '#217B44',
+        'on-success': '#FFFFFF',
+        'warning': '#AB6C00',
+        'on-warning': '#0D0D0D',
+        'danger': '#BE423F',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Bricolage Grotesque"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '17px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+
+(function () {
+  if (typeof document === 'undefined') return;
+  var THEMES = {
+    jlpt: null,
+    toeic: { p: '#B84A00', ps: '#FFE8D6', bg: '#FFF8F1', sf: '#FFFCF8', sf2: '#FFEFDF', ink: '#362012', ink2: '#6E5646', line: '#ECD8C6', inv: '#4E2308' },
+    hsk:   { p: '#C8281E', ps: '#FFE0DC', bg: '#FFF4F2', sf: '#FFFDFC', sf2: '#FFEAE6', ink: '#381816', ink2: '#6F5250', line: '#ECCFD0', inv: '#52120E' },
+    topik: { p: '#9D286B', ps: '#F9DFF0', bg: '#FDF3FA', sf: '#FFFCFE', sf2: '#F7E6F2', ink: '#34182A', ink2: '#694F60', line: '#E7D2E0', inv: '#4A1234' }
+  };
+  var DARK_THEMES = {
+    jlpt:  { p: '#F0529C', ps: '#4A1D33', bg: '#1B1015', sf: '#26171E', sf2: '#331E28', ink: '#FCEEF3', ink2: '#CFAEB9', line: '#4B2D3A', inv: '#3D1528' },
+    toeic: { p: '#F08A38', ps: '#472811', bg: '#1A130D', sf: '#251B13', sf2: '#32241A', ink: '#FDF3EA', ink2: '#CEB6A2', line: '#493525', inv: '#3D200B' },
+    hsk:   { p: '#EE5D52', ps: '#4A1C19', bg: '#1B1110', sf: '#261817', sf2: '#34201E', ink: '#FDEEEA', ink2: '#CFAEA9', line: '#4B2E2B', inv: '#3F1411' },
+    topik: { p: '#D96CB0', ps: '#431D38', bg: '#191018', sf: '#241723', sf2: '#311F2F', ink: '#FBEFF8', ink2: '#CAAEC3', line: '#472D43', inv: '#3A1432' }
+  };
+
+  globalThis.applyBunproWarmTheme = function (track, forceDark) {
+    var active = track || 'jlpt';
+    var isDark = typeof forceDark === 'boolean' ? forceDark : false;
+    if (typeof forceDark !== 'boolean') {
+      try { isDark = localStorage.getItem('bunpro_dark_mode') === 'true'; } catch (e) {}
+    }
+    var t = isDark ? (DARK_THEMES[active] || DARK_THEMES.jlpt) : THEMES[active];
+    var el = document.getElementById('bunpro-warm-theme');
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'bunpro-warm-theme';
+      document.head.appendChild(el);
+    }
+    el.textContent =
+      '.bg-primary{background-color:' + t.p + ' !important;}' +
+      '.text-primary{color:' + t.p + ' !important;}' +
+      '.border-primary{border-color:' + t.p + ' !important;}' +
+      '.bg-primary-soft{background-color:' + t.ps + ' !important;}' +
+      '.border-primary-soft{border-color:' + t.ps + ' !important;}' +
+      '.text-on-primary-soft{color:' + t.ink + ' !important;}' +
+      '.bg-background{background-color:' + t.bg + ' !important;}' +
+      '.bg-surface{background-color:' + t.sf + ' !important;}' +
+      '.bg-surface-2{background-color:' + t.sf2 + ' !important;}' +
+      '.text-on-surface-2{color:' + t.ink + ' !important;}' +
+      '.text-ink{color:' + t.ink + ' !important;}' +
+      '.text-ink-2{color:' + t.ink2 + ' !important;}' +
+      '.border-line{border-color:' + t.line + ' !important;}' +
+      '.divide-line>:not([hidden])~:not([hidden]){border-color:' + t.line + ' !important;}' +
+      '.bg-inverse{background-color:' + t.inv + ' !important;}' +
+      (isDark ? '.text-on-primary{color:#1A0D12 !important;}' : '');
+  };
+
+  try {
+    var saved = localStorage.getItem('bunpro_active_track') || 'jlpt';
+    var dark = localStorage.getItem('bunpro_dark_mode') === 'true';
+    if (saved !== 'jlpt' || dark) globalThis.applyBunproWarmTheme(saved, dark);
+  } catch (e) {}
+})();
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto bg-background flex flex-col pb-2xl">
+
+    <!-- Focused Task Header -->
+    <header class="px-lg pt-2xl pb-md flex items-center justify-between gap-md">
+      <a href="../review/Review.html" aria-label="Exit flashcard study" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change shrink-0">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </a>
+
+      <div class="flex-1 flex flex-col gap-xs">
+        <div class="flex items-center justify-between gap-sm">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2">JLPT N3 Flashcards</span>
+          <span id="card-counter" data-design-text-token="label-md" class="font-label text-label-md text-ink tabular-nums">1 / 5</span>
+        </div>
+        <div class="w-full h-2.5 bg-surface-2 rounded-full overflow-hidden border border-line">
+          <div id="card-progress" class="h-full w-1/5 bg-primary rounded-full transition-transform duration-surface-enter ease-surface-enter"></div>
+        </div>
+      </div>
+
+      <a href="../review-session/ReviewSession.html" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors duration-state-change ease-state-change shrink-0">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">keyboard</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Type</span>
+      </a>
+    </header>
+
+    <!-- Track Switcher -->
+    <div class="px-lg pb-md">
+      <div role="tablist" aria-label="Flashcard language track" class="grid grid-cols-4 gap-xs bg-surface-2 p-xs rounded-full border border-line">
+        <button type="button" data-track="jlpt" class="fc-track-pill py-xs px-xs rounded-full bg-primary text-on-primary font-label text-label-sm">JLPT</button>
+        <button type="button" data-track="toeic" class="fc-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOEIC</button>
+        <button type="button" data-track="hsk" class="fc-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">HSK</button>
+        <button type="button" data-track="topik" class="fc-track-pill py-xs px-xs rounded-full text-ink-2 hover:text-ink font-label text-label-sm">TOPIK</button>
+      </div>
+    </div>
+
+    <main class="px-lg flex-1 flex flex-col justify-between gap-xl">
+      <!-- Interactive Flashcard -->
+      <section aria-label="Flashcard" class="flex-1 flex flex-col justify-center gap-md">
+        <div id="flashcard-box" role="button" tabindex="0" aria-label="Flip flashcard" class="bg-surface border border-line rounded-xl p-xl shadow-sm min-h-[340px] flex flex-col justify-between gap-lg cursor-pointer hover:border-primary transition-colors duration-state-change ease-state-change">
+          <div class="flex items-center justify-between gap-sm">
+            <span id="card-stage" data-design-text-token="label-md" class="font-label text-label-md bg-primary-soft text-on-primary-soft px-md py-xs rounded-full">JLPT N3 · SRS Stage 6</span>
+            <button id="btn-card-audio" type="button" aria-label="Play audio" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-2 text-on-surface-2 hover:bg-primary-soft transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[20px]">volume_up</span>
+            </button>
+          </div>
+
+          <!-- Front Side -->
+          <div id="card-front" class="flex flex-col items-center text-center gap-md py-lg">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary uppercase tracking-wider">Grammar Pattern</span>
+            <h1 id="front-pattern" data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-ink text-balance">～わけにはいかない</h1>
+            <p id="front-pos" data-design-text-token="body-md" class="font-body text-body-md text-ink-2">Verb + わけにはいかない</p>
+          </div>
+
+          <!-- Back Side (Hidden until flipped) -->
+          <div id="card-back" class="hidden flex-col gap-md">
+            <div class="flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary uppercase tracking-wider">Meaning</span>
+              <h2 id="back-meaning" data-design-text-token="headline-md" class="font-headline text-headline-md text-ink text-balance">Must not / Cannot afford to</h2>
+              <p id="back-nuance" data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2 text-pretty">Moral obligation or social pressure prevents the action.</p>
+            </div>
+
+            <div class="bg-surface-2 rounded-lg p-md flex flex-col gap-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink">Example</span>
+              <p id="back-example-jp" data-design-text-token="body-md" class="font-body text-body-md text-ink">明日テストがあるので、今夜は寝るわけにはいかない。</p>
+              <p id="back-example-en" data-design-text-token="body-sm" class="font-body text-body-sm text-ink-2">I have a test tomorrow, so I cannot afford to sleep tonight.</p>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-center gap-xs pt-sm border-t border-line text-ink-2">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">flip</span>
+            <span id="flip-hint" data-design-text-token="label-sm" class="font-label text-label-sm">Tap card to flip</span>
+          </div>
+        </div>
+
+        <!-- Completed State (Hidden until deck finishes) -->
+        <article id="deck-complete" class="hidden bg-surface border border-line rounded-xl p-xl shadow-sm flex-col items-center text-center gap-md">
+          <div class="w-14 h-14 rounded-full bg-secondary text-on-secondary flex items-center justify-center">
+            <span class="material-symbols-outlined text-[28px]" aria-hidden="true">celebration</span>
+          </div>
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-ink">Deck Complete!</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-ink-2 text-pretty">You reviewed all 5 JLPT N3 flashcards in this quick session.</p>
+          <button id="btn-restart" type="button" class="w-full py-md px-xl rounded-full bg-primary text-on-primary font-label text-label-lg hover:opacity-95">
+            <span data-design-text-token="label-lg">Study Again</span>
+          </button>
+        </article>
+      </section>
+
+      <!-- Bottom Controls -->
+      <section aria-label="Flashcard controls" class="flex flex-col gap-md">
+        <button id="btn-flip" type="button" class="w-full py-md px-xl rounded-full bg-primary-soft text-on-primary-soft hover:bg-surface-2 font-label text-label-lg transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-lg">Flip Card</span>
+        </button>
+
+        <div class="grid grid-cols-4 gap-sm">
+          <button type="button" data-rate="Again" class="rate-btn bg-surface border border-line rounded-lg py-md px-xs flex flex-col items-center gap-xs hover:border-danger transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-danger">Again</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2 tabular-nums">10m</span>
+          </button>
+          <button type="button" data-rate="Hard" class="rate-btn bg-surface border border-line rounded-lg py-md px-xs flex flex-col items-center gap-xs hover:border-warning transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-ink">Hard</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2 tabular-nums">12h</span>
+          </button>
+          <button type="button" data-rate="Good" class="rate-btn bg-primary text-on-primary rounded-lg py-md px-xs flex flex-col items-center gap-xs shadow-sm hover:opacity-95">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Good</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm tabular-nums">2d</span>
+          </button>
+          <button type="button" data-rate="Easy" class="rate-btn bg-surface border border-line rounded-lg py-md px-xs flex flex-col items-center gap-xs hover:border-success transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-success">Easy</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-ink-2 tabular-nums">5d</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Toast -->
+    <div id="flashcard-toast" role="status" aria-live="polite" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-inverse text-on-inverse px-lg py-sm rounded-full shadow-md font-label text-label-md whitespace-nowrap"></div>
+
+  </div>
+
+  <script>
+    (function () {
+      var decks = {
+        jlpt: [
+          { lang: 'ja-JP', stage: 'JLPT N3 · SRS Stage 6', pattern: '～わけにはいかない', pos: 'Verb + わけにはいかない', meaning: 'Must not / Cannot afford to', nuance: 'Moral obligation or social pressure prevents the action.', jp: '明日テストがあるので、今夜は寝るわけにはいかない。', en: 'I have a test tomorrow, so I cannot afford to sleep tonight.' },
+          { lang: 'ja-JP', stage: 'JLPT N3 · SRS Stage 4', pattern: '～ざるを得ない', pos: 'Verb (ない-stem) + ざるを得ない', meaning: 'Have no choice but to', nuance: 'Forced by circumstances to do something reluctantly.', jp: '雨がひどいので、試合は中止せざるを得ない。', en: 'Because the rain is heavy, we have no choice but to cancel the match.' },
+          { lang: 'ja-JP', stage: 'JLPT N3 · SRS Stage 3', pattern: 'にかかってい', pos: 'Noun + にかかっている', meaning: 'Depending on / To hinge upon', nuance: 'Outcome relies completely on a decisive factor.', jp: 'チームの勝利は、次の試合にかかっている。', en: 'The team’s victory hinges on the next game.' },
+          { lang: 'ja-JP', stage: 'JLPT N3 · SRS Stage 5', pattern: '～っこない', pos: 'Verb (ます-stem) + っこない', meaning: 'No chance of / Definitely not', nuance: 'Casual expression of strong impossibility.', jp: 'こんな難しい漢字、一日で覚えられっこない。', en: 'There is no way I can memorize such difficult kanji in one day.' },
+          { lang: 'ja-JP', stage: 'JLPT N3 · SRS Stage 8', pattern: '～おかげで', pos: 'Noun / Verb + おかげで', meaning: 'Thanks to / Because of', nuance: 'Used when attributing a positive outcome.', jp: '先生のおかげで、JLPT N3に合格できました。', en: 'Thanks to my teacher, I was able to pass JLPT N3.' }
+        ],
+        toeic: [
+          { lang: 'en-US', stage: 'TOEIC 750 · Business', pattern: 'In spite of + Noun', pos: 'Prepositional Phrase', meaning: 'Regardless of / Despite', nuance: 'Followed by a noun or gerund, never a full clause.', jp: 'In spite of the delay, the conference started smoothly.', en: 'Mặc dù bị trễ, hội nghị vẫn bắt đầu suôn sẻ.' },
+          { lang: 'en-US', stage: 'TOEIC 750 · Grammar', pattern: 'Be supposed to', pos: 'Modal Expression', meaning: 'Expected or required to', nuance: 'Common in TOEIC Part 5 & 7 office schedules.', jp: 'All staff are supposed to submit the report by Friday.', en: 'Tất cả nhân viên phải nộp báo cáo trước thứ Sáu.' },
+          { lang: 'en-US', stage: 'TOEIC 750 · Vocab', pattern: 'Tentative', pos: 'Adjective', meaning: 'Not certain or fixed; provisional', nuance: 'Frequently paired with schedule, date, or agreement.', jp: 'We have a tentative meeting scheduled for next Tuesday.', en: 'Chúng ta có một cuộc họp dự kiến vào thứ Ba tới.' }
+        ],
+        hsk: [
+          { lang: 'zh-CN', stage: 'HSK 4 · Grammar', pattern: '不但……而且……', pos: 'Conjunction Pair', meaning: 'Not only... but also...', nuance: 'Connects two progressive clauses with increasing emphasis.', jp: '她不但会说中文，而且写得很好。', en: 'Cô ấy không chỉ biết nói tiếng Trung mà còn viết rất tốt.' },
+          { lang: 'zh-CN', stage: 'HSK 4 · Structure', pattern: '把 + Object + Verb', pos: 'Disposal Sentence', meaning: 'Indicates handling or changing an object', nuance: 'Object must be definite and placed before the verb.', jp: '请把门关上，外面风很大。', en: 'Làm ơn đóng cửa lại, bên ngoài gió rất lớn.' },
+          { lang: 'zh-CN', stage: 'HSK 4 · Adverb', pattern: '越来越……', pos: 'Adverbial Phrase', meaning: 'More and more...', nuance: 'Expresses gradual change over time.', jp: '天气越来越冷了，多穿点衣服。', en: 'Thời tiết ngày càng lạnh rồi, mặc thêm quần áo nhé.' }
+        ],
+        topik: [
+          { lang: 'ko-KR', stage: 'TOPIK II · Connector', pattern: '-(으)ㄹ 뿐만 아니라', pos: 'Verb/Adj + -(으)ㄹ 뿐만 아니라', meaning: 'Not only... but also...', nuance: 'Used in formal writing and TOPIK II reading.', jp: '이 식당은 음식이 맛있을 뿐만 아니라 가격도 싸요.', en: 'Nhà hàng này không chỉ ngon mà giá còn rẻ nữa.' },
+          { lang: 'ko-KR', stage: 'TOPIK II · Cause', pattern: '-는 바람에', pos: 'Verb + -는 바람에', meaning: 'Because of (unexpected outcome)', nuance: 'Usually followed by a negative or unintended result.', jp: '비가 오는 바람에 소풍을 못 갔어요.', en: 'Vì trời mưa nên tôi đã không thể đi dã ngoại.' },
+          { lang: 'ko-KR', stage: 'TOPIK II · Expression', pattern: '-(으)면 되다', pos: 'Verb + -(으)면 되다', meaning: 'All you need to do is...', nuance: 'Explains a sufficient condition.', jp: '여기에 이름만 쓰면 됩니다.', en: 'Bạn chỉ cần viết tên vào đây là được.' }
+        ]
+      };
+
+      var activeTrack = 'jlpt';
+      try { activeTrack = localStorage.getItem('bunpro_active_track') || 'jlpt'; } catch (e) {}
+      var cards = [];
+      var idx = 0;
+      var flipped = false;
+
+      var box = document.getElementById('flashcard-box');
+      var front = document.getElementById('card-front');
+      var back = document.getElementById('card-back');
+      var complete = document.getElementById('deck-complete');
+      var counter = document.getElementById('card-counter');
+      var progress = document.getElementById('card-progress');
+      var hint = document.getElementById('flip-hint');
+      var toast = document.getElementById('flashcard-toast');
+      var toastTimer;
+
+      function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toast.classList.add('hidden'); }, 1800);
+      }
+
+      async function speakText(text, langCode) {
+        var preset = 'keiko', elKey = '', elVoice = '';
+        try {
+          preset = localStorage.getItem('bunpro_voice_preset') || 'keiko';
+          elKey = localStorage.getItem('bunpro_11labs_key') || '';
+          elVoice = localStorage.getItem('bunpro_11labs_voice_id') || '';
+        } catch (e) {}
+        if (preset === 'elevenlabs' && elKey && elVoice) {
+          showToast('Playing 11Labs voice…');
+          try {
+            var res = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(elVoice), {
+              method: 'POST',
+              headers: { 'xi-api-key': elKey, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text: text, model_id: 'eleven_multilingual_v2' })
+            });
+            if (res.ok) {
+              var blob = await res.blob();
+              new Audio(URL.createObjectURL(blob)).play();
+              return;
+            }
+          } catch (e) {}
+        }
+        showToast('Playing ' + (langCode || 'ja-JP') + ' audio…');
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(text);
+          u.lang = langCode || 'ja-JP';
+          u.rate = preset === 'haruka' ? 0.8 : 1.0;
+          window.speechSynthesis.speak(u);
+        }
+      }
+
+      function loadTrack(key) {
+        activeTrack = decks[key] ? key : 'jlpt';
+        try { localStorage.setItem('bunpro_active_track', activeTrack); } catch (e) {}
+        if (globalThis.applyBunproWarmTheme) globalThis.applyBunproWarmTheme(activeTrack);
+        document.querySelectorAll('.fc-track-pill').forEach(function (p) {
+          var on = p.getAttribute('data-track') === activeTrack;
+          p.classList.toggle('bg-primary', on);
+          p.classList.toggle('text-on-primary', on);
+          p.classList.toggle('text-ink-2', !on);
+        });
+        cards = decks[activeTrack].slice();
+        if (activeTrack === 'jlpt') {
+          try {
+            var customCards = JSON.parse(localStorage.getItem('bunpro_custom_flashcards') || '[]');
+            if (Array.isArray(customCards) && customCards.length) cards = customCards.concat(cards);
+          } catch (e) {}
+        }
+        idx = 0;
+        renderCard();
+      }
+
+      function renderCard() {
+        if (idx >= cards.length) {
+          box.classList.add('hidden');
+          complete.classList.remove('hidden');
+          complete.classList.add('flex');
+          counter.textContent = cards.length + ' / ' + cards.length;
+          progress.style.width = '100%';
+          return;
+        }
+        box.classList.remove('hidden');
+        complete.classList.add('hidden');
+        complete.classList.remove('flex');
+
+        var c = cards[idx];
+        document.getElementById('card-stage').textContent = c.stage;
+        document.getElementById('front-pattern').textContent = c.pattern;
+        document.getElementById('front-pos').textContent = c.pos;
+        document.getElementById('back-meaning').textContent = c.meaning;
+        document.getElementById('back-nuance').textContent = c.nuance;
+        document.getElementById('back-example-jp').textContent = c.jp;
+        document.getElementById('back-example-en').textContent = c.en;
+
+        counter.textContent = (idx + 1) + ' / ' + cards.length;
+        progress.style.width = (((idx + 1) / cards.length) * 100) + '%';
+
+        flipped = false;
+        front.classList.remove('hidden');
+        back.classList.add('hidden');
+        back.classList.remove('flex');
+        hint.textContent = 'Tap card to flip';
+      }
+
+      function toggleFlip() {
+        if (idx >= cards.length) return;
+        flipped = !flipped;
+        if (flipped) {
+          front.classList.add('hidden');
+          back.classList.remove('hidden');
+          back.classList.add('flex');
+          hint.textContent = 'Tap card to see pattern';
+        } else {
+          front.classList.remove('hidden');
+          back.classList.add('hidden');
+          back.classList.remove('flex');
+          hint.textContent = 'Tap card to flip';
+        }
+      }
+
+      document.querySelectorAll('.fc-track-pill').forEach(function (p) {
+        p.addEventListener('click', function () { loadTrack(p.getAttribute('data-track')); });
+      });
+
+      box.addEventListener('click', function (e) {
+        if (e.target.closest('#btn-card-audio')) return;
+        toggleFlip();
+      });
+      document.getElementById('btn-flip').addEventListener('click', toggleFlip);
+      document.getElementById('btn-card-audio').addEventListener('click', function (e) {
+        e.stopPropagation();
+        var c = cards[idx] || cards[0];
+        speakText(flipped ? c.jp : c.pattern, c.lang);
+      });
+      document.querySelectorAll('.rate-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (idx >= cards.length) return;
+          idx += 1;
+          renderCard();
+        });
+      });
+      document.getElementById('btn-restart').addEventListener('click', function () {
+        idx = 0;
+        renderCard();
+      });
+
+      loadTrack(activeTrack);
+    })();
+  </script>
+
+
+</body></html>

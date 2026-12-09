@@ -1,0 +1,237 @@
+import 'dotenv/config';
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI, Type } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json({ limit: '1mb' }));
+
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured in environment secrets.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+const TRACK_LABELS: Record<string, string> = {
+  jlpt: 'Japanese (JLPT)',
+  toeic: 'English (TOEIC Business)',
+  hsk: 'Mandarin Chinese (HSK)',
+  topik: 'Korean (TOPIK)',
+};
+
+app.post('/api/ai/chat', async (req, res) => {
+  try {
+    const body = req.body as {
+      track?: string;
+      message?: string;
+      history?: Array<{ sender: 'user' | 'ai'; text: string }>;
+      translationLang?: string;
+    };
+    const message = (body.message || '').trim();
+    if (!message) {
+      res.status(400).json({ error: 'Please enter a question for the AI tutor.' });
+      return;
+    }
+
+    const track = body.track && TRACK_LABELS[body.track] ? body.track : 'jlpt';
+    const trackName = TRACK_LABELS[track];
+    const transLang = body.translationLang || 'English';
+
+    const ai = getGeminiClient();
+    const recentHistory = (body.history || [])
+      .slice(-6)
+      .map((m) => `${m.sender === 'user' ? 'Learner' : 'Tutor'}: ${m.text}`)
+      .join('\n');
+
+    const prompt = recentHistory
+      ? `Recent conversation:\n${recentHistory}\n\nLearner's new question: ${message}`
+      : message;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction: `You are Bunpro AI, a warm, concise, expert ${trackName} grammar and vocabulary tutor. Explain nuances clearly, provide 2-3 natural example sentences with ${transLang} translations and readings where helpful, and keep formatting clean and easy to scan on mobile and desktop.`,
+      },
+    });
+
+    res.json({ reply: response.text || 'I could not generate an explanation. Please try rephrasing your question.' });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unexpected server error';
+    const status = msg.includes('not configured') ? 503 : 500;
+    res.status(status).json({ error: msg });
+  }
+});
+
+app.post('/api/ai/generate', async (req, res) => {
+  try {
+    const body = req.body as {
+      track?: string;
+      type?: 'flashcards' | 'quiz' | 'news';
+      level?: string;
+      topic?: string;
+      translationLang?: string;
+    };
+
+    const track = body.track && TRACK_LABELS[body.track] ? body.track : 'jlpt';
+    const trackName = TRACK_LABELS[track];
+    const type = body.type || 'flashcards';
+    const level = (body.level || 'JLPT N3').trim();
+    const topic = (body.topic || 'Daily Life & Work').trim();
+    const transLang = body.translationLang || 'English';
+
+    const ai = getGeminiClient();
+
+    if (type === 'flashcards') {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Generate 3 high-yield ${trackName} study flashcards at level "${level}" about topic "${topic}". Provide meanings and translations in ${transLang}.`,
+        config: {
+          systemInstruction: `You create concise, accurate ${trackName} grammar/vocabulary flashcards. Return valid JSON matching the schema.`,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              cards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    pattern: { type: Type.STRING, description: 'Target grammar pattern or word' },
+                    pos: { type: Type.STRING, description: 'Part of speech or formation rule' },
+                    meaning: { type: Type.STRING, description: `Concise meaning in ${transLang}` },
+                    nuance: { type: Type.STRING, description: `Usage nuance in ${transLang}` },
+                    example: { type: Type.STRING, description: 'Natural example sentence in the target language' },
+                    exampleTranslation: { type: Type.STRING, description: `Translation of the example in ${transLang}` },
+                  },
+                  required: ['pattern', 'pos', 'meaning', 'nuance', 'example', 'exampleTranslation'],
+                },
+              },
+            },
+            required: ['cards'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{"cards":[]}').trim());
+      res.json({ type, level, topic, data: parsed });
+      return;
+    }
+
+    if (type === 'quiz') {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Generate 3 multiple-choice ${trackName} mini-test questions at level "${level}" on topic "${topic}". Include a fill-in-the-blank prompt, ${transLang} hint, and 4 options with 1 correct answer index (0-3).`,
+        config: {
+          systemInstruction: `You create accurate ${trackName} exam-style multiple choice questions. Return valid JSON matching the schema.`,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    cat: { type: Type.STRING, description: 'Short category label' },
+                    prompt: { type: Type.STRING, description: 'Sentence with blank （　　） or _______' },
+                    en: { type: Type.STRING, description: `Translation or hint in ${transLang}` },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                      description: 'Exactly 4 answer choices',
+                    },
+                    answer: { type: Type.INTEGER, description: '0-based index of the correct option' },
+                  },
+                  required: ['cat', 'prompt', 'en', 'options', 'answer'],
+                },
+              },
+            },
+            required: ['questions'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{"questions":[]}').trim());
+      res.json({ type, level, topic, data: parsed });
+      return;
+    }
+
+    // Daily News article
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Write a short graded news article in ${trackName} at level "${level}" about "${topic}". Include 2 short paragraphs, a ${transLang} translation, and 2 key highlighted words/grammar points with readings and meanings.`,
+      config: {
+        systemInstruction: `You are a graded news editor for ${trackName} learners. Return valid JSON matching the schema.`,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING, description: 'Article headline in target language' },
+            paragraphs: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: '2 short, natural graded paragraphs',
+            },
+            translation: { type: Type.STRING, description: `Full ${transLang} translation` },
+            highlights: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  word: { type: Type.STRING },
+                  reading: { type: Type.STRING },
+                  meaning: { type: Type.STRING },
+                },
+                required: ['word', 'reading', 'meaning'],
+              },
+            },
+          },
+          required: ['title', 'paragraphs', 'translation', 'highlights'],
+        },
+      },
+    });
+    const parsed = JSON.parse((response.text ?? '{}').trim());
+    res.json({ type, level, topic, data: parsed });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unexpected server error';
+    const status = msg.includes('not configured') ? 503 : 500;
+    res.status(status).json({ error: msg });
+  }
+});
+
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('/{*splat}', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Bunpro server listening on http://localhost:${PORT}`);
+  });
+}
+
+startServer();
