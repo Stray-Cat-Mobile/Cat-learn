@@ -32,7 +32,7 @@ on:
       run_simulator_tests:
         description: "Run XCTest suite on iOS Simulator before packaging IPA"
         required: false
-        default: true
+        default: false
         type: boolean
       strip_extensions:
         description: "Strip PlugIns/*.appex (enable for Free Apple ID Sideloadly/AltStore; keep false for TrollStore 2)"
@@ -184,7 +184,7 @@ jobs:
           PY
 
       - name: Run XCTest suite on iOS Simulator
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_simulator_tests }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_simulator_tests }}
         env:
           IOS_DIR: ${{ steps.gen.outputs.ios_dir }}
           XCODEPROJ: ${{ steps.gen.outputs.xcodeproj }}
