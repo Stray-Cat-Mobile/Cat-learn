@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Cat Learn</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.rebuild.catlearn</string>
+	<key>CFBundleName</key>
+	<string>CatLearn</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>MinimumOSVersion</key>
+	<string>16.0</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Cat Learn uses the microphone for pronunciation shadowing practice in Listening exercises.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Cat Learn uses speech recognition to measure pronunciation accuracy during Listening shadowing.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>SourceMetadata</key>
+	<dict>
+		<key>OriginalWebAppTitle</key>
+		<string>Bunpro — Grammar SRS &amp; Language Lab</string>
+		<key>RequestedPermissions</key>
+		<array>
+			<string>microphone</string>
+		</array>
+		<key>SourceRepo</key>
+		<string>https://github.com/Stray-Cat-Software/Cat-learn.git</string>
+	</dict>
+</dict>
+</plist>

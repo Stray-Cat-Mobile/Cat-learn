@@ -1,0 +1,19 @@
+[
+  {
+    "slug": "cat-learn",
+    "displayName": "Cat Learn",
+    "targetName": "CatLearn",
+    "bundleIdentifier": "com.rebuild.catlearn",
+    "originalBundleIdentifier": "web:Stray-Cat-Software/Cat-learn",
+    "originalVersion": "1.0.0",
+    "originalMinimumOSVersion": "PWA-iOS-16.0",
+    "targetDevice": "iPhone XS Max (iPhone11,6 / 414x896 @3x / arm64)",
+    "targetOS": "iOS 16.1.1",
+    "deploymentTarget": "16.0",
+    "signingMode": "unsigned-adhoc-trollstore-sideloadly",
+    "projectSpec": "apps/cat-learn/ios-app/project.yml",
+    "status": "ready-for-ci",
+    "rebuildVersion": "1.0.1",
+    "rebuildBuild": "2"
+  }
+]

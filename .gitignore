@@ -6,3 +6,20 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# iOS rebuild, Xcode & Python artifacts
+__pycache__/
+*.py[cod]
+*.ipa
+*.tipa
+*.xcarchive
+*.dSYM/
+dist-ipa/
+apps/*/original/*.ipa
+apps/*/original/*.app/
+apps/*/analysis/extracted/
+apps/*/ios-app/*.xcodeproj/
+apps/*/ios-app/DerivedData/
+apps/*/ios-app/build/
+apps/*/ios-app/sim-build/
+apps/*/ios-app/.build/
