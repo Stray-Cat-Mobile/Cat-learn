@@ -21,6 +21,8 @@ export function ReviewView() {
     reviewsCompletedToday,
     voicePreset,
     showToast,
+    isFreshStart,
+    streakDays,
   } = useApp();
   const meta = TRACK_META[activeTrack];
   const [filterOpen, setFilterOpen] = useState(false);
@@ -40,8 +42,17 @@ export function ReviewView() {
 
   const masteredItems = trackGrammar.filter((g) => g.status === 'mastered').slice(0, 3);
 
-  const remainingItems = Math.max(0, meta.pendingCount - Math.max(0, reviewsCompletedToday - 18));
-  const progressPct = Math.min(100, Math.round(64 + (reviewsCompletedToday - 18) * 1.5));
+  const remainingItems = isFreshStart
+    ? breakdown.pendingCount
+    : Math.max(0, meta.pendingCount - Math.max(0, reviewsCompletedToday - 18));
+  const progressPct = isFreshStart
+    ? trackGrammar.length > 0
+      ? Math.round((breakdown.masteredCount / trackGrammar.length) * 100)
+      : 0
+    : Math.min(100, Math.round(64 + (reviewsCompletedToday - 18) * 1.5));
+  const masteredBadge = isFreshStart
+    ? breakdown.masteredCount
+    : meta.masteredCount + Math.max(0, breakdown.masteredCount - 1);
 
   return (
     <div className="flex flex-col">
@@ -61,7 +72,7 @@ export function ReviewView() {
                 beach_access
               </span>
               <span className="font-body text-body-sm text-ink text-pretty">
-                <strong>Vacation Mode</strong> is active — your 28-day streak is frozen.
+                <strong>Vacation Mode</strong> is active — your {streakDays}-day streak is frozen.
               </span>
             </div>
             <button
@@ -131,7 +142,9 @@ export function ReviewView() {
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-surface-2 rounded-2xl p-3 flex flex-col gap-1">
                   <span className="font-label text-label-sm text-ink-2">Streak</span>
-                  <span className="font-headline text-headline-sm text-ink tabular-nums">28 days</span>
+                  <span className="font-headline text-headline-sm text-ink tabular-nums">
+                    {streakDays} {streakDays === 1 ? 'day' : 'days'}
+                  </span>
                 </div>
                 <div className="bg-surface-2 rounded-2xl p-3 flex flex-col gap-1">
                   <span className="font-label text-label-sm text-ink-2">Retention</span>
@@ -306,7 +319,7 @@ export function ReviewView() {
               <div className="flex items-center gap-2 min-w-0">
                 <h2 className="font-headline text-headline-sm text-ink truncate">Recently Mastered Grammar</h2>
                 <span className="font-label text-label-md bg-surface-2 text-on-surface-2 px-2 py-0.5 rounded-full tabular-nums shrink-0">
-                  {meta.masteredCount + Math.max(0, breakdown.masteredCount - 1)}
+                  {masteredBadge}
                 </span>
               </div>
               <button
@@ -318,30 +331,38 @@ export function ReviewView() {
               </button>
             </div>
 
-            <ul className="flex flex-col gap-2">
-              {masteredItems.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => navigate('grammar-point', item.id)}
-                    className="w-full text-left bg-surface border border-line rounded-2xl p-4 shadow-sm flex items-start gap-3 hover:border-primary transition-colors cursor-pointer ios-press"
-                  >
-                    <div className="w-9 h-9 rounded-full bg-secondary text-on-secondary flex items-center justify-center shrink-0">
-                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">check</span>
-                    </div>
-                    <div className="min-w-0 flex-1 flex flex-col gap-1">
-                      <div className="flex items-center justify-between gap-2 w-full">
-                        <span className="font-title text-title-lg text-ink truncate">{item.title}</span>
-                        <span className="font-label text-label-md bg-success text-on-success px-2 py-0.5 rounded-full tabular-nums shrink-0">
-                          {item.score}
-                        </span>
+            {masteredItems.length > 0 ? (
+              <ul className="flex flex-col gap-2">
+                {masteredItems.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => navigate('grammar-point', item.id)}
+                      className="w-full text-left bg-surface border border-line rounded-2xl p-4 shadow-sm flex items-start gap-3 hover:border-primary transition-colors cursor-pointer ios-press"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-secondary text-on-secondary flex items-center justify-center shrink-0">
+                        <span className="material-symbols-outlined text-[20px]" aria-hidden="true">check</span>
                       </div>
-                      <p className="font-body text-body-sm text-ink-2 text-pretty">{item.meaningShort}</p>
-                    </div>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                      <div className="min-w-0 flex-1 flex flex-col gap-1">
+                        <div className="flex items-center justify-between gap-2 w-full">
+                          <span className="font-title text-title-lg text-ink truncate">{item.title}</span>
+                          <span className="font-label text-label-md bg-success text-on-success px-2 py-0.5 rounded-full tabular-nums shrink-0">
+                            {item.score}
+                          </span>
+                        </div>
+                        <p className="font-body text-body-sm text-ink-2 text-pretty">{item.meaningShort}</p>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="bg-surface border border-line rounded-2xl p-5 text-center flex flex-col items-center gap-2">
+                <p className="font-body text-body-md text-ink-2">
+                  No mastered grammar points yet. Complete SRS reviews to reach Master stage!
+                </p>
+              </div>
+            )}
           </section>
         </div>
       </main>

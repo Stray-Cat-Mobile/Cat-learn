@@ -3,11 +3,23 @@ import { SubPageHeader } from '../components/AppBar';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
 import { TRACK_META } from '../data/tracksData';
+import { calculateRetentionBreakdown } from '../utils/srsEngine';
 
 export function GrammarDeckView() {
-  const { activeTrack, grammarPoints, haptic, navigate } = useApp();
+  const { activeTrack, grammarPoints, haptic, navigate, isFreshStart } = useApp();
   const meta = TRACK_META[activeTrack];
   const [query, setQuery] = useState('');
+
+  const trackAll = useMemo(
+    () => grammarPoints.filter((g) => g.track === activeTrack),
+    [activeTrack, grammarPoints]
+  );
+  const breakdown = useMemo(() => calculateRetentionBreakdown(trackAll), [trackAll]);
+
+  const deckSubtitle = isFreshStart
+    ? `${breakdown.masteredCount} of ${trackAll.length} learned`
+    : meta.deckLearnedSummary;
+  const deckPct = isFreshStart ? `${breakdown.masteredPct}%` : meta.deckPct;
 
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -26,10 +38,10 @@ export function GrammarDeckView() {
     <div className="flex flex-col">
       <SubPageHeader
         title={meta.deckTitle}
-        subtitle={meta.deckLearnedSummary}
+        subtitle={deckSubtitle}
         rightSlot={
           <span className="font-label text-label-md bg-primary-soft text-on-primary-soft px-3 py-1 rounded-full tabular-nums shrink-0">
-            {meta.deckPct}
+            {deckPct}
           </span>
         }
       />

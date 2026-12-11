@@ -26,12 +26,17 @@ export function ProfileView() {
     srsMultiplier,
     xpEarned,
     showToast,
+    isFreshStart,
+    streakDays,
+    reviewsCompletedToday,
+    customNews,
   } = useApp();
 
   const meta = TRACK_META[activeTrack];
   const levelInfo = calculateLearnerLevel(xpEarned);
   const trackGrammar = grammarPoints.filter((g) => g.track === activeTrack);
   const breakdown = calculateRetentionBreakdown(trackGrammar);
+  const pendingCount = isFreshStart ? breakdown.pendingCount : meta.pendingCount;
 
   const [avatarError, setAvatarError] = useState(false);
   const [showAllMilestones, setShowAllMilestones] = useState(false);
@@ -122,12 +127,12 @@ export function ProfileView() {
                 <div className="grid grid-cols-3 gap-2 pt-3 border-t border-line">
                   <div className="flex flex-col gap-0.5">
                     <span className="font-headline text-headline-sm text-ink tabular-nums">
-                      {meta.pendingCount}
+                      {pendingCount}
                     </span>
                     <span className="font-label text-label-sm text-ink-2">Reviews</span>
                   </div>
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-headline text-headline-sm text-ink tabular-nums">28</span>
+                    <span className="font-headline text-headline-sm text-ink tabular-nums">{streakDays}</span>
                     <span className="font-label text-label-sm text-ink-2">Streak</span>
                   </div>
                   <div className="flex flex-col gap-0.5">
@@ -250,15 +255,21 @@ export function ProfileView() {
                 <div className="p-3 flex flex-col gap-0.5">
                   <span className="font-label text-label-sm text-ink-2">Reviews Due</span>
                   <span className="font-headline text-headline-sm text-ink tabular-nums">
-                    {meta.pendingCount}
+                    {pendingCount}
                   </span>
-                  <span className="font-label text-label-sm text-primary tabular-nums">+14 vs yesterday</span>
+                  <span className="font-label text-label-sm text-primary tabular-nums">
+                    {isFreshStart ? `${reviewsCompletedToday} done today` : '+14 vs yesterday'}
+                  </span>
                   <span className="font-body text-body-sm text-ink-2">of 150 daily</span>
                 </div>
                 <div className="p-3 flex flex-col gap-0.5">
                   <span className="font-label text-label-sm text-ink-2">Study Streak</span>
-                  <span className="font-headline text-headline-sm text-ink tabular-nums">28 days</span>
-                  <span className="font-label text-label-sm text-success tabular-nums">+1 vs last week</span>
+                  <span className="font-headline text-headline-sm text-ink tabular-nums">
+                    {streakDays} {streakDays === 1 ? 'day' : 'days'}
+                  </span>
+                  <span className="font-label text-label-sm text-success tabular-nums">
+                    {isFreshStart ? (streakDays === 0 ? 'Start today' : 'Active streak') : '+1 vs last week'}
+                  </span>
                   <span className="font-body text-body-sm text-ink-2">of 30 days</span>
                 </div>
                 <div className="p-3 flex flex-col gap-0.5">
@@ -266,7 +277,9 @@ export function ProfileView() {
                   <span className="font-headline text-headline-sm text-ink tabular-nums">
                     {breakdown.retentionPct.toFixed(1)}%
                   </span>
-                  <span className="font-label text-label-sm text-success tabular-nums">+2.1% vs last mo</span>
+                  <span className="font-label text-label-sm text-success tabular-nums">
+                    {isFreshStart ? 'Fresh baseline' : '+2.1% vs last mo'}
+                  </span>
                   <span className="font-body text-body-sm text-ink-2">of 90.0%</span>
                 </div>
               </div>
@@ -298,10 +311,14 @@ export function ProfileView() {
                     </div>
                     <div className="flex flex-col min-w-0">
                       <span className="font-title text-title-md text-ink">{meta.levelBadge} Grammar Mastery</span>
-                      <span className="font-body text-body-sm text-ink-2">Completed core deck</span>
+                      <span className="font-body text-body-sm text-ink-2">
+                        {isFreshStart ? `${breakdown.masteredCount} of ${trackGrammar.length} mastered` : 'Completed core deck'}
+                      </span>
                     </div>
                   </div>
-                  <span className="font-label text-label-md text-ink tabular-nums shrink-0">100%</span>
+                  <span className="font-label text-label-md text-ink tabular-nums shrink-0">
+                    {isFreshStart ? `${breakdown.masteredPct}%` : '100%'}
+                  </span>
                 </li>
 
                 <li className="p-4 flex items-center justify-between gap-3">
@@ -310,11 +327,13 @@ export function ProfileView() {
                       <span className="material-symbols-outlined text-[20px]" aria-hidden="true">local_fire_department</span>
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="font-title text-title-md text-ink">28-Day Bunpro Streak</span>
+                      <span className="font-title text-title-md text-ink">
+                        {streakDays}-Day Bunpro Streak
+                      </span>
                       <span className="font-body text-body-sm text-ink-2">Consistent daily reviews</span>
                     </div>
                   </div>
-                  <span className="font-label text-label-md text-ink tabular-nums shrink-0">28d</span>
+                  <span className="font-label text-label-md text-ink tabular-nums shrink-0">{streakDays}d</span>
                 </li>
 
                 <li className="p-4 flex items-center justify-between gap-3">
@@ -340,10 +359,14 @@ export function ProfileView() {
                       </div>
                       <div className="flex flex-col min-w-0">
                         <span className="font-title text-title-md text-ink">Daily News Reader</span>
-                        <span className="font-body text-body-sm text-ink-2">10 graded articles finished</span>
+                        <span className="font-body text-body-sm text-ink-2">
+                          {isFreshStart ? 'Graded articles read' : '10 graded articles finished'}
+                        </span>
                       </div>
                     </div>
-                    <span className="font-label text-label-md text-ink tabular-nums shrink-0">10</span>
+                    <span className="font-label text-label-md text-ink tabular-nums shrink-0">
+                      {isFreshStart ? customNews.length : 10}
+                    </span>
                   </li>
                 )}
               </ul>
@@ -367,41 +390,49 @@ export function ProfileView() {
                 </button>
               </div>
 
-              <ul className="bg-surface border border-line rounded-3xl divide-y divide-line shadow-sm">
-                {recentHistory.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (item.grammarId) {
-                          navigate('grammar-point', item.grammarId);
-                        } else {
-                          navigate('stats');
-                        }
-                      }}
-                      className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-surface-2 transition-colors cursor-pointer first:rounded-t-3xl last:rounded-b-3xl"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-surface-2 text-on-surface-2 flex items-center justify-center shrink-0">
-                          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">history</span>
+              {recentHistory.length > 0 ? (
+                <ul className="bg-surface border border-line rounded-3xl divide-y divide-line shadow-sm">
+                  {recentHistory.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (item.grammarId) {
+                            navigate('grammar-point', item.grammarId);
+                          } else {
+                            navigate('stats');
+                          }
+                        }}
+                        className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-surface-2 transition-colors cursor-pointer first:rounded-t-3xl last:rounded-b-3xl"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-full bg-surface-2 text-on-surface-2 flex items-center justify-center shrink-0">
+                            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">history</span>
+                          </div>
+                          <div className="flex flex-col min-w-0">
+                            <span className="font-title text-title-md text-ink truncate">{item.title}</span>
+                            <span className="font-body text-body-sm text-ink-2 truncate">{item.subtitle}</span>
+                          </div>
                         </div>
-                        <div className="flex flex-col min-w-0">
-                          <span className="font-title text-title-md text-ink truncate">{item.title}</span>
-                          <span className="font-body text-body-sm text-ink-2 truncate">{item.subtitle}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="font-label text-label-sm text-primary tabular-nums">
+                            +{item.xp} XP
+                          </span>
+                          <span className="font-label text-label-sm text-ink-2 tabular-nums ml-1">
+                            {item.dateLabel}
+                          </span>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="font-label text-label-sm text-primary tabular-nums">
-                          +{item.xp} XP
-                        </span>
-                        <span className="font-label text-label-sm text-ink-2 tabular-nums ml-1">
-                          {item.dateLabel}
-                        </span>
-                      </div>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="bg-surface border border-line rounded-3xl p-6 text-center shadow-sm">
+                  <p className="font-body text-body-md text-ink-2">
+                    No study history yet. Start an SRS review or mini test to log activity!
+                  </p>
+                </div>
+              )}
             </section>
 
             {/* 5. Account Settings Summary */}

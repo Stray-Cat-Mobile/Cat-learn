@@ -12,8 +12,7 @@ interface ActiveQuiz {
 }
 
 export function TestsView() {
-  const { activeTrack, customQuizzes, weeklyCheckins, addXp, addStudyHistory, haptic, showToast } = useApp();
-  const streakDays = 28 + (weeklyCheckins[6] ? 1 : 0);
+  const { activeTrack, customQuizzes, streakDays, addXp, addStudyHistory, haptic, showToast } = useApp();
   const meta = TRACK_META[activeTrack];
   const baseQuizzes = QUIZZES_BY_TRACK[activeTrack];
   const aiQuestions = customQuizzes[activeTrack] || [];

@@ -9,13 +9,11 @@ export function GrammarPointView() {
     savedGrammarIds,
     toggleSavedGrammar,
     voicePreset,
-    weeklyCheckins,
+    streakDays,
     haptic,
     navigate,
     showToast,
   } = useApp();
-
-  const streakDays = 28 + (weeklyCheckins[6] ? 1 : 0);
 
   const meta = TRACK_META[selectedGrammar.track];
   const isSaved = savedGrammarIds.includes(selectedGrammar.id);
