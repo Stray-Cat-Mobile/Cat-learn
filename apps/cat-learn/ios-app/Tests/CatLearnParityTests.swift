@@ -169,10 +169,59 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(updated?.srsStageNum, 5)
         XCTAssertTrue(store.exportProgressJSON().contains("\"learnerName\""))
 
+        store.geminiAPIKey = "AIza-test-key"
+        store.geminiModel = "gemini-2.5-pro"
+        store.elevenLabsAPIKey = "sk-test-11labs"
+        store.elevenLabsVoiceId = "custom-voice-1"
+        store.elevenLabsModel = "eleven_flash_v2_5"
+
         store.resetAllProgress()
+        XCTAssertTrue(store.isFreshStart)
         XCTAssertEqual(store.customFlashcards.count, 0)
-        XCTAssertEqual(store.xpEarned, 240)
-        XCTAssertEqual(store.reviewsCompletedToday, 18)
+        XCTAssertEqual(store.xpEarned, 0)
+        XCTAssertEqual(store.reviewsCompletedToday, 0)
+        XCTAssertEqual(store.streakDays, 0)
+        XCTAssertTrue(store.studyHistory.isEmpty)
+        XCTAssertTrue(store.savedGrammarIds.isEmpty)
+        XCTAssertTrue(store.notifications.isEmpty)
+        XCTAssertEqual(store.weeklyCheckins, Array(repeating: false, count: 7))
+        XCTAssertEqual(store.activeTrack, .jlpt)
+        XCTAssertTrue(store.grammarPoints.allSatisfy { $0.srsStageNum == 1 && $0.score == 0 && $0.status == .pending })
+
+        // API keys remain intact across study progress reset
+        XCTAssertEqual(store.geminiAPIKey, "AIza-test-key")
+        XCTAssertEqual(store.elevenLabsAPIKey, "sk-test-11labs")
+
+        // Persists across AppStore re-instantiation
+        let reloaded = AppStore(defaults: defaults)
+        XCTAssertTrue(reloaded.isFreshStart)
+        XCTAssertEqual(reloaded.xpEarned, 0)
+        XCTAssertEqual(reloaded.reviewsCompletedToday, 0)
+        XCTAssertEqual(reloaded.streakDays, 0)
+        XCTAssertTrue(reloaded.studyHistory.isEmpty)
+        XCTAssertTrue(reloaded.savedGrammarIds.isEmpty)
+        XCTAssertTrue(reloaded.notifications.isEmpty)
+        XCTAssertTrue(reloaded.grammarPoints.allSatisfy { $0.srsStageNum == 1 && $0.score == 0 })
+    }
+
+    func testGeminiAndElevenLabsAPIConfigPersistence() {
+        let suiteName = "catlearn.api.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        store.geminiAPIKey = "AIzaTest123"
+        store.geminiModel = "gemini-2.5-pro"
+        store.elevenLabsAPIKey = "sk_11labs_456"
+        store.elevenLabsVoiceId = "voice_abc"
+        store.elevenLabsModel = "eleven_turbo_v2_5"
+
+        let reloaded = AppStore(defaults: defaults)
+        XCTAssertEqual(reloaded.geminiAPIKey, "AIzaTest123")
+        XCTAssertEqual(reloaded.geminiModel, "gemini-2.5-pro")
+        XCTAssertEqual(reloaded.elevenLabsAPIKey, "sk_11labs_456")
+        XCTAssertEqual(reloaded.elevenLabsVoiceId, "voice_abc")
+        XCTAssertEqual(reloaded.elevenLabsModel, "eleven_turbo_v2_5")
     }
 
     // MARK: - AI Highlight Segmentation & Offline Engine Parity

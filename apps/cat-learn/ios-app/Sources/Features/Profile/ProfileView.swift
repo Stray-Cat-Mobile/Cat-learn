@@ -28,6 +28,9 @@ public struct ProfileView: View {
     private var recentHistory: [StudyHistoryEntry] {
         Array(store.studyHistory.prefix(5))
     }
+    private var pendingCount: Int {
+        store.isFreshStart ? breakdown.pendingCount : meta.pendingCount
+    }
 
     public var body: some View {
         ScrollView {
@@ -129,8 +132,8 @@ public struct ProfileView: View {
             }
 
             HStack(spacing: 8) {
-                profileStat(value: "\(meta.pendingCount)", label: "Reviews", color: palette.ink)
-                profileStat(value: "28", label: "Streak", color: palette.ink)
+                profileStat(value: "\(pendingCount)", label: "Reviews", color: palette.ink)
+                profileStat(value: "\(store.streakDays)", label: "Streak", color: palette.ink)
                 profileStat(value: String(format: "%.1f%%", breakdown.retentionPct), label: "Retention", color: palette.primary)
             }
             .padding(.top, 12)
@@ -281,11 +284,29 @@ public struct ProfileView: View {
 
     private var studyMetricsBar: some View {
         HStack(spacing: 0) {
-            metricCol(label: "Reviews Due", value: "\(meta.pendingCount)", delta: "+14 vs yesterday", deltaColor: palette.primary, sub: "of 150 daily")
+            metricCol(
+                label: "Reviews Due",
+                value: "\(pendingCount)",
+                delta: store.isFreshStart ? "\(store.reviewsCompletedToday) done today" : "+14 vs yesterday",
+                deltaColor: palette.primary,
+                sub: "of 150 daily"
+            )
             Rectangle().fill(palette.line).frame(width: 1)
-            metricCol(label: "Study Streak", value: "28 days", delta: "+1 vs last week", deltaColor: palette.success, sub: "of 30 days")
+            metricCol(
+                label: "Study Streak",
+                value: "\(store.streakDays) \(store.streakDays == 1 ? "day" : "days")",
+                delta: store.isFreshStart ? (store.streakDays == 0 ? "Start today" : "Active streak") : "+1 vs last week",
+                deltaColor: palette.success,
+                sub: "of 30 days"
+            )
             Rectangle().fill(palette.line).frame(width: 1)
-            metricCol(label: "Retention Rate", value: String(format: "%.1f%%", breakdown.retentionPct), delta: "+2.1% vs last mo", deltaColor: palette.success, sub: "of 90.0%")
+            metricCol(
+                label: "Retention Rate",
+                value: String(format: "%.1f%%", breakdown.retentionPct),
+                delta: store.isFreshStart ? "Fresh baseline" : "+2.1% vs last mo",
+                deltaColor: palette.success,
+                sub: "of 90.0%"
+            )
         }
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
@@ -330,14 +351,35 @@ public struct ProfileView: View {
             }
 
             VStack(spacing: 0) {
-                milestoneRow(icon: "trophy.fill", iconBg: palette.secondary, iconFg: palette.onSecondary, title: "\(meta.levelBadge) Grammar Mastery", sub: "Completed core deck", badge: "100%")
+                milestoneRow(
+                    icon: "trophy.fill",
+                    iconBg: palette.secondary,
+                    iconFg: palette.onSecondary,
+                    title: "\(meta.levelBadge) Grammar Mastery",
+                    sub: store.isFreshStart ? "\(breakdown.masteredCount) of \(trackGrammar.count) mastered" : "Completed core deck",
+                    badge: store.isFreshStart ? "\(breakdown.masteredPct)%" : "100%"
+                )
                 rowDivider
-                milestoneRow(icon: "flame.fill", iconBg: palette.primarySoft, iconFg: palette.onPrimarySoft, title: "28-Day Bunpro Streak", sub: "Consistent daily reviews", badge: "28d")
+                milestoneRow(
+                    icon: "flame.fill",
+                    iconBg: palette.primarySoft,
+                    iconFg: palette.onPrimarySoft,
+                    title: "\(store.streakDays)-Day Bunpro Streak",
+                    sub: "Consistent daily reviews",
+                    badge: "\(store.streakDays)d"
+                )
                 rowDivider
                 milestoneRow(icon: "rosette", iconBg: palette.tertiary, iconFg: palette.onTertiary, title: "Bunpro Learner Rank", sub: "XP milestone badge", badge: "Lvl \(levelInfo.level)")
                 if showAllMilestones {
                     rowDivider
-                    milestoneRow(icon: "newspaper.fill", iconBg: palette.surface2, iconFg: palette.onSurface2, title: "Daily News Reader", sub: "10 graded articles finished", badge: "10")
+                    milestoneRow(
+                        icon: "newspaper.fill",
+                        iconBg: palette.surface2,
+                        iconFg: palette.onSurface2,
+                        title: "Daily News Reader",
+                        sub: store.isFreshStart ? "Graded articles read" : "10 graded articles finished",
+                        badge: store.isFreshStart ? "\(store.customNews.count)" : "10"
+                    )
                 }
             }
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
@@ -389,38 +431,47 @@ public struct ProfileView: View {
                 .buttonStyle(PressScaleButtonStyle())
             }
 
-            VStack(spacing: 0) {
-                ForEach(Array(recentHistory.enumerated()), id: \.element.id) { idx, item in
-                    if idx > 0 { rowDivider }
-                    Button {
-                        if let gid = item.grammarId {
-                            store.navigate(to: .grammarPoint, grammarId: gid)
-                        } else {
-                            store.navigate(to: .stats)
+            if recentHistory.isEmpty {
+                Text("No study history yet. Start an SRS review or mini test to log activity!")
+                    .font(CatFont.bodyMd)
+                    .foregroundColor(palette.ink2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .catCard(palette: palette, padding: 20)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(recentHistory.enumerated()), id: \.element.id) { idx, item in
+                        if idx > 0 { rowDivider }
+                        Button {
+                            if let gid = item.grammarId {
+                                store.navigate(to: .grammarPoint, grammarId: gid)
+                            } else {
+                                store.navigate(to: .stats)
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    Circle().fill(palette.surface2).frame(width: 36, height: 36)
+                                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 15)).foregroundColor(palette.onSurface2)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title).font(CatFont.titleMd).foregroundColor(palette.ink).lineLimit(1)
+                                    Text(item.subtitle).font(CatFont.bodySm).foregroundColor(palette.ink2).lineLimit(1)
+                                }
+                                Spacer()
+                                HStack(spacing: 6) {
+                                    Text("+\(item.xp) XP").font(CatFont.labelSm).monospacedDigit().foregroundColor(palette.primary)
+                                    Text(item.dateLabel).font(CatFont.labelSm).monospacedDigit().foregroundColor(palette.ink2)
+                                }
+                            }
+                            .padding(16)
                         }
-                    } label: {
-                        HStack(spacing: 12) {
-                            ZStack {
-                                Circle().fill(palette.surface2).frame(width: 36, height: 36)
-                                Image(systemName: "clock.arrow.circlepath").font(.system(size: 15)).foregroundColor(palette.onSurface2)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title).font(CatFont.titleMd).foregroundColor(palette.ink).lineLimit(1)
-                                Text(item.subtitle).font(CatFont.bodySm).foregroundColor(palette.ink2).lineLimit(1)
-                            }
-                            Spacer()
-                            HStack(spacing: 6) {
-                                Text("+\(item.xp) XP").font(CatFont.labelSm).monospacedDigit().foregroundColor(palette.primary)
-                                Text(item.dateLabel).font(CatFont.labelSm).monospacedDigit().foregroundColor(palette.ink2)
-                            }
-                        }
-                        .padding(16)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
             }
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
         }
     }
 

@@ -280,10 +280,12 @@ public struct ProgressBarView: View {
                 Capsule()
                     .fill(trackColor ?? palette.surface)
                     .overlay(Capsule().stroke(palette.line, lineWidth: 1))
-                Capsule()
-                    .fill(palette.primary)
-                    .frame(width: max(height, geo.size.width * clamped))
-                    .animation(.easeOut(duration: 0.2), value: clamped)
+                if clamped > 0 {
+                    Capsule()
+                        .fill(palette.primary)
+                        .frame(width: max(height, geo.size.width * clamped))
+                        .animation(.easeOut(duration: 0.2), value: clamped)
+                }
             }
         }
         .frame(height: height)
@@ -414,30 +416,34 @@ public struct DonutChartView: View {
     let palette: TrackPalette
 
     public var body: some View {
-        let mFrac = Double(max(4, breakdown.masteredPct)) / 100.0
-        let lFrac = Double(max(4, breakdown.learningPct)) / 100.0
-        let nFrac = Double(max(2, breakdown.newPct)) / 100.0
+        let mFrac = breakdown.masteredPct > 0 ? Double(max(4, breakdown.masteredPct)) / 100.0 : 0.0
+        let lFrac = breakdown.learningPct > 0 ? Double(max(4, breakdown.learningPct)) / 100.0 : 0.0
+        let nFrac = breakdown.newPct > 0 ? Double(max(2, breakdown.newPct)) / 100.0 : 0.0
 
         let gap = 0.02
-        let mEnd = max(0.04, mFrac - gap)
+        let mEnd = mFrac > 0 ? max(0.04, mFrac - gap) : 0.0
         let lStart = mFrac
-        let lEnd = min(0.98, lStart + max(0.03, lFrac - gap))
+        let lEnd = lFrac > 0 ? min(0.98, lStart + max(0.03, lFrac - gap)) : lStart
         let nStart = min(0.98, lStart + lFrac)
-        let nEnd = min(1.0, nStart + max(0.02, nFrac - gap))
+        let nEnd = nFrac > 0 ? min(1.0, nStart + max(0.02, nFrac - gap)) : nStart
 
         ZStack {
             Circle()
                 .stroke(palette.surface2, lineWidth: 16)
 
-            Circle()
-                .trim(from: 0, to: mEnd)
-                .stroke(palette.primary, style: StrokeStyle(lineWidth: 16, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            if breakdown.masteredPct > 0 && mEnd > 0 {
+                Circle()
+                    .trim(from: 0, to: mEnd)
+                    .stroke(palette.primary, style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
 
-            Circle()
-                .trim(from: lStart, to: lEnd)
-                .stroke(palette.secondary, style: StrokeStyle(lineWidth: 16, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            if breakdown.learningPct > 0 && lEnd > lStart {
+                Circle()
+                    .trim(from: lStart, to: lEnd)
+                    .stroke(palette.secondary, style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
 
             if breakdown.newPct > 0 && nEnd > nStart {
                 Circle()

@@ -18,8 +18,21 @@ public struct StatsView: View {
     }
 
     private var pendingNum: Int {
+        if store.isFreshStart {
+            return breakdown.pendingCount
+        }
         let basePending = Int(meta.statsPending) ?? meta.pendingCount
         return max(0, basePending - max(0, store.reviewsCompletedToday - 18))
+    }
+
+    private var learnedLabel: String {
+        store.isFreshStart
+            ? "\(breakdown.masteredCount) of \(trackGrammar.count) grammar points learned"
+            : meta.statsLearned
+    }
+
+    private var passedLabel: String {
+        store.isFreshStart ? "\(breakdown.masteredCount)" : meta.statsPassed
     }
 
     public var body: some View {
@@ -66,7 +79,7 @@ public struct StatsView: View {
                 .buttonStyle(PressScaleButtonStyle())
             }
 
-            Text(meta.statsLearned)
+            Text(learnedLabel)
                 .font(CatFont.titleLg)
                 .monospacedDigit()
                 .foregroundColor(palette.ink)
@@ -75,7 +88,7 @@ public struct StatsView: View {
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
 
             HStack(spacing: 8) {
-                tilePair(label: "Passed", value: meta.statsPassed, valueColor: palette.ink)
+                tilePair(label: "Passed", value: passedLabel, valueColor: palette.ink)
                 tilePair(label: "Pending", value: "\(pendingNum)", valueColor: palette.onSurface2)
             }
         }
@@ -103,15 +116,15 @@ public struct StatsView: View {
             )
             metricTile(
                 title: "Streak",
-                value: "28d",
-                delta: "+1d vs last streak",
+                value: "\(store.streakDays)d",
+                delta: store.isFreshStart ? (store.streakDays == 0 ? "Start today!" : "Active streak") : "+1d vs last streak",
                 deltaColor: palette.success,
                 cap: "of 30d goal"
             )
             metricTile(
                 title: "Retention Rate",
                 value: String(format: "%.1f%%", breakdown.retentionPct),
-                delta: "+2.1% vs last week",
+                delta: store.isFreshStart ? "Fresh baseline" : "+2.1% vs last week",
                 deltaColor: palette.success,
                 cap: "of 85.0% target"
             )
@@ -160,7 +173,7 @@ public struct StatsView: View {
                         .foregroundColor(palette.ink2)
                 }
                 Spacer()
-                Text("+2.1%")
+                Text(store.isFreshStart ? "\(breakdown.masteredPct)%" : "+2.1%")
                     .font(CatFont.labelSm)
                     .monospacedDigit()
                     .foregroundColor(palette.onSecondary)

@@ -16,7 +16,7 @@ public struct GrammarPointView: View {
     private var meta: TrackMeta { TracksData.trackMeta[gp.track] ?? store.currentTrackMeta }
     private var isSaved: Bool { store.savedGrammarIds.contains(gp.id) }
     private var streakDays: Int {
-        28 + ((store.weeklyCheckins.count == 7 && store.weeklyCheckins[6]) ? 1 : 0)
+        store.streakDays
     }
 
     public var body: some View {

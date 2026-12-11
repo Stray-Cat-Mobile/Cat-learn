@@ -28,7 +28,7 @@ public struct TestsView: View {
 
     private var meta: TrackMeta { store.currentTrackMeta }
     private var streakDays: Int {
-        28 + ((store.weeklyCheckins.count == 7 && store.weeklyCheckins[6]) ? 1 : 0)
+        store.streakDays
     }
 
     private var baseQuizzes: TrackQuizzes {

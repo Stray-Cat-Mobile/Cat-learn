@@ -11,9 +11,27 @@ public struct GrammarDeckView: View {
 
     private var meta: TrackMeta { store.currentTrackMeta }
 
+    private var trackAll: [GrammarPointItem] {
+        store.grammarPoints.filter { $0.track == store.activeTrack }
+    }
+
+    private var breakdown: RetentionBreakdown {
+        SRSEngine.calculateRetentionBreakdown(trackAll)
+    }
+
+    private var deckSubtitle: String {
+        store.isFreshStart
+            ? "\(breakdown.masteredCount) of \(trackAll.count) learned"
+            : meta.deckLearnedSummary
+    }
+
+    private var deckPctLabel: String {
+        store.isFreshStart ? "\(breakdown.masteredPct)%" : meta.deckPct
+    }
+
     private var items: [GrammarPointItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return store.grammarPoints.filter { $0.track == store.activeTrack }.filter { g in
+        return trackAll.filter { g in
             guard !q.isEmpty else { return true }
             return g.title.lowercased().contains(q)
                 || g.meaningShort.lowercased().contains(q)
@@ -107,11 +125,11 @@ public struct GrammarDeckView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             SubPageHeaderView(
                 title: meta.deckTitle,
-                subtitle: meta.deckLearnedSummary,
+                subtitle: deckSubtitle,
                 store: store,
                 palette: palette
             ) {
-                Text(meta.deckPct)
+                Text(deckPctLabel)
                     .font(CatFont.labelMd)
                     .monospacedDigit()
                     .foregroundColor(palette.onPrimarySoft)

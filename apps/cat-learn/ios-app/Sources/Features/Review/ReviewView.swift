@@ -66,11 +66,23 @@ public struct ReviewView: View {
     }
 
     private var remainingItems: Int {
-        max(0, meta.pendingCount - max(0, store.reviewsCompletedToday - 18))
+        if store.isFreshStart {
+            return breakdown.pendingCount
+        }
+        return max(0, meta.pendingCount - max(0, store.reviewsCompletedToday - 18))
     }
 
     private var progressPct: Int {
-        min(100, Int((64.0 + Double(store.reviewsCompletedToday - 18) * 1.5).rounded()))
+        if store.isFreshStart {
+            return trackGrammar.isEmpty ? 0 : Int(((Double(breakdown.masteredCount) / Double(trackGrammar.count)) * 100.0).rounded())
+        }
+        return min(100, Int((64.0 + Double(store.reviewsCompletedToday - 18) * 1.5).rounded()))
+    }
+
+    private var masteredBadgeCount: Int {
+        store.isFreshStart
+            ? breakdown.masteredCount
+            : meta.masteredCount + max(0, breakdown.masteredCount - 1)
     }
 
     public var body: some View {
@@ -106,7 +118,7 @@ public struct ReviewView: View {
             Image(systemName: "sun.max.fill")
                 .font(.system(size: 18))
                 .foregroundColor(palette.primary)
-            Text("Vacation Mode is active — your 28-day streak is frozen.")
+            Text("Vacation Mode is active — your \(store.streakDays)-day streak is frozen.")
                 .font(CatFont.bodySm)
                 .foregroundColor(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -213,7 +225,7 @@ public struct ReviewView: View {
             )
 
             HStack(spacing: 8) {
-                statMiniTile(label: "Streak", value: "28 days")
+                statMiniTile(label: "Streak", value: "\(store.streakDays) \(store.streakDays == 1 ? "day" : "days")")
                 statMiniTile(label: "Retention", value: String(format: "%.1f%%", breakdown.retentionPct))
             }
         }
@@ -480,7 +492,7 @@ public struct ReviewView: View {
                     .font(CatFont.headlineSm)
                     .foregroundColor(palette.ink)
                     .lineLimit(1)
-                Text("\(meta.masteredCount + max(0, breakdown.masteredCount - 1))")
+                Text("\(masteredBadgeCount)")
                     .font(CatFont.labelMd)
                     .monospacedDigit()
                     .foregroundColor(palette.onSurface2)
@@ -503,42 +515,53 @@ public struct ReviewView: View {
                 .buttonStyle(PressScaleButtonStyle())
             }
 
-            VStack(spacing: 8) {
-                ForEach(masteredItems) { item in
-                    Button {
-                        store.navigate(to: .grammarPoint, grammarId: item.id)
-                    } label: {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(palette.onSecondary)
-                                .frame(width: 36, height: 36)
-                                .background(Circle().fill(palette.secondary))
+            if masteredItems.isEmpty {
+                VStack(spacing: 8) {
+                    Text("No mastered grammar points yet. Complete SRS reviews to reach Master stage!")
+                        .font(CatFont.bodyMd)
+                        .foregroundColor(palette.ink2)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .catCard(palette: palette, cornerRadius: 18)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(masteredItems) { item in
+                        Button {
+                            store.navigate(to: .grammarPoint, grammarId: item.id)
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(palette.onSecondary)
+                                    .frame(width: 36, height: 36)
+                                    .background(Circle().fill(palette.secondary))
 
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(item.title)
-                                        .font(CatFont.titleLg)
-                                        .foregroundColor(palette.ink)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text("\(item.score)")
-                                        .font(CatFont.labelMd)
-                                        .monospacedDigit()
-                                        .foregroundColor(palette.onSuccess)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(palette.success))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(item.title)
+                                            .font(CatFont.titleLg)
+                                            .foregroundColor(palette.ink)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("\(item.score)")
+                                            .font(CatFont.labelMd)
+                                            .monospacedDigit()
+                                            .foregroundColor(palette.onSuccess)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(palette.success))
+                                    }
+                                    Text(item.meaningShort)
+                                        .font(CatFont.bodySm)
+                                        .foregroundColor(palette.ink2)
+                                        .multilineTextAlignment(.leading)
                                 }
-                                Text(item.meaningShort)
-                                    .font(CatFont.bodySm)
-                                    .foregroundColor(palette.ink2)
-                                    .multilineTextAlignment(.leading)
                             }
+                            .catCard(palette: palette, cornerRadius: 18)
                         }
-                        .catCard(palette: palette, cornerRadius: 18)
+                        .buttonStyle(PressScaleButtonStyle())
                     }
-                    .buttonStyle(PressScaleButtonStyle())
                 }
             }
         }
