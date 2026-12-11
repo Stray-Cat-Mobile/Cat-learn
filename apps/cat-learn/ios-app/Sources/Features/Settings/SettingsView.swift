@@ -6,6 +6,13 @@ import SwiftUI
 import UIKit
 #endif
 
+private let geminiModels = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
+private let elevenLabsModels: [(id: String, label: String)] = [
+    ("eleven_multilingual_v2", "Multilingual v2 (JP / EN / ZH / KO)"),
+    ("eleven_flash_v2_5", "Flash v2.5 (Fast Low-Latency)"),
+    ("eleven_turbo_v2_5", "Turbo v2.5 (Balanced)"),
+]
+
 public struct SettingsView: View {
     @ObservedObject var store: AppStore
     let palette: TrackPalette
@@ -14,11 +21,22 @@ public struct SettingsView: View {
     @State private var deviceInfoSheetOpen: Bool = false
     @State private var backupURL: URL? = nil
 
+    @State private var showGeminiKey: Bool = false
+    @State private var showElevenKey: Bool = false
+    @State private var testingEleven: Bool = false
+
     private var meta: TrackMeta { store.currentTrackMeta }
+    private var hasGeminiKey: Bool {
+        !store.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    private var hasElevenKey: Bool {
+        !store.elevenLabsAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     public var body: some View {
         ScrollView {
             VStack(spacing: 22) {
+                apiKeysGroup
                 srsAndStudyGroup
                 audioAndDisplayGroup
                 aiStudioGroup
@@ -49,6 +67,340 @@ public struct SettingsView: View {
             #else
             Text(item.url.lastPathComponent)
             #endif
+        }
+    }
+
+    private var apiKeysGroup: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("API Keys (Gemini & ElevenLabs)")
+                    .font(CatFont.headlineSm)
+                    .foregroundColor(palette.ink)
+                Spacer()
+                Text("Saved locally")
+                    .font(CatFont.labelSm)
+                    .foregroundColor(palette.onSurface2)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(palette.surface2))
+            }
+
+            // Google Gemini API Card
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().fill(palette.primarySoft).frame(width: 36, height: 36)
+                        Image(systemName: "sparkles").font(.system(size: 16)).foregroundColor(palette.onPrimarySoft)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Google Gemini API")
+                            .font(CatFont.titleMd)
+                            .foregroundColor(palette.ink)
+                        Text("Powers AI Tutor chat & lesson generator")
+                            .font(CatFont.bodySm)
+                            .foregroundColor(palette.ink2)
+                    }
+                    Spacer()
+                    Text(hasGeminiKey ? "Key Set" : "Not Set")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(hasGeminiKey ? palette.onSuccess : palette.onSurface2)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(hasGeminiKey ? palette.success : palette.surface2))
+                }
+
+                apiSecretField(
+                    label: "Gemini API Key",
+                    placeholder: "AIza...",
+                    text: $store.geminiAPIKey,
+                    revealed: $showGeminiKey
+                )
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Gemini Model")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(palette.ink2)
+                    Menu {
+                        ForEach(geminiModels, id: \.self) { m in
+                            Button {
+                                store.geminiModel = m
+                                store.showToast("Gemini model: \(m)")
+                            } label: {
+                                if store.geminiModel == m {
+                                    Label(m, systemImage: "checkmark")
+                                } else {
+                                    Text(m)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(store.geminiModel.isEmpty ? "gemini-2.5-flash" : store.geminiModel)
+                                .font(CatFont.bodySm)
+                                .foregroundColor(palette.ink)
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(palette.ink2)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(palette.surface2)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(palette.line, lineWidth: 1)
+                                )
+                        )
+                    }
+                }
+
+                apiTextField(
+                    label: "Custom Server URL (Optional)",
+                    placeholder: "http://localhost:3000",
+                    text: $store.aiServerURL
+                )
+
+                HStack(spacing: 8) {
+                    Button {
+                        store.geminiAPIKey = store.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.showToast(hasGeminiKey ? "Gemini API key saved" : "Using offline study guide")
+                    } label: {
+                        Text("Save Gemini")
+                            .font(CatFont.labelMd)
+                            .foregroundColor(palette.onPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(palette.primary))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+
+                    if hasGeminiKey {
+                        Button {
+                            store.geminiAPIKey = ""
+                            store.showToast("Gemini API key cleared")
+                        } label: {
+                            Text("Clear")
+                                .font(CatFont.labelMd)
+                                .foregroundColor(palette.ink2)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(Capsule().fill(palette.surface2))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                    }
+                }
+            }
+            .catCard(palette: palette)
+
+            // ElevenLabs (11Labs) API Card
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().fill(palette.secondary).frame(width: 36, height: 36)
+                        Image(systemName: "waveform").font(.system(size: 16)).foregroundColor(palette.onSecondary)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ElevenLabs (11Labs) API")
+                            .font(CatFont.titleMd)
+                            .foregroundColor(palette.ink)
+                        Text("Neural voice synthesis for example sentences")
+                            .font(CatFont.bodySm)
+                            .foregroundColor(palette.ink2)
+                    }
+                    Spacer()
+                    Text(hasElevenKey ? "11Labs Active" : "Built-in")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(hasElevenKey ? palette.onSuccess : palette.onSurface2)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(hasElevenKey ? palette.success : palette.surface2))
+                }
+
+                apiSecretField(
+                    label: "ElevenLabs API Key",
+                    placeholder: "sk_...",
+                    text: $store.elevenLabsAPIKey,
+                    revealed: $showElevenKey
+                )
+
+                apiTextField(
+                    label: "Voice ID (Optional — leave blank for preset voice)",
+                    placeholder: "EXAVITQu4vr4xnSDxMaL",
+                    text: $store.elevenLabsVoiceId
+                )
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("11Labs Model")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(palette.ink2)
+                    Menu {
+                        ForEach(elevenLabsModels, id: \.id) { m in
+                            Button {
+                                store.elevenLabsModel = m.id
+                                store.showToast("11Labs model: \(m.id)")
+                            } label: {
+                                if store.elevenLabsModel == m.id {
+                                    Label(m.label, systemImage: "checkmark")
+                                } else {
+                                    Text(m.label)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(elevenLabsModels.first(where: { $0.id == store.elevenLabsModel })?.label ?? store.elevenLabsModel)
+                                .font(CatFont.bodySm)
+                                .foregroundColor(palette.ink)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(palette.ink2)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(palette.surface2)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(palette.line, lineWidth: 1)
+                                )
+                        )
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        store.elevenLabsAPIKey = store.elevenLabsAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.elevenLabsVoiceId = store.elevenLabsVoiceId.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.showToast(hasElevenKey ? "ElevenLabs (11Labs) API saved" : "Using built-in voice")
+                    } label: {
+                        Text("Save 11Labs")
+                            .font(CatFont.labelMd)
+                            .foregroundColor(palette.onPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(palette.primary))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+
+                    Button {
+                        Task { await handleTestElevenLabs() }
+                    } label: {
+                        Text(testingEleven ? "Testing…" : "Test Voice")
+                            .font(CatFont.labelMd)
+                            .foregroundColor(palette.onSecondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(palette.secondary))
+                    }
+                    .disabled(testingEleven)
+                    .opacity(testingEleven ? 0.6 : 1.0)
+                    .buttonStyle(PressScaleButtonStyle())
+
+                    if hasElevenKey {
+                        Button {
+                            store.elevenLabsAPIKey = ""
+                            store.elevenLabsVoiceId = ""
+                            store.showToast("ElevenLabs API key cleared")
+                        } label: {
+                            Text("Clear")
+                                .font(CatFont.labelMd)
+                                .foregroundColor(palette.ink2)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(Capsule().fill(palette.surface2))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                    }
+                }
+            }
+            .catCard(palette: palette)
+        }
+    }
+
+    private func apiSecretField(
+        label: String,
+        placeholder: String,
+        text: Binding<String>,
+        revealed: Binding<Bool>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label)
+                .font(CatFont.labelSm)
+                .foregroundColor(palette.ink2)
+            HStack(spacing: 8) {
+                Group {
+                    if revealed.wrappedValue {
+                        TextField(placeholder, text: text)
+                    } else {
+                        SecureField(placeholder, text: text)
+                    }
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .font(CatFont.bodyMd)
+                .foregroundColor(palette.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(palette.surface2)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(palette.line, lineWidth: 1)
+                        )
+                )
+
+                Button {
+                    revealed.wrappedValue.toggle()
+                } label: {
+                    Image(systemName: revealed.wrappedValue ? "eye.slash" : "eye")
+                        .font(.system(size: 15))
+                        .foregroundColor(palette.ink2)
+                        .frame(width: 38, height: 38)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(palette.surface2)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(palette.line, lineWidth: 1)
+                                )
+                        )
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel(revealed.wrappedValue ? "Hide \(label)" : "Show \(label)")
+            }
+        }
+    }
+
+    private func apiTextField(
+        label: String,
+        placeholder: String,
+        text: Binding<String>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label)
+                .font(CatFont.labelSm)
+                .foregroundColor(palette.ink2)
+            TextField(placeholder, text: text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .font(CatFont.bodyMd)
+                .foregroundColor(palette.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(palette.surface2)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(palette.line, lineWidth: 1)
+                        )
+                )
         }
     }
 
@@ -95,7 +447,7 @@ public struct SettingsView: View {
                         Text("Vacation Mode")
                             .font(CatFont.titleMd)
                             .foregroundColor(palette.ink)
-                        Text("Freeze your 28-day streak while away from reviews")
+                        Text("Freeze your \(store.streakDays)-day streak while away from reviews")
                             .font(CatFont.bodySm)
                             .foregroundColor(palette.ink2)
                     }
@@ -161,6 +513,14 @@ public struct SettingsView: View {
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 3)
                                     .background(Capsule().fill(palette.surface2))
+                                if hasElevenKey {
+                                    Text("11Labs")
+                                        .font(CatFont.labelSm)
+                                        .foregroundColor(palette.onSecondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(palette.secondary))
+                                }
                             }
                             Text("Choose speech persona for example sentences and reading audio")
                                 .font(CatFont.bodySm)
@@ -176,7 +536,11 @@ public struct SettingsView: View {
                                 lang: meta.langCode,
                                 preset: store.voicePreset
                             )
-                            store.showToast("Previewing \(store.voicePreset.displayName) voice")
+                            store.showToast(
+                                hasElevenKey
+                                    ? "Previewing \(store.voicePreset.displayName) (11Labs)"
+                                    : "Previewing \(store.voicePreset.displayName) voice"
+                            )
                         } label: {
                             Image(systemName: "speaker.wave.2.fill")
                                 .font(.system(size: 15))
@@ -347,7 +711,7 @@ public struct SettingsView: View {
                     Text("AI Lesson Studio")
                         .font(CatFont.titleMd)
                         .foregroundColor(palette.ink)
-                    Text("Generate custom flashcards, mini tests, and graded reading in \(store.translationLang.rawValue)")
+                    Text("Generate custom flashcards, mini tests, and graded reading in \(translationLangLabel)")
                         .font(CatFont.bodySm)
                         .foregroundColor(palette.ink2)
                 }
@@ -366,6 +730,10 @@ public struct SettingsView: View {
             }
             .catCard(palette: palette)
         }
+    }
+
+    private var translationLangLabel: String {
+        store.translationLang.rawValue
     }
 
     private var appAndDataGroup: some View {
@@ -433,7 +801,7 @@ public struct SettingsView: View {
                             Text("Reset Study Progress")
                                 .font(CatFont.titleMd)
                                 .foregroundColor(palette.danger)
-                            Text("Restore default SRS stages, XP, and custom decks")
+                            Text("Reset XP, streak, SRS stages, history, and preferences to zero")
                                 .font(CatFont.bodySm)
                                 .foregroundColor(palette.ink2)
                         }
@@ -458,17 +826,17 @@ public struct SettingsView: View {
     private var resetConfirmationSheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text("This restores default SRS stages and clears custom cards")
+                Text("Clears all XP, streak, SRS stages, history, saved items, and preferences")
                     .font(CatFont.labelMd)
                     .foregroundColor(palette.ink2)
-                Text("Consider exporting a JSON backup first. Resetting cannot be undone on this device.")
+                Text("All study progress, custom cards, and preferences will reset to zero/defaults. Your Gemini & ElevenLabs API keys stay preserved.")
                     .font(CatFont.bodyMd)
                     .foregroundColor(palette.ink2)
 
                 Button {
                     store.resetAllProgress()
                     resetSheetOpen = false
-                    store.showToast("Study progress reset")
+                    store.showToast("All study data reset to zero")
                 } label: {
                     Text("Reset Everything")
                         .font(CatFont.labelLg)
@@ -506,7 +874,7 @@ public struct SettingsView: View {
                 Text("Cat Learn Native iOS")
                     .font(CatFont.headlineSm)
                     .foregroundColor(palette.ink)
-                Text("Built natively with SwiftUI for iPhone XS Max (414×896 pt @3x, arm64) on iOS 16.1.1, supporting offline SRS persistence, native AVSpeechSynthesizer audio, SFSpeechRecognizer shadowing, and Apple Pencil/touch Kanji drawing.")
+                Text("Built natively with SwiftUI for iPhone XS Max (414×896 pt @3x, arm64) on iOS 16.1.1, supporting offline SRS persistence, native AVSpeechSynthesizer audio, ElevenLabs neural voices, Gemini AI Tutor, SFSpeechRecognizer shadowing, and Apple Pencil/touch Kanji drawing.")
                     .font(CatFont.bodyMd)
                     .foregroundColor(palette.ink2)
                 Spacer()
@@ -522,6 +890,33 @@ public struct SettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    @MainActor
+    private func handleTestElevenLabs() async {
+        let key = store.elevenLabsAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else {
+            store.showToast("Enter your ElevenLabs API key first")
+            return
+        }
+        testingEleven = true
+        let sample = store.activeTrack == .jlpt
+            ? "明日テストがあるので、今夜は寝るわけにはいかない。"
+            : "Welcome to Bunpro voice preview powered by ElevenLabs."
+        let result = await SpeechSynthesizerService.shared.testElevenLabs(
+            text: sample,
+            preset: store.voicePreset,
+            apiKey: key,
+            voiceId: store.elevenLabsVoiceId,
+            model: store.elevenLabsModel
+        )
+        testingEleven = false
+        switch result {
+        case .success:
+            store.showToast("Playing ElevenLabs voice preview")
+        case .failure(let err):
+            store.showToast("11Labs error: \(err.localizedDescription)")
         }
     }
 

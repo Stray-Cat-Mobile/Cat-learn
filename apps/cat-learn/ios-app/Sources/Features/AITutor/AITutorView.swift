@@ -29,6 +29,7 @@ public struct AITutorView: View {
     @State private var genPreview: GenPreviewData? = nil
 
     @State private var configSheetOpen: Bool = false
+    @State private var showGeminiKey: Bool = false
 
     private var meta: TrackMeta { store.currentTrackMeta }
 
@@ -386,8 +387,93 @@ public struct AITutorView: View {
                         .font(CatFont.bodySm)
                         .foregroundColor(palette.ink2)
 
-                    settingsInput("Gemini API Key (Optional)", text: $store.geminiAPIKey, placeholder: "AIza...")
-                    settingsInput("Gemini Model", text: $store.geminiModel, placeholder: "gemini-2.5-flash")
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Gemini API Key (Optional)")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.ink2)
+                        HStack(spacing: 8) {
+                            Group {
+                                if showGeminiKey {
+                                    TextField("AIza...", text: $store.geminiAPIKey)
+                                } else {
+                                    SecureField("AIza...", text: $store.geminiAPIKey)
+                                }
+                            }
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
+                            .font(CatFont.bodyMd)
+                            .foregroundColor(palette.ink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(palette.surface2)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(palette.line, lineWidth: 1)
+                                    )
+                            )
+
+                            Button {
+                                showGeminiKey.toggle()
+                            } label: {
+                                Image(systemName: showGeminiKey ? "eye.slash" : "eye")
+                                    .font(.system(size: 15))
+                                    .foregroundColor(palette.ink2)
+                                    .frame(width: 38, height: 38)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(palette.surface2)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .stroke(palette.line, lineWidth: 1)
+                                            )
+                                    )
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+                            .accessibilityLabel(showGeminiKey ? "Hide Gemini API Key" : "Show Gemini API Key")
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Gemini Model")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.ink2)
+                        HStack(spacing: 6) {
+                            ForEach(["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"], id: \.self) { m in
+                                let active = store.geminiModel == m
+                                Button {
+                                    store.geminiModel = m
+                                } label: {
+                                    Text(m.replacingOccurrences(of: "gemini-", with: ""))
+                                        .font(CatFont.labelSm)
+                                        .foregroundColor(active ? palette.onPrimary : palette.ink)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            Capsule().fill(active ? palette.primary : palette.surface2)
+                                        )
+                                }
+                                .buttonStyle(PressScaleButtonStyle())
+                            }
+                        }
+                        TextField("gemini-2.5-flash", text: $store.geminiModel)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
+                            .font(CatFont.bodyMd)
+                            .foregroundColor(palette.ink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(palette.surface2)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(palette.line, lineWidth: 1)
+                                    )
+                            )
+                    }
+
                     settingsInput("Custom Server URL (Optional)", text: $store.aiServerURL, placeholder: "http://localhost:3000")
                 }
                 .padding(16)

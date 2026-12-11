@@ -15,13 +15,48 @@ public final class SpeechSynthesizerService: NSObject {
 
     #if canImport(AVFoundation)
     private let synthesizer = AVSpeechSynthesizer()
+    private var audioPlayer: AVAudioPlayer?
     #endif
+    private var activeElevenLabsTask: Task<Void, Never>?
+    private var audioCache: [String: Data] = [:]
+    private var audioCacheOrder: [String] = []
+
+    private var elevenLabsAPIKey: String = ""
+    private var elevenLabsVoiceId: String = ""
+    private var elevenLabsModel: String = "eleven_multilingual_v2"
+
+    private static let defaultElevenLabsVoices: [VoicePreset: String] = [
+        .keiko: "EXAVITQu4vr4xnSDxMaL",
+        .kenji: "pNInz6obpgDQGcFmaJgB",
+        .haruka: "XB0fDUnXU5powFXDhCwa",
+    ]
 
     private override init() {
         super.init()
     }
 
-    // Port of speakUtterance (src/utils/speech.ts L3-50)
+    public func configureElevenLabs(apiKey: String, voiceId: String, model: String) {
+        self.elevenLabsAPIKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.elevenLabsVoiceId = voiceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.elevenLabsModel = cleanModel.isEmpty ? "eleven_multilingual_v2" : cleanModel
+    }
+
+    private func resolvedElevenLabsConfig() -> (apiKey: String, voiceId: String, model: String) {
+        let key = elevenLabsAPIKey.isEmpty
+            ? (UserDefaults.standard.string(forKey: "bunpro_elevenlabs_api_key") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            : elevenLabsAPIKey
+        let voice = elevenLabsVoiceId.isEmpty
+            ? (UserDefaults.standard.string(forKey: "bunpro_elevenlabs_voice_id") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            : elevenLabsVoiceId
+        let rawModel = elevenLabsModel.isEmpty
+            ? (UserDefaults.standard.string(forKey: "bunpro_elevenlabs_model") ?? "eleven_multilingual_v2")
+            : elevenLabsModel
+        let model = rawModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "eleven_multilingual_v2" : rawModel
+        return (key, voice, model)
+    }
+
+    // Port of speakUtterance (src/utils/speech.ts) with optional ElevenLabs neural TTS
     @discardableResult
     public func speak(
         _ text: String,
@@ -32,6 +67,167 @@ public final class SpeechSynthesizerService: NSObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
 
+        stop()
+
+        let cfg = resolvedElevenLabsConfig()
+        if !cfg.apiKey.isEmpty {
+            activeElevenLabsTask = Task { [weak self] in
+                guard let self = self else { return }
+                do {
+                    let audioData = try await self.fetchElevenLabsAudio(
+                        text: trimmed,
+                        preset: preset,
+                        apiKey: cfg.apiKey,
+                        voiceIdOverride: cfg.voiceId,
+                        model: cfg.model
+                    )
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        _ = self.playAudioData(audioData, preset: preset, rateOverride: rateOverride)
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        _ = self.speakWithSystemSynthesizer(
+                            trimmed,
+                            lang: lang,
+                            preset: preset,
+                            rateOverride: rateOverride
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        return speakWithSystemSynthesizer(trimmed, lang: lang, preset: preset, rateOverride: rateOverride)
+    }
+
+    public func testElevenLabs(
+        text: String,
+        preset: VoicePreset,
+        apiKey: String,
+        voiceId: String,
+        model: String
+    ) async -> Result<Void, Error> {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanKey.isEmpty else {
+            return .failure(NSError(domain: "ElevenLabs", code: 400, userInfo: [
+                NSLocalizedDescriptionKey: "Please enter an ElevenLabs API key first."
+            ]))
+        }
+        await MainActor.run {
+            self.stop()
+        }
+        do {
+            let data = try await fetchElevenLabsAudio(
+                text: trimmed.isEmpty ? "Welcome to Cat Learn voice preview." : trimmed,
+                preset: preset,
+                apiKey: cleanKey,
+                voiceIdOverride: voiceId.trimmingCharacters(in: .whitespacesAndNewlines),
+                model: model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "eleven_multilingual_v2" : model
+            )
+            await MainActor.run {
+                _ = self.playAudioData(data, preset: preset, rateOverride: nil)
+            }
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func fetchElevenLabsAudio(
+        text: String,
+        preset: VoicePreset,
+        apiKey: String,
+        voiceIdOverride: String,
+        model: String
+    ) async throws -> Data {
+        let effectiveVoiceId = voiceIdOverride.isEmpty
+            ? (Self.defaultElevenLabsVoices[preset] ?? "EXAVITQu4vr4xnSDxMaL")
+            : voiceIdOverride
+        let effectiveModel = model.isEmpty ? "eleven_multilingual_v2" : model
+        let cacheKey = "\(effectiveVoiceId)|\(effectiveModel)|\(text)"
+        if let cached = audioCache[cacheKey] {
+            return cached
+        }
+
+        let encodedVoice = effectiveVoiceId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? effectiveVoiceId
+        guard let url = URL(string: "https://api.elevenlabs.io/v1/text-to-speech/\(encodedVoice)") else {
+            throw URLError(.badURL)
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 20
+        req.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("audio/mpeg", forHTTPHeaderField: "Accept")
+
+        let payload: [String: Any] = [
+            "text": text,
+            "model_id": effectiveModel,
+            "voice_settings": [
+                "stability": 0.5,
+                "similarity_boost": 0.75,
+            ],
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let errBody = String(data: data, encoding: .utf8) ?? ""
+            let msg = errBody.isEmpty ? "HTTP \(http.statusCode)" : "HTTP \(http.statusCode): \(errBody)"
+            throw NSError(domain: "ElevenLabs", code: http.statusCode, userInfo: [
+                NSLocalizedDescriptionKey: msg
+            ])
+        }
+
+        if audioCacheOrder.count >= 25, let oldest = audioCacheOrder.first {
+            audioCacheOrder.removeFirst()
+            audioCache.removeValue(forKey: oldest)
+        }
+        audioCache[cacheKey] = data
+        audioCacheOrder.append(cacheKey)
+        return data
+    }
+
+    @discardableResult
+    private func playAudioData(_ data: Data, preset: VoicePreset, rateOverride: Double?) -> Bool {
+        #if canImport(AVFoundation)
+        #if os(iOS)
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try session.setActive(true)
+        } catch {
+            // Continue with default audio route
+        }
+        #endif
+        do {
+            let player = try AVAudioPlayer(data: data)
+            player.enableRate = true
+            let rate = Float(rateOverride ?? (preset == .haruka ? 0.85 : 1.0))
+            player.rate = min(2.0, max(0.5, rate))
+            player.prepareToPlay()
+            audioPlayer = player
+            return player.play()
+        } catch {
+            return false
+        }
+        #else
+        return false
+        #endif
+    }
+
+    @discardableResult
+    private func speakWithSystemSynthesizer(
+        _ trimmed: String,
+        lang: String,
+        preset: VoicePreset,
+        rateOverride: Double?
+    ) -> Bool {
         #if canImport(AVFoundation)
         #if os(iOS)
         do {
@@ -98,7 +294,13 @@ public final class SpeechSynthesizerService: NSObject {
     }
 
     public func stop() {
+        activeElevenLabsTask?.cancel()
+        activeElevenLabsTask = nil
         #if canImport(AVFoundation)
+        if let player = audioPlayer, player.isPlaying {
+            player.stop()
+        }
+        audioPlayer = nil
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }

@@ -31,6 +31,11 @@ public final class AppStore: ObservableObject {
         public static let aiGeminiKey = "bunpro_ai_gemini_key"
         public static let aiGeminiModel = "bunpro_ai_gemini_model"
         public static let aiServerURL = "bunpro_ai_server_url"
+        public static let elevenLabsAPIKey = "bunpro_elevenlabs_api_key"
+        public static let elevenLabsVoiceId = "bunpro_elevenlabs_voice_id"
+        public static let elevenLabsModel = "bunpro_elevenlabs_model"
+        public static let isFreshStart = "bunpro_fresh_start_v1"
+        public static let streakDays = "bunpro_streak_days"
     }
 
     private let defaults: UserDefaults
@@ -82,8 +87,10 @@ public final class AppStore: ObservableObject {
     @Published public private(set) var reviewsCompletedToday: Int
     @Published public var chatMessages: [ChatMessage]
     @Published public private(set) var toastMessage: String?
+    @Published public private(set) var isFreshStart: Bool
+    @Published public private(set) var streakDays: Int
 
-    // Optional Gemini / Server settings
+    // Optional Gemini / ElevenLabs / Server settings
     @Published public var geminiAPIKey: String {
         didSet { defaults.set(geminiAPIKey, forKey: StorageKey.aiGeminiKey) }
     }
@@ -92,6 +99,24 @@ public final class AppStore: ObservableObject {
     }
     @Published public var aiServerURL: String {
         didSet { defaults.set(aiServerURL, forKey: StorageKey.aiServerURL) }
+    }
+    @Published public var elevenLabsAPIKey: String {
+        didSet {
+            defaults.set(elevenLabsAPIKey, forKey: StorageKey.elevenLabsAPIKey)
+            syncElevenLabsConfig()
+        }
+    }
+    @Published public var elevenLabsVoiceId: String {
+        didSet {
+            defaults.set(elevenLabsVoiceId, forKey: StorageKey.elevenLabsVoiceId)
+            syncElevenLabsConfig()
+        }
+    }
+    @Published public var elevenLabsModel: String {
+        didSet {
+            defaults.set(elevenLabsModel, forKey: StorageKey.elevenLabsModel)
+            syncElevenLabsConfig()
+        }
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -148,9 +173,32 @@ public final class AppStore: ObservableObject {
             ),
         ]
 
+        let freshStart = Self.readBool(defaults, key: StorageKey.isFreshStart, fallback: false)
+        self.isFreshStart = freshStart
+        if let savedStreak = defaults.object(forKey: StorageKey.streakDays) as? Int {
+            self.streakDays = max(0, savedStreak)
+        } else {
+            self.streakDays = freshStart ? 0 : 28
+        }
+
         self.geminiAPIKey = defaults.string(forKey: StorageKey.aiGeminiKey) ?? ""
         self.geminiModel = defaults.string(forKey: StorageKey.aiGeminiModel) ?? "gemini-2.5-flash"
         self.aiServerURL = defaults.string(forKey: StorageKey.aiServerURL) ?? ""
+        self.elevenLabsAPIKey = defaults.string(forKey: StorageKey.elevenLabsAPIKey) ?? ""
+        let savedVoiceId = defaults.string(forKey: StorageKey.elevenLabsVoiceId) ?? ""
+        self.elevenLabsVoiceId = savedVoiceId
+        let savedElevenModel = defaults.string(forKey: StorageKey.elevenLabsModel) ?? "eleven_multilingual_v2"
+        self.elevenLabsModel = savedElevenModel.isEmpty ? "eleven_multilingual_v2" : savedElevenModel
+
+        syncElevenLabsConfig()
+    }
+
+    private func syncElevenLabsConfig() {
+        SpeechSynthesizerService.shared.configureElevenLabs(
+            apiKey: elevenLabsAPIKey,
+            voiceId: elevenLabsVoiceId,
+            model: elevenLabsModel
+        )
     }
 
     // MARK: - Computed Properties
@@ -161,7 +209,20 @@ public final class AppStore: ObservableObject {
 
     public var grammarPoints: [GrammarPointItem] {
         TracksData.grammarPoints.map { gp in
-            SRSEngine.mergeGrammarWithProgress(gp, override: grammarProgress[gp.id])
+            if let override = grammarProgress[gp.id] {
+                return SRSEngine.mergeGrammarWithProgress(gp, override: override)
+            }
+            if isFreshStart {
+                var fresh = gp
+                fresh.srsStage = "SRS Stage 1"
+                fresh.srsStageNum = 1
+                fresh.score = 0
+                fresh.status = .pending
+                fresh.reviewsCount = 0
+                fresh.retention = "0.0%"
+                return fresh
+            }
+            return SRSEngine.mergeGrammarWithProgress(gp, override: nil)
         }
     }
 
@@ -235,6 +296,13 @@ public final class AppStore: ObservableObject {
         defaults.set(dark, forKey: StorageKey.darkMode)
     }
 
+    private func bumpStreakIfZero() {
+        if streakDays == 0 {
+            streakDays = 1
+            defaults.set(1, forKey: StorageKey.streakDays)
+        }
+    }
+
     public func addStudyHistory(
         grammarId: String? = nil,
         track: TrackKey,
@@ -263,6 +331,7 @@ public final class AppStore: ObservableObject {
             weeklyCheckins = nextWeek
             Self.writeJSON(defaults, key: StorageKey.weeklyCheckins, value: nextWeek)
         }
+        bumpStreakIfZero()
     }
 
     @discardableResult
@@ -270,7 +339,20 @@ public final class AppStore: ObservableObject {
         guard let base = TracksData.grammarPoints.first(where: { $0.id == grammarId }) else {
             return nil
         }
-        let merged = SRSEngine.mergeGrammarWithProgress(base, override: grammarProgress[grammarId])
+        let effectiveBase: GrammarPointItem
+        if isFreshStart && grammarProgress[grammarId] == nil {
+            var fresh = base
+            fresh.srsStage = "SRS Stage 1"
+            fresh.srsStageNum = 1
+            fresh.score = 0
+            fresh.status = .pending
+            fresh.reviewsCount = 0
+            fresh.retention = "0.0%"
+            effectiveBase = fresh
+        } else {
+            effectiveBase = base
+        }
+        let merged = SRSEngine.mergeGrammarWithProgress(effectiveBase, override: grammarProgress[grammarId])
         let updated = SRSEngine.applySRSReview(
             srsStageNum: merged.srsStageNum,
             score: merged.score,
@@ -289,6 +371,7 @@ public final class AppStore: ObservableObject {
             xp: rating == .again ? 5 : 15,
             kind: .srs
         )
+        bumpStreakIfZero()
         return updated
     }
 
@@ -422,6 +505,9 @@ public final class AppStore: ObservableObject {
         next[3].toggle()
         weeklyCheckins = next
         Self.writeJSON(defaults, key: StorageKey.weeklyCheckins, value: next)
+        if next[3] {
+            bumpStreakIfZero()
+        }
     }
 
     public func markAllNotificationsRead() {
@@ -458,6 +544,7 @@ public final class AppStore: ObservableObject {
     public func incrementReviewsCompleted() {
         reviewsCompletedToday += 1
         defaults.set(reviewsCompletedToday, forKey: StorageKey.reviewsToday)
+        bumpStreakIfZero()
     }
 
     public func exportProgressJSON() -> String {
@@ -501,33 +588,79 @@ public final class AppStore: ObservableObject {
 
     public func resetAllProgress() {
         haptic(.warning)
-        let keys = [
-            StorageKey.grammarProgress,
-            StorageKey.savedGrammarIds,
-            StorageKey.customFlashcards,
-            StorageKey.customNews,
-            StorageKey.customQuizzes,
-            StorageKey.practicedChars,
-            StorageKey.weeklyCheckins,
-            StorageKey.studyHistory,
-            StorageKey.notifications,
-            StorageKey.xpEarned,
-            StorageKey.reviewsToday,
+        let emptyWeek = Array(repeating: false, count: 7)
+        let emptyProgress: [String: GrammarProgressEntry] = [:]
+        let emptyStringArray: [String] = []
+        let emptyFlashcards: [FlashcardItem] = []
+        let emptyNews: [NewsArticle] = []
+        let emptyQuizzes: [String: [QuizQuestion]] = [:]
+        let emptyHistory: [StudyHistoryEntry] = []
+        let emptyNotifications: [NotificationItem] = []
+
+        defaults.set(true, forKey: StorageKey.isFreshStart)
+        Self.writeJSON(defaults, key: StorageKey.grammarProgress, value: emptyProgress)
+        Self.writeJSON(defaults, key: StorageKey.savedGrammarIds, value: emptyStringArray)
+        Self.writeJSON(defaults, key: StorageKey.customFlashcards, value: emptyFlashcards)
+        Self.writeJSON(defaults, key: StorageKey.customNews, value: emptyNews)
+        Self.writeJSON(defaults, key: StorageKey.customQuizzes, value: emptyQuizzes)
+        Self.writeJSON(defaults, key: StorageKey.practicedChars, value: emptyStringArray)
+        Self.writeJSON(defaults, key: StorageKey.weeklyCheckins, value: emptyWeek)
+        Self.writeJSON(defaults, key: StorageKey.studyHistory, value: emptyHistory)
+        Self.writeJSON(defaults, key: StorageKey.notifications, value: emptyNotifications)
+        defaults.set(0, forKey: StorageKey.xpEarned)
+        defaults.set(0, forKey: StorageKey.reviewsToday)
+        defaults.set(0, forKey: StorageKey.streakDays)
+
+        let preferenceKeys = [
+            StorageKey.activeTrack,
+            StorageKey.darkMode,
+            StorageKey.voicePreset,
+            StorageKey.srsMultiplier,
+            StorageKey.vacationMode,
+            StorageKey.hapticsEnabled,
+            StorageKey.translationLang,
+            StorageKey.furiganaOn,
+            StorageKey.learnerName,
+            StorageKey.dailyGoalMinutes,
         ]
-        for k in keys {
+        for k in preferenceKeys {
             defaults.removeObject(forKey: k)
         }
+
+        isFreshStart = true
         grammarProgress = [:]
-        savedGrammarIds = TracksData.defaultSavedIds
+        savedGrammarIds = []
         customFlashcards = []
         customNews = []
         customQuizzes = [:]
         practicedChars = []
-        weeklyCheckins = [true, true, true, false, false, false, false]
-        studyHistory = TracksData.initialStudyHistory
-        notifications = TracksData.initialNotifications
-        xpEarned = 240
-        reviewsCompletedToday = 18
+        weeklyCheckins = emptyWeek
+        studyHistory = []
+        notifications = []
+        xpEarned = 0
+        reviewsCompletedToday = 0
+        streakDays = 0
+
+        activeTrack = .jlpt
+        selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == .jlpt })?.id ?? "jlpt-wake"
+        flashcardSourceMode = .deck
+        darkMode = false
+        voicePreset = .keiko
+        srsMultiplier = .standard
+        vacationMode = false
+        hapticsEnabled = true
+        translationLang = .english
+        furiganaOn = true
+        learnerName = "Kenji"
+        dailyGoalMinutes = 20
+        chatMessages = [
+            ChatMessage(
+                id: "welcome",
+                sender: "Bunpro AI",
+                text: "Ask me anything about grammar, nuance, or example sentences. Tap a prompt chip above or type your own question below.",
+                isUser: false
+            ),
+        ]
     }
 
     // MARK: - Persistence Helpers
