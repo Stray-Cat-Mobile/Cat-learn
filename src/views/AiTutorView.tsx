@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { SubPageHeader } from '../components/AppBar';
+import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
 import { TRACK_META } from '../data/tracksData';
@@ -59,6 +60,46 @@ function buildSegmentsWithHighlights(
   return segments;
 }
 
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'] as const;
+
+async function callDirectGeminiApi(params: {
+  apiKey: string;
+  model: string;
+  systemInstruction: string;
+  prompt: string;
+  responseSchema?: Record<string, unknown>;
+}): Promise<string> {
+  const model = params.model.trim() || 'gemini-2.5-flash';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(params.apiKey.trim())}`;
+  const body: Record<string, unknown> = {
+    systemInstruction: { parts: [{ text: params.systemInstruction }] },
+    contents: [{ role: 'user', parts: [{ text: params.prompt }] }],
+  };
+  if (params.responseSchema) {
+    body.generationConfig = {
+      responseMimeType: 'application/json',
+      responseSchema: params.responseSchema,
+    };
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    error?: { message?: string };
+  };
+  if (!res.ok) {
+    throw new Error(json.error?.message || `Gemini HTTP ${res.status}`);
+  }
+  const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+  if (!text) {
+    throw new Error('Empty response from Gemini API.');
+  }
+  return text;
+}
+
 export function AiTutorView() {
   const {
     activeTrack,
@@ -73,6 +114,10 @@ export function AiTutorView() {
     haptic,
     navigate,
     showToast,
+    geminiApiKey,
+    setGeminiApiKey,
+    geminiModel,
+    setGeminiModel,
   } = useApp();
 
   const meta = TRACK_META[activeTrack];
@@ -89,6 +134,8 @@ export function AiTutorView() {
     targetRoute: RouteId;
     body: string;
   } | null>(null);
+  const [configSheetOpen, setConfigSheetOpen] = useState(false);
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
 
   useEffect(() => {
     setGenLevel(meta.aiDefaultLevel);
@@ -112,22 +159,44 @@ export function AiTutorView() {
     setChatLoading(true);
 
     try {
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          track: activeTrack,
-          message: text,
-          translationLang,
-          history: updatedHistory.slice(-6).map((m) => ({
-            sender: m.isUser ? 'user' : 'ai',
-            text: m.text,
-          })),
-        }),
-      });
-      const payload = (await res.json()) as { reply?: string; error?: string };
-      if (!res.ok) {
-        throw new Error(payload.error || `Request failed (${res.status})`);
+      let replyText = '';
+      try {
+        const res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            track: activeTrack,
+            message: text,
+            translationLang,
+            apiKey: geminiApiKey.trim() || undefined,
+            model: geminiModel,
+            history: updatedHistory.slice(-6).map((m) => ({
+              sender: m.isUser ? 'user' : 'ai',
+              text: m.text,
+            })),
+          }),
+        });
+        const payload = (await res.json()) as { reply?: string; error?: string };
+        if (!res.ok) {
+          throw new Error(payload.error || `Request failed (${res.status})`);
+        }
+        replyText = payload.reply || '';
+      } catch (serverErr) {
+        if (!geminiApiKey.trim()) {
+          throw serverErr;
+        }
+        const recentHistory = updatedHistory
+          .slice(-6)
+          .map((m) => `${m.isUser ? 'Learner' : 'Tutor'}: ${m.text}`)
+          .join('\n');
+        replyText = await callDirectGeminiApi({
+          apiKey: geminiApiKey,
+          model: geminiModel,
+          systemInstruction: `You are Bunpro AI, a warm, concise, expert ${meta.aiTrackName} grammar and vocabulary tutor. Explain nuances clearly, provide 2-3 natural example sentences with ${translationLang} translations and readings where helpful, and keep formatting clean and easy to scan on mobile and desktop.`,
+          prompt: recentHistory
+            ? `Recent conversation:\n${recentHistory}\n\nLearner's new question: ${text}`
+            : text,
+        });
       }
 
       setChatMessages((prev) => [
@@ -135,7 +204,7 @@ export function AiTutorView() {
         {
           id: `ai-${Date.now()}`,
           sender: 'Bunpro AI',
-          text: payload.reply || 'No response received.',
+          text: replyText || 'No response received.',
           isUser: false,
         },
       ]);
@@ -168,32 +237,127 @@ export function AiTutorView() {
     setGenPreview(null);
 
     try {
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          track: activeTrack,
-          type: genType,
-          level: genLevel,
-          topic,
-          translationLang,
-        }),
-      });
+      let generatedData: unknown;
+      try {
+        const res = await fetch('/api/ai/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            track: activeTrack,
+            type: genType,
+            level: genLevel,
+            topic,
+            translationLang,
+            apiKey: geminiApiKey.trim() || undefined,
+            model: geminiModel,
+          }),
+        });
 
-      const payload = (await res.json()) as {
-        type: GenType;
-        level: string;
-        topic: string;
-        data?: unknown;
-        error?: string;
-      };
+        const payload = (await res.json()) as {
+          type: GenType;
+          level: string;
+          topic: string;
+          data?: unknown;
+          error?: string;
+        };
 
-      if (!res.ok) {
-        throw new Error(payload.error || `Generation failed (${res.status})`);
+        if (!res.ok) {
+          throw new Error(payload.error || `Generation failed (${res.status})`);
+        }
+        generatedData = payload.data;
+      } catch (serverErr) {
+        if (!geminiApiKey.trim()) {
+          throw serverErr;
+        }
+        const sys =
+          genType === 'flashcards'
+            ? `You create concise, accurate ${meta.aiTrackName} grammar/vocabulary flashcards. Return valid JSON matching the schema.`
+            : genType === 'quiz'
+            ? `You create accurate ${meta.aiTrackName} exam-style multiple choice questions. Return valid JSON matching the schema.`
+            : `You are a graded news editor for ${meta.aiTrackName} learners. Return valid JSON matching the schema.`;
+        const promptText =
+          genType === 'flashcards'
+            ? `Generate 3 high-yield ${meta.aiTrackName} study flashcards at level "${genLevel}" about topic "${topic}". Provide meanings and translations in ${translationLang}.`
+            : genType === 'quiz'
+            ? `Generate 3 multiple-choice ${meta.aiTrackName} mini-test questions at level "${genLevel}" on topic "${topic}". Include a fill-in-the-blank prompt, ${translationLang} hint, and 4 options with 1 correct answer index (0-3).`
+            : `Write a short graded news article in ${meta.aiTrackName} at level "${genLevel}" about "${topic}". Include 2 short paragraphs, a ${translationLang} translation, and 2 key highlighted words/grammar points with readings and meanings.`;
+        const schema =
+          genType === 'flashcards'
+            ? {
+                type: 'OBJECT',
+                properties: {
+                  cards: {
+                    type: 'ARRAY',
+                    items: {
+                      type: 'OBJECT',
+                      properties: {
+                        pattern: { type: 'STRING' },
+                        pos: { type: 'STRING' },
+                        meaning: { type: 'STRING' },
+                        nuance: { type: 'STRING' },
+                        example: { type: 'STRING' },
+                        exampleTranslation: { type: 'STRING' },
+                      },
+                      required: ['pattern', 'pos', 'meaning', 'nuance', 'example', 'exampleTranslation'],
+                    },
+                  },
+                },
+                required: ['cards'],
+              }
+            : genType === 'quiz'
+            ? {
+                type: 'OBJECT',
+                properties: {
+                  questions: {
+                    type: 'ARRAY',
+                    items: {
+                      type: 'OBJECT',
+                      properties: {
+                        cat: { type: 'STRING' },
+                        prompt: { type: 'STRING' },
+                        en: { type: 'STRING' },
+                        options: { type: 'ARRAY', items: { type: 'STRING' } },
+                        answer: { type: 'INTEGER' },
+                      },
+                      required: ['cat', 'prompt', 'en', 'options', 'answer'],
+                    },
+                  },
+                },
+                required: ['questions'],
+              }
+            : {
+                type: 'OBJECT',
+                properties: {
+                  title: { type: 'STRING' },
+                  paragraphs: { type: 'ARRAY', items: { type: 'STRING' } },
+                  translation: { type: 'STRING' },
+                  highlights: {
+                    type: 'ARRAY',
+                    items: {
+                      type: 'OBJECT',
+                      properties: {
+                        word: { type: 'STRING' },
+                        reading: { type: 'STRING' },
+                        meaning: { type: 'STRING' },
+                      },
+                      required: ['word', 'reading', 'meaning'],
+                    },
+                  },
+                },
+                required: ['title', 'paragraphs', 'translation', 'highlights'],
+              };
+        const rawJson = await callDirectGeminiApi({
+          apiKey: geminiApiKey,
+          model: geminiModel,
+          systemInstruction: sys,
+          prompt: promptText,
+          responseSchema: schema,
+        });
+        generatedData = JSON.parse(rawJson);
       }
 
       if (genType === 'flashcards') {
-        const cards = ((payload.data as { cards?: GeneratedCardPayload[] })?.cards || []);
+        const cards = ((generatedData as { cards?: GeneratedCardPayload[] })?.cards || []);
         cards
           .slice()
           .reverse()
@@ -227,7 +391,7 @@ export function AiTutorView() {
         showToast(`Added ${cards.length} AI flashcards!`);
       } else if (genType === 'quiz') {
         const questions =
-          ((payload.data as { questions?: QuizQuestion[] })?.questions || []);
+          ((generatedData as { questions?: QuizQuestion[] })?.questions || []);
         if (questions.length > 0) {
           addCustomQuiz(activeTrack, questions);
         }
@@ -248,7 +412,7 @@ export function AiTutorView() {
         addXp(25);
         showToast(`Saved ${questions.length} AI quiz questions!`);
       } else {
-        const article = payload.data as GeneratedNewsPayload;
+        const article = generatedData as GeneratedNewsPayload;
         const title = article?.title || `${topic} (${genLevel})`;
         const paras = article?.paragraphs || [];
         const highlights = article?.highlights || [];
@@ -291,9 +455,21 @@ export function AiTutorView() {
         title="AI Tutor & Gen"
         subtitle={`Powered by Gemini · ${meta.aiTrackName}`}
         rightSlot={
-          <span className="font-label text-label-sm bg-primary-soft text-on-primary-soft px-3 py-1 rounded-full shrink-0 whitespace-nowrap">
-            {meta.levelBadge}
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="font-label text-label-sm bg-primary-soft text-on-primary-soft px-3 py-1 rounded-full shrink-0 whitespace-nowrap">
+              {meta.levelBadge}
+            </span>
+            <button
+              type="button"
+              onClick={() => setConfigSheetOpen(true)}
+              aria-label="AI API settings"
+              className="w-8 h-8 rounded-full bg-surface border border-line text-ink hover:bg-surface-2 flex items-center justify-center shrink-0 cursor-pointer ios-press"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                settings
+              </span>
+            </button>
+          </div>
         }
       />
 
@@ -507,6 +683,81 @@ export function AiTutorView() {
           </section>
         )}
       </main>
+
+      <IosSheet
+        open={configSheetOpen}
+        onClose={() => setConfigSheetOpen(false)}
+        title="Gemini API Settings"
+        subtitle="Configure your Google Gemini key & model"
+      >
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="ai-sheet-gemini-key" className="font-label text-label-sm text-ink-2">
+              Gemini API Key
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="ai-sheet-gemini-key"
+                type={showGeminiKey ? 'text' : 'password'}
+                value={geminiApiKey}
+                onChange={(e) => setGeminiApiKey(e.target.value)}
+                placeholder="AIza..."
+                className="flex-1 min-w-0 bg-surface-2 border border-line rounded-xl px-3 py-2 font-body text-body-sm text-ink focus:outline-none focus:border-primary"
+              />
+              <button
+                type="button"
+                onClick={() => setShowGeminiKey((v) => !v)}
+                aria-label={showGeminiKey ? 'Hide Gemini API key' : 'Show Gemini API key'}
+                className="w-9 h-9 rounded-xl bg-surface-2 border border-line text-ink-2 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  {showGeminiKey ? 'visibility_off' : 'visibility'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="ai-sheet-gemini-model" className="font-label text-label-sm text-ink-2">
+              Gemini Model
+            </label>
+            <select
+              id="ai-sheet-gemini-model"
+              value={geminiModel}
+              onChange={(e) => setGeminiModel(e.target.value)}
+              className="bg-surface-2 border border-line rounded-xl px-3 py-2 font-body text-body-sm text-ink focus:outline-none focus:border-primary"
+            >
+              {GEMINI_MODELS.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setConfigSheetOpen(false);
+              navigate('settings');
+            }}
+            className="w-full py-2.5 rounded-full bg-surface-2 border border-line text-ink font-label text-label-md cursor-pointer ios-press"
+          >
+            Open Settings for ElevenLabs (11Labs) &amp; API Keys
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setConfigSheetOpen(false);
+              showToast(geminiApiKey.trim() ? 'Gemini API settings saved' : 'Using default server key');
+            }}
+            className="w-full py-3 rounded-full bg-primary text-on-primary font-label text-label-lg cursor-pointer ios-press"
+          >
+            Done
+          </button>
+        </div>
+      </IosSheet>
     </div>
   );
 }

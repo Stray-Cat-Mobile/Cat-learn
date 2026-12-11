@@ -58,6 +58,13 @@ const TRACK_THEME_COLORS: Record<TrackKey, { light: string; dark: string }> = {
   topik: { light: '#FDF3FA', dark: '#191018' },
 };
 
+const WELCOME_CHAT_MESSAGE: ChatMessage = {
+  id: 'welcome',
+  sender: 'Bunpro AI',
+  text: 'Ask me anything about grammar, nuance, or example sentences. Tap a prompt chip above or type your own question below.',
+  isUser: false,
+};
+
 const INITIAL_STUDY_HISTORY: StudyHistoryEntry[] = [
   {
     id: 'hist-1',
@@ -158,6 +165,18 @@ interface AppContextValue {
   showToast: (msg: string) => void;
   exportProgressJson: () => string;
   resetAllProgress: () => void;
+  geminiApiKey: string;
+  setGeminiApiKey: (key: string) => void;
+  geminiModel: string;
+  setGeminiModel: (model: string) => void;
+  elevenLabsApiKey: string;
+  setElevenLabsApiKey: (key: string) => void;
+  elevenLabsVoiceId: string;
+  setElevenLabsVoiceId: (voiceId: string) => void;
+  elevenLabsModel: string;
+  setElevenLabsModel: (model: string) => void;
+  isFreshStart: boolean;
+  streakDays: number;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -267,15 +286,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [reviewsCompletedToday, setReviewsCompletedToday] = useState<number>(() =>
     readStorage<number>('bunpro_reviews_today', 18)
   );
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      sender: 'Bunpro AI',
-      text: 'Ask me anything about grammar, nuance, or example sentences. Tap a prompt chip above or type your own question below.',
-      isUser: false,
-    },
-  ]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([WELCOME_CHAT_MESSAGE]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() =>
+    readStringStorage('bunpro_ai_gemini_key', '')
+  );
+  const [geminiModel, setGeminiModelState] = useState<string>(() =>
+    readStringStorage('bunpro_ai_gemini_model', 'gemini-2.5-flash')
+  );
+  const [elevenLabsApiKey, setElevenLabsApiKeyState] = useState<string>(() =>
+    readStringStorage('bunpro_elevenlabs_api_key', '')
+  );
+  const [elevenLabsVoiceId, setElevenLabsVoiceIdState] = useState<string>(() =>
+    readStringStorage('bunpro_elevenlabs_voice_id', '')
+  );
+  const [elevenLabsModel, setElevenLabsModelState] = useState<string>(() =>
+    readStringStorage('bunpro_elevenlabs_model', 'eleven_multilingual_v2')
+  );
+  const [isFreshStart, setIsFreshStart] = useState<boolean>(() =>
+    readStringStorage('bunpro_fresh_start_v1', 'false') === 'true'
+  );
+  const [streakDays, setStreakDays] = useState<number>(() =>
+    readStorage<number>('bunpro_streak_days', 28)
+  );
 
   const haptic = useCallback(
     (style: HapticStyle = 'light') => {
@@ -312,8 +346,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [activeTrack, darkMode]);
 
   const grammarPoints = useMemo(
-    () => GRAMMAR_POINTS.map((g) => mergeGrammarWithProgress(g, grammarProgress[g.id])),
-    [grammarProgress]
+    () =>
+      GRAMMAR_POINTS.map((g) => {
+        const override = grammarProgress[g.id];
+        if (!override && isFreshStart) {
+          return {
+            ...g,
+            srsStage: 'SRS Stage 1',
+            srsStageNum: 1,
+            score: 0,
+            status: 'pending' as const,
+            reviewsCount: 0,
+            retention: '0.0%',
+          };
+        }
+        return mergeGrammarWithProgress(g, override);
+      }),
+    [grammarProgress, isFreshStart]
   );
 
   const setActiveTrack = useCallback(
@@ -371,6 +420,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [haptic]);
 
+  const bumpStreakIfZero = useCallback(() => {
+    setStreakDays((prev) => {
+      if (prev > 0) return prev;
+      writeStorage('bunpro_streak_days', 1);
+      return 1;
+    });
+  }, []);
+
   const addStudyHistory = useCallback(
     (entry: Omit<StudyHistoryEntry, 'id' | 'dateLabel'>) => {
       const full: StudyHistoryEntry = {
@@ -390,15 +447,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         writeStorage('bunpro_weekly_checkins', next);
         return next;
       });
+      bumpStreakIfZero();
     },
-    []
+    [bumpStreakIfZero]
   );
 
   const recordSrsReview = useCallback(
     (grammarId: string, rating: SrsRating): GrammarProgressEntry | null => {
       const base = GRAMMAR_POINTS.find((g) => g.id === grammarId);
       if (!base) return null;
-      const merged = mergeGrammarWithProgress(base, grammarProgress[grammarId]);
+      const effectiveBase =
+        isFreshStart && !grammarProgress[grammarId]
+          ? { ...base, srsStageNum: 1, score: 0, reviewsCount: 0 }
+          : base;
+      const merged = mergeGrammarWithProgress(effectiveBase, grammarProgress[grammarId]);
       const updated = applySrsReview(merged, rating, srsMultiplier);
 
       setGrammarProgress((prev) => {
@@ -415,9 +477,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         xp: rating === 'Again' ? 5 : 15,
         kind: 'srs',
       });
+      bumpStreakIfZero();
       return updated;
     },
-    [grammarProgress, srsMultiplier, addStudyHistory]
+    [grammarProgress, isFreshStart, srsMultiplier, addStudyHistory, bumpStreakIfZero]
   );
 
   const toggleSavedGrammar = useCallback(
@@ -564,13 +627,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const toggleTodayCheckin = useCallback(() => {
     haptic('success');
+    let checkedOn = false;
     setWeeklyCheckins((prev) => {
       const next = [...prev];
       next[3] = !next[3];
+      checkedOn = next[3];
       writeStorage('bunpro_weekly_checkins', next);
       return next;
     });
-  }, [haptic]);
+    if (checkedOn) {
+      bumpStreakIfZero();
+    }
+  }, [haptic, bumpStreakIfZero]);
 
   const markAllNotificationsRead = useCallback(() => {
     haptic('light');
@@ -615,6 +683,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage('bunpro_reviews_today', next);
       return next;
     });
+    bumpStreakIfZero();
+  }, [bumpStreakIfZero]);
+
+  const setGeminiApiKey = useCallback((key: string) => {
+    setGeminiApiKeyState(key);
+    writeStorage('bunpro_ai_gemini_key', key);
+  }, []);
+
+  const setGeminiModel = useCallback((model: string) => {
+    const clean = model.trim() || 'gemini-2.5-flash';
+    setGeminiModelState(clean);
+    writeStorage('bunpro_ai_gemini_model', clean);
+  }, []);
+
+  const setElevenLabsApiKey = useCallback((key: string) => {
+    setElevenLabsApiKeyState(key);
+    writeStorage('bunpro_elevenlabs_api_key', key);
+  }, []);
+
+  const setElevenLabsVoiceId = useCallback((voiceId: string) => {
+    setElevenLabsVoiceIdState(voiceId);
+    writeStorage('bunpro_elevenlabs_voice_id', voiceId);
+  }, []);
+
+  const setElevenLabsModel = useCallback((model: string) => {
+    const clean = model.trim() || 'eleven_multilingual_v2';
+    setElevenLabsModelState(clean);
+    writeStorage('bunpro_elevenlabs_model', clean);
   }, []);
 
   const exportProgressJson = useCallback(() => {
@@ -652,35 +748,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const resetAllProgress = useCallback(() => {
     haptic('warning');
-    const keys = [
-      'bunpro_grammar_progress_v1',
-      'bunpro_saved_grammar_ids',
-      'bunpro_custom_flashcards_v2',
-      'bunpro_custom_news_v2',
-      'bunpro_custom_quizzes_v2',
-      'bunpro_practiced_chars_v1',
-      'bunpro_weekly_checkins',
-      'bunpro_study_history_v1',
-      'bunpro_notifications_v2',
-      'bunpro_xp_earned',
-      'bunpro_reviews_today',
-    ];
+    const emptyWeek = [false, false, false, false, false, false, false];
+    writeStorage('bunpro_fresh_start_v1', 'true');
+    writeStorage('bunpro_grammar_progress_v1', {});
+    writeStorage('bunpro_saved_grammar_ids', []);
+    writeStorage('bunpro_custom_flashcards_v2', []);
+    writeStorage('bunpro_custom_news_v2', []);
+    writeStorage('bunpro_custom_quizzes_v2', {});
+    writeStorage('bunpro_practiced_chars_v1', []);
+    writeStorage('bunpro_weekly_checkins', emptyWeek);
+    writeStorage('bunpro_study_history_v1', []);
+    writeStorage('bunpro_notifications_v2', []);
+    writeStorage('bunpro_xp_earned', 0);
+    writeStorage('bunpro_reviews_today', 0);
+    writeStorage('bunpro_streak_days', 0);
+
     try {
-      keys.forEach((k) => localStorage.removeItem(k));
+      [
+        'bunpro_active_track',
+        'bunpro_dark_mode',
+        'bunpro_voice_preset',
+        'bunpro_srs_multiplier',
+        'bunpro_vacation_mode',
+        'bunpro_haptics_enabled',
+        'bunpro_translation_lang',
+        'bunpro_furigana_on',
+        'bunpro_learner_name',
+        'bunpro_daily_goal_mins',
+      ].forEach((k) => localStorage.removeItem(k));
     } catch {
       // ignore
     }
+
+    setIsFreshStart(true);
     setGrammarProgress({});
-    setSavedGrammarIds(DEFAULT_SAVED_IDS);
+    setSavedGrammarIds([]);
     setCustomFlashcards([]);
     setCustomNews([]);
     setCustomQuizzes({});
     setPracticedChars([]);
-    setWeeklyCheckins([true, true, true, false, false, false, false]);
-    setStudyHistory(INITIAL_STUDY_HISTORY);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setXpEarned(240);
-    setReviewsCompletedToday(18);
+    setWeeklyCheckins(emptyWeek);
+    setStudyHistory([]);
+    setNotifications([]);
+    setXpEarned(0);
+    setReviewsCompletedToday(0);
+    setStreakDays(0);
+
+    setActiveTrackState('jlpt');
+    setSelectedGrammarId('jlpt-wake');
+    setFlashcardSourceMode('deck');
+    setDarkModeState(false);
+    setVoicePresetState('keiko');
+    setSrsMultiplierState('1.0x');
+    setVacationModeState(false);
+    setHapticsEnabledState(true);
+    setTranslationLangState('English');
+    setFuriganaOnState(true);
+    setLearnerNameState('Kenji');
+    setDailyGoalMinutesState(20);
+    setChatMessages([WELCOME_CHAT_MESSAGE]);
   }, [haptic]);
 
   const selectedGrammar =
@@ -759,6 +885,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         showToast,
         exportProgressJson,
         resetAllProgress,
+        geminiApiKey,
+        setGeminiApiKey,
+        geminiModel,
+        setGeminiModel,
+        elevenLabsApiKey,
+        setElevenLabsApiKey,
+        elevenLabsVoiceId,
+        setElevenLabsVoiceId,
+        elevenLabsModel,
+        setElevenLabsModel,
+        isFreshStart,
+        streakDays,
       }}
     >
       {children}

@@ -1,9 +1,58 @@
 import type { VoicePreset } from '../types';
 
-export function speakUtterance(
+const DEFAULT_ELEVENLABS_VOICES: Record<VoicePreset, string> = {
+  keiko: 'EXAVITQu4vr4xnSDxMaL', // Sarah (warm natural female)
+  kenji: 'pNInz6obpgDQGcFmaJgB', // Adam (calm male)
+  haruka: 'XB0fDUnXU5powFXDhCwa', // Charlotte (clear, slightly slower)
+};
+
+let activeAudioEl: HTMLAudioElement | null = null;
+const audioUrlCache = new Map<string, string>();
+
+function stopActiveAudio(): void {
+  if (activeAudioEl) {
+    try {
+      activeAudioEl.pause();
+      activeAudioEl.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeAudioEl = null;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function readElevenLabsConfig(): {
+  apiKey: string;
+  voiceId: string;
+  model: string;
+} {
+  if (typeof window === 'undefined') {
+    return { apiKey: '', voiceId: '', model: 'eleven_multilingual_v2' };
+  }
+  try {
+    return {
+      apiKey: (localStorage.getItem('bunpro_elevenlabs_api_key') || '').trim(),
+      voiceId: (localStorage.getItem('bunpro_elevenlabs_voice_id') || '').trim(),
+      model:
+        (localStorage.getItem('bunpro_elevenlabs_model') || '').trim() ||
+        'eleven_multilingual_v2',
+    };
+  } catch {
+    return { apiKey: '', voiceId: '', model: 'eleven_multilingual_v2' };
+  }
+}
+
+function speakWithBrowserSynthesis(
   text: string,
   lang: string,
-  preset: VoicePreset = 'keiko',
+  preset: VoicePreset,
   rateOverride?: number
 ): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -46,5 +95,118 @@ export function speakUtterance(
     return true;
   } catch {
     return false;
+  }
+}
+
+async function fetchAndPlayElevenLabs(
+  text: string,
+  preset: VoicePreset,
+  apiKey: string,
+  voiceIdOverride: string,
+  model: string,
+  rateOverride?: number
+): Promise<void> {
+  const effectiveVoiceId =
+    voiceIdOverride.trim() || DEFAULT_ELEVENLABS_VOICES[preset] || DEFAULT_ELEVENLABS_VOICES.keiko;
+  const effectiveModel = model.trim() || 'eleven_multilingual_v2';
+  const cacheKey = `${effectiveVoiceId}|${effectiveModel}|${text}`;
+
+  let objectUrl = audioUrlCache.get(cacheKey);
+  if (!objectUrl) {
+    const res = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(effectiveVoiceId)}`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
+        },
+        body: JSON.stringify({
+          text,
+          model_id: effectiveModel,
+          voice_settings: {
+            stability: 0.5,
+            similarity_boost: 0.75,
+          },
+        }),
+      }
+    );
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(errTxt || `ElevenLabs HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    objectUrl = URL.createObjectURL(blob);
+    if (audioUrlCache.size >= 25) {
+      const oldestKey = audioUrlCache.keys().next().value;
+      if (oldestKey) {
+        const oldestUrl = audioUrlCache.get(oldestKey);
+        if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+        audioUrlCache.delete(oldestKey);
+      }
+    }
+    audioUrlCache.set(cacheKey, objectUrl);
+  }
+
+  const audio = new Audio(objectUrl);
+  audio.playbackRate =
+    typeof rateOverride === 'number'
+      ? rateOverride
+      : preset === 'haruka'
+      ? 0.85
+      : 1.0;
+  activeAudioEl = audio;
+  await audio.play();
+}
+
+export function speakUtterance(
+  text: string,
+  lang: string,
+  preset: VoicePreset = 'keiko',
+  rateOverride?: number
+): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  stopActiveAudio();
+
+  const config = readElevenLabsConfig();
+  if (config.apiKey) {
+    void fetchAndPlayElevenLabs(
+      trimmed,
+      preset,
+      config.apiKey,
+      config.voiceId,
+      config.model,
+      rateOverride
+    ).catch(() => {
+      speakWithBrowserSynthesis(trimmed, lang, preset, rateOverride);
+    });
+    return true;
+  }
+
+  return speakWithBrowserSynthesis(trimmed, lang, preset, rateOverride);
+}
+
+export async function testElevenLabsSpeech(
+  text: string,
+  lang: string,
+  preset: VoicePreset,
+  apiKey: string,
+  voiceId: string,
+  model: string
+): Promise<{ ok: boolean; error?: string }> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    return { ok: false, error: 'Please enter an ElevenLabs API key first.' };
+  }
+  stopActiveAudio();
+  try {
+    await fetchAndPlayElevenLabs(text.trim(), preset, cleanKey, voiceId, model);
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'ElevenLabs request failed';
+    speakWithBrowserSynthesis(text.trim(), lang, preset);
+    return { ok: false, error: msg };
   }
 }

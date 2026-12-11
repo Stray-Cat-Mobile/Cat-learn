@@ -12,10 +12,10 @@ const PORT = 3000;
 
 app.use(express.json({ limit: '1mb' }));
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+function getGeminiClient(overrideKey?: string): GoogleGenAI {
+  const apiKey = (overrideKey || '').trim() || process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured in environment secrets.');
+    throw new Error('GEMINI_API_KEY is not configured. Add it in Settings -> API Keys.');
   }
   return new GoogleGenAI({
     apiKey,
@@ -41,6 +41,8 @@ app.post('/api/ai/chat', async (req, res) => {
       message?: string;
       history?: Array<{ sender: 'user' | 'ai'; text: string }>;
       translationLang?: string;
+      apiKey?: string;
+      model?: string;
     };
     const message = (body.message || '').trim();
     if (!message) {
@@ -52,7 +54,10 @@ app.post('/api/ai/chat', async (req, res) => {
     const trackName = TRACK_LABELS[track];
     const transLang = body.translationLang || 'English';
 
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(body.apiKey);
+    const modelName =
+      (body.model || '').trim() ||
+      (body.apiKey?.trim() ? 'gemini-2.5-flash' : 'gemini-4-hydrogen');
     const recentHistory = (body.history || [])
       .slice(-6)
       .map((m) => `${m.sender === 'user' ? 'Learner' : 'Tutor'}: ${m.text}`)
@@ -63,7 +68,7 @@ app.post('/api/ai/chat', async (req, res) => {
       : message;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: modelName,
       contents: prompt,
       config: {
         systemInstruction: `You are Bunpro AI, a warm, concise, expert ${trackName} grammar and vocabulary tutor. Explain nuances clearly, provide 2-3 natural example sentences with ${transLang} translations and readings where helpful, and keep formatting clean and easy to scan on mobile and desktop.`,
@@ -78,6 +83,63 @@ app.post('/api/ai/chat', async (req, res) => {
   }
 });
 
+app.post('/api/tts/elevenlabs', async (req, res) => {
+  try {
+    const body = req.body as {
+      text?: string;
+      apiKey?: string;
+      voiceId?: string;
+      model?: string;
+    };
+    const text = (body.text || '').trim();
+    const apiKey = (body.apiKey || '').trim();
+    const voiceId = (body.voiceId || '').trim() || 'EXAVITQu4vr4xnSDxMaL';
+    const model = (body.model || '').trim() || 'eleven_multilingual_v2';
+
+    if (!text) {
+      res.status(400).json({ error: 'Text is required.' });
+      return;
+    }
+    if (!apiKey) {
+      res.status(400).json({ error: 'ElevenLabs API key is required.' });
+      return;
+    }
+
+    const upstream = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
+        },
+        body: JSON.stringify({
+          text,
+          model_id: model,
+          voice_settings: {
+            stability: 0.5,
+            similarity_boost: 0.75,
+          },
+        }),
+      }
+    );
+
+    if (!upstream.ok) {
+      const errText = await upstream.text().catch(() => 'ElevenLabs TTS error');
+      res.status(upstream.status).json({ error: errText });
+      return;
+    }
+
+    const audioBuf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.send(audioBuf);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unexpected TTS proxy error';
+    res.status(500).json({ error: msg });
+  }
+});
+
 app.post('/api/ai/generate', async (req, res) => {
   try {
     const body = req.body as {
@@ -86,6 +148,8 @@ app.post('/api/ai/generate', async (req, res) => {
       level?: string;
       topic?: string;
       translationLang?: string;
+      apiKey?: string;
+      model?: string;
     };
 
     const track = body.track && TRACK_LABELS[body.track] ? body.track : 'jlpt';
@@ -95,11 +159,14 @@ app.post('/api/ai/generate', async (req, res) => {
     const topic = (body.topic || 'Daily Life & Work').trim();
     const transLang = body.translationLang || 'English';
 
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(body.apiKey);
+    const modelName =
+      (body.model || '').trim() ||
+      (body.apiKey?.trim() ? 'gemini-2.5-flash' : 'gemini-4-hydrogen');
 
     if (type === 'flashcards') {
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: modelName,
         contents: `Generate 3 high-yield ${trackName} study flashcards at level "${level}" about topic "${topic}". Provide meanings and translations in ${transLang}.`,
         config: {
           systemInstruction: `You create concise, accurate ${trackName} grammar/vocabulary flashcards. Return valid JSON matching the schema.`,
@@ -134,7 +201,7 @@ app.post('/api/ai/generate', async (req, res) => {
 
     if (type === 'quiz') {
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: modelName,
         contents: `Generate 3 multiple-choice ${trackName} mini-test questions at level "${level}" on topic "${topic}". Include a fill-in-the-blank prompt, ${transLang} hint, and 4 options with 1 correct answer index (0-3).`,
         config: {
           systemInstruction: `You create accurate ${trackName} exam-style multiple choice questions. Return valid JSON matching the schema.`,
@@ -172,7 +239,7 @@ app.post('/api/ai/generate', async (req, res) => {
 
     // Daily News article
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: modelName,
       contents: `Write a short graded news article in ${trackName} at level "${level}" about "${topic}". Include 2 short paragraphs, a ${transLang} translation, and 2 key highlighted words/grammar points with readings and meanings.`,
       config: {
         systemInstruction: `You are a graded news editor for ${trackName} learners. Return valid JSON matching the schema.`,
@@ -210,6 +277,63 @@ app.post('/api/ai/generate', async (req, res) => {
     const msg = err instanceof Error ? err.message : 'Unexpected server error';
     const status = msg.includes('not configured') ? 503 : 500;
     res.status(status).json({ error: msg });
+  }
+});
+
+app.post('/api/tts/elevenlabs', async (req, res) => {
+  try {
+    const body = req.body as {
+      text?: string;
+      apiKey?: string;
+      voiceId?: string;
+      model?: string;
+    };
+    const text = (body.text || '').trim();
+    const apiKey = (body.apiKey || '').trim();
+    const voiceId = (body.voiceId || '').trim() || 'EXAVITQu4vr4xnSDxMaL';
+    const model = (body.model || '').trim() || 'eleven_multilingual_v2';
+
+    if (!text) {
+      res.status(400).json({ error: 'Text is required.' });
+      return;
+    }
+    if (!apiKey) {
+      res.status(400).json({ error: 'ElevenLabs API key is required.' });
+      return;
+    }
+
+    const upstream = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
+        },
+        body: JSON.stringify({
+          text,
+          model_id: model,
+          voice_settings: {
+            stability: 0.5,
+            similarity_boost: 0.75,
+          },
+        }),
+      }
+    );
+
+    if (!upstream.ok) {
+      const errText = await upstream.text().catch(() => 'ElevenLabs TTS error');
+      res.status(upstream.status).json({ error: errText });
+      return;
+    }
+
+    const audioBuf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.send(audioBuf);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unexpected TTS proxy error';
+    res.status(500).json({ error: msg });
   }
 });
 
