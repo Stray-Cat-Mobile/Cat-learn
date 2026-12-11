@@ -54,8 +54,10 @@ public struct GrammarDeckView: View {
             case .due:
                 if !dueSet.contains(g.id) { return false }
             case .learning:
+                if store.isFreshStart && store.grammarProgress[g.id] == nil { return false }
                 if g.status == .mastered || g.srsStageNum < 2 { return false }
             case .mastered:
+                if store.isFreshStart && store.grammarProgress[g.id] == nil { return false }
                 if g.status != .mastered { return false }
             }
 

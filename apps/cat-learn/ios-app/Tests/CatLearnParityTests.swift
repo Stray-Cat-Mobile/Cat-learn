@@ -322,10 +322,17 @@ final class CatLearnParityTests: XCTestCase {
     // MARK: - TracksData Completeness & Parity
 
     func testAllFourTracksDatasetCompletenessAndLiveMetricDefaults() {
-        XCTAssertEqual(TracksData.grammarPoints.count, 16)
+        XCTAssertEqual(TracksData.grammarPoints.count, 32)
         XCTAssertEqual(TracksData.defaultSavedIds.count, 4)
         XCTAssertEqual(TracksData.initialNotifications.count, 4)
         XCTAssertEqual(TracksData.initialStudyHistory.count, 3)
+
+        var totalFlashcards = 0
+        var totalSRSPrompts = 0
+        var totalNews = 0
+        var totalChars = 0
+        var totalVocab = 0
+        var totalListening = 0
 
         for track in TrackKey.allCases {
             let meta = TracksData.trackMeta[track]
@@ -337,25 +344,50 @@ final class CatLearnParityTests: XCTestCase {
             XCTAssertEqual(meta?.statsPassed, "0")
             XCTAssertEqual(meta?.statsPending, "0")
 
-            XCTAssertFalse((TracksData.flashcardsByTrack[track] ?? []).isEmpty)
-            XCTAssertFalse((TracksData.srsItemsByTrack[track] ?? []).isEmpty)
+            let trackGrammar = TracksData.grammarPoints.filter { $0.track == track }
+            let trackFlashcards = TracksData.flashcardsByTrack[track] ?? []
+            let trackSRS = TracksData.srsItemsByTrack[track] ?? []
+            let trackNews = TracksData.newsByTrack[track] ?? []
+            let trackChars = TracksData.kanjiVocabByTrack[track]?.chars ?? []
+            let trackVocab = TracksData.kanjiVocabByTrack[track]?.vocab ?? []
+            let trackListening = TracksData.listeningByTrack[track] ?? []
+
+            XCTAssertEqual(trackGrammar.count, 8)
+            XCTAssertEqual(trackFlashcards.count, 8)
+            XCTAssertEqual(trackSRS.count, 8)
             XCTAssertFalse((TracksData.quizzesByTrack[track]?.daily ?? []).isEmpty)
             XCTAssertFalse((TracksData.quizzesByTrack[track]?.mini ?? []).isEmpty)
-            XCTAssertFalse((TracksData.newsByTrack[track] ?? []).isEmpty)
-            XCTAssertEqual(TracksData.kanjiVocabByTrack[track]?.chars.count, 4)
-            XCTAssertEqual(TracksData.kanjiVocabByTrack[track]?.vocab.count, 3)
-            XCTAssertEqual(TracksData.listeningByTrack[track]?.count, 2)
+            XCTAssertEqual(trackNews.count, 3)
+            XCTAssertEqual(trackChars.count, 8)
+            XCTAssertEqual(trackVocab.count, 6)
+            XCTAssertEqual(trackListening.count, 4)
+
+            totalFlashcards += trackFlashcards.count
+            totalSRSPrompts += trackSRS.count
+            totalNews += trackNews.count
+            totalChars += trackChars.count
+            totalVocab += trackVocab.count
+            totalListening += trackListening.count
         }
+
+        XCTAssertEqual(totalFlashcards, 32)
+        XCTAssertEqual(totalSRSPrompts, 32)
+        XCTAssertEqual(totalNews, 12)
+        XCTAssertEqual(totalChars, 32)
+        XCTAssertEqual(totalVocab, 24)
+        XCTAssertEqual(totalListening, 16)
     }
 
-    func testAllSixteenGrammarPointsHaveMatchingSRSPrompts() {
+    func testAllThirtyTwoGrammarPointsHaveMatchingSRSPrompts() {
         let allGrammarIds = Set(TracksData.grammarPoints.map(\.id))
-        XCTAssertEqual(allGrammarIds.count, 16)
+        XCTAssertEqual(allGrammarIds.count, 32)
 
         var coveredGrammarIds = Set<String>()
         for track in TrackKey.allCases {
             let trackGrammarIds = Set(TracksData.grammarPoints.filter { $0.track == track }.map(\.id))
+            XCTAssertEqual(trackGrammarIds.count, 8)
             let promptItems = TracksData.srsItemsByTrack[track] ?? []
+            XCTAssertEqual(promptItems.count, 8)
             let promptGrammarIds = Set(promptItems.map(\.grammarId))
 
             XCTAssertEqual(promptGrammarIds, trackGrammarIds, "Track \(track.rawValue) SRS prompts must cover every grammar point")
@@ -646,6 +678,130 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertTrue(reloaded.savedGrammarIds.isEmpty)
         XCTAssertTrue(reloaded.notifications.isEmpty)
         XCTAssertTrue(reloaded.grammarPoints.allSatisfy { $0.srsStageNum == 1 && $0.score == 0 })
+    }
+
+    func testResetAllProgressZeroesAllCountersAndPersistsAcrossReopen() throws {
+        let env = makeTempDBEnvironment(prefix: "store-reset-zero")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+
+        // Seed realistic study state before resetting
+        _ = store.recordSRSReview(grammarId: "jlpt-wake", rating: .good)
+        _ = store.markNewsRead("news-jlpt-1", track: .jlpt, title: "Railways")
+        _ = store.recordQuizAttempt(track: .jlpt, quizKey: "daily", title: "Daily", score: 3, total: 3, durationSec: 30)
+        store.markCharPracticed("jlpt:鉄", strokeCount: 13, track: .jlpt, label: "鉄")
+
+        store.resetAllProgress()
+
+        XCTAssertTrue(store.isFreshStart)
+        XCTAssertTrue(store.dueGrammarPoints.isEmpty)
+        XCTAssertTrue(store.dueGrammarIds.isEmpty)
+        XCTAssertEqual(store.trackStats.totalCount, 8)
+        XCTAssertEqual(store.trackStats.dueCount, 0)
+        XCTAssertEqual(store.trackStats.pendingCount, 0)
+        XCTAssertEqual(store.trackStats.masteredCount, 0)
+        XCTAssertEqual(store.trackStats.learningCount, 0)
+        XCTAssertEqual(store.trackStats.newCount, 0)
+        XCTAssertEqual(store.trackStats.retentionPct, 0.0, accuracy: 0.001)
+        XCTAssertEqual(store.trackStats.totalReviews, 0)
+        XCTAssertEqual(store.xpEarned, 0)
+        XCTAssertEqual(store.streakDays, 0)
+        XCTAssertEqual(store.reviewsCompletedToday, 0)
+        XCTAssertTrue(store.weeklyCheckins.allSatisfy { !$0 })
+        XCTAssertEqual(store.weeklyCheckins.count, 7)
+        XCTAssertTrue(store.studyHistory.isEmpty)
+        XCTAssertTrue(store.notifications.isEmpty)
+
+        // Recreate AppStore on the same SQLite DB path and verify zeroed state persists
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reopened = AppStore(defaults: env.defaults, database: db2)
+
+        XCTAssertTrue(reopened.isFreshStart)
+        XCTAssertTrue(reopened.dueGrammarPoints.isEmpty)
+        XCTAssertTrue(reopened.dueGrammarIds.isEmpty)
+        XCTAssertEqual(reopened.trackStats.dueCount, 0)
+        XCTAssertEqual(reopened.trackStats.pendingCount, 0)
+        XCTAssertEqual(reopened.trackStats.masteredCount, 0)
+        XCTAssertEqual(reopened.trackStats.learningCount, 0)
+        XCTAssertEqual(reopened.trackStats.newCount, 0)
+        XCTAssertEqual(reopened.trackStats.retentionPct, 0.0, accuracy: 0.001)
+        XCTAssertEqual(reopened.trackStats.totalReviews, 0)
+        XCTAssertEqual(reopened.xpEarned, 0)
+        XCTAssertEqual(reopened.streakDays, 0)
+        XCTAssertEqual(reopened.reviewsCompletedToday, 0)
+        XCTAssertTrue(reopened.weeklyCheckins.allSatisfy { !$0 })
+        XCTAssertTrue(reopened.studyHistory.isEmpty)
+        XCTAssertTrue(reopened.notifications.isEmpty)
+
+        // Reviewing 1 item after reset increments only tracked progress cleanly from 0
+        let firstReview = reopened.recordSRSReview(grammarId: "jlpt-wake", rating: .good)
+        XCTAssertNotNil(firstReview)
+        XCTAssertEqual(reopened.grammarProgress.count, 1)
+        XCTAssertEqual(firstReview?.srsStageNum, 2)
+        XCTAssertEqual(firstReview?.reviewsCount, 1)
+        XCTAssertEqual(firstReview?.correctCount, 1)
+        XCTAssertEqual(reopened.trackStats.pendingCount, 1)
+        XCTAssertEqual(reopened.trackStats.learningCount, 1)
+        XCTAssertEqual(reopened.trackStats.masteredCount, 0)
+        XCTAssertEqual(reopened.trackStats.newCount, 0)
+        XCTAssertEqual(reopened.trackStats.totalReviews, 1)
+        XCTAssertEqual(reopened.trackStats.retentionPct, 100.0, accuracy: 0.1)
+        XCTAssertEqual(reopened.xpEarned, 15)
+        XCTAssertEqual(reopened.reviewsCompletedToday, 1)
+        XCTAssertEqual(reopened.streakDays, 1)
+        XCTAssertEqual(reopened.studyHistory.count, 1)
+        XCTAssertEqual(reopened.stats(for: .toeic).totalReviews, 0)
+        XCTAssertEqual(reopened.stats(for: .hsk).totalReviews, 0)
+        XCTAssertEqual(reopened.stats(for: .topik).totalReviews, 0)
+    }
+
+    func testLoadLocalSampleDataPopulatesSQLiteAndPersists() throws {
+        let env = makeTempDBEnvironment(prefix: "store-sample-data")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+        store.resetAllProgress()
+        XCTAssertTrue(store.isFreshStart)
+
+        let didLoad = store.loadLocalSampleData()
+        XCTAssertTrue(didLoad)
+        XCTAssertFalse(store.isFreshStart)
+        XCTAssertGreaterThan(store.xpEarned, 0)
+        XCTAssertGreaterThan(store.streakDays, 0)
+        XCTAssertGreaterThan(store.reviewsCompletedToday, 0)
+        XCTAssertEqual(store.grammarProgress.count, 32)
+        XCTAssertFalse(store.dueGrammarPoints.isEmpty)
+        XCTAssertEqual(store.trackStats.dueCount, 3)
+        XCTAssertEqual(store.trackStats.masteredCount, 2)
+        XCTAssertEqual(store.trackStats.learningCount, 6)
+        XCTAssertFalse(store.customFlashcards.isEmpty)
+        XCTAssertFalse(store.quizAttempts.isEmpty)
+        XCTAssertFalse(store.practicedChars.isEmpty)
+        XCTAssertFalse(store.listeningProgress.isEmpty)
+        XCTAssertFalse(store.studyHistory.isEmpty)
+        XCTAssertFalse(store.notifications.isEmpty)
+
+        // Persists across SQLite reopen & AppStore re-instantiation
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reopened = AppStore(defaults: env.defaults, database: db2)
+
+        XCTAssertFalse(reopened.isFreshStart)
+        XCTAssertEqual(reopened.xpEarned, store.xpEarned)
+        XCTAssertEqual(reopened.streakDays, store.streakDays)
+        XCTAssertEqual(reopened.reviewsCompletedToday, store.reviewsCompletedToday)
+        XCTAssertEqual(reopened.grammarProgress.count, 32)
+        XCTAssertEqual(reopened.dueGrammarPoints.count, 3)
+        XCTAssertEqual(reopened.trackStats.masteredCount, 2)
+        XCTAssertEqual(reopened.trackStats.learningCount, 6)
+        XCTAssertEqual(reopened.customFlashcards.count, 4)
+        XCTAssertEqual(reopened.quizAttempts.count, 4)
+        XCTAssertEqual(reopened.practicedChars.count, 8)
+        XCTAssertEqual(reopened.listeningProgress.count, 4)
+        XCTAssertEqual(reopened.studyHistory.count, 8)
+        XCTAssertEqual(reopened.notifications.count, 4)
     }
 
     func testAppStoreSRSNewsWritingQuizzesListeningAndFlashcards() throws {

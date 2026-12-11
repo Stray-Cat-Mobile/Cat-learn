@@ -1982,7 +1982,7 @@ public final class SQLiteDatabase {
                     if SRSEngine.isItemDue(dueAt: entry.dueAt, now: now, vacationMode: profile.vacationMode) {
                         dueGrammarIds.append(g.id)
                     }
-                } else if !profile.vacationMode && (profile.isFreshStart || g.status == .pending) {
+                } else if !profile.vacationMode && !profile.isFreshStart && g.status == .pending {
                     dueGrammarIds.append(g.id)
                 }
             }
@@ -2508,6 +2508,285 @@ public final class SQLiteDatabase {
                 """,
                 params: [.text(todayIso), .text(nowIso), .text(profileId)]
             )
+        }
+
+        return try getBootstrap(profileId: profileId, now: now)
+    }
+
+    @discardableResult
+    public func seedLocalSampleData(profileId: String = "default", now: Date = Date()) throws -> DatabaseSnapshot {
+        let nowIso = SRSEngine.formatISO8601(now)
+        let todayIso = Self.todayDateISO(now: now)
+
+        try inTransaction {
+            _ = try requireProfile(profileId)
+            let tables = [
+                "grammar_progress", "saved_grammar", "custom_flashcards", "custom_news",
+                "news_reads", "custom_quizzes", "quiz_attempts", "practiced_chars",
+                "listening_progress", "study_history", "daily_checkins", "notifications", "chat_messages"
+            ]
+            for table in tables {
+                try runUpdate("DELETE FROM \(table) WHERE profile_id = ?", params: [.text(profileId)])
+            }
+
+            try runUpdate(
+                """
+                UPDATE profiles SET
+                    xp_earned = 240, streak_days = 7, reviews_completed_today = 12,
+                    last_active_date = ?, is_fresh_start = 0, updated_at = ?
+                WHERE id = ?
+                """,
+                params: [.text(todayIso), .text(nowIso), .text(profileId)]
+            )
+
+            let due14d = SRSEngine.formatISO8601(now.addingTimeInterval(14 * 86400))
+            let due7d = SRSEngine.formatISO8601(now.addingTimeInterval(7 * 86400))
+            let due2d = SRSEngine.formatISO8601(now.addingTimeInterval(2 * 86400))
+            let due1d = SRSEngine.formatISO8601(now.addingTimeInterval(1 * 86400))
+            let due12h = SRSEngine.formatISO8601(now.addingTimeInterval(12 * 3600))
+            let duePast3h = SRSEngine.formatISO8601(now.addingTimeInterval(-3 * 3600))
+            let duePast1h = SRSEngine.formatISO8601(now.addingTimeInterval(-3600))
+            let duePast30m = SRSEngine.formatISO8601(now.addingTimeInterval(-1800))
+            let reviewedYesterday = SRSEngine.formatISO8601(now.addingTimeInterval(-86400))
+
+            for track in TrackKey.allCases {
+                let items = TracksData.grammarPoints.filter { $0.track == track }
+                for (idx, item) in items.enumerated() {
+                    let entry: (stageNum: Int, stage: String, score: Int, status: GrammarStatus, reviews: Int, correct: Int, dueAt: String, label: String)
+                    switch idx {
+                    case 0:
+                        entry = (7, "Master", 100, .mastered, 18, 17, due14d, "14d")
+                    case 1:
+                        entry = (6, "Master", 92, .mastered, 14, 13, due7d, "7d")
+                    case 2:
+                        entry = (4, "SRS Stage 4", 75, .pending, 8, 6, duePast3h, "Due now")
+                    case 3:
+                        entry = (3, "SRS Stage 3", 67, .pending, 6, 4, duePast1h, "Due now")
+                    case 4:
+                        entry = (2, "SRS Stage 2", 50, .pending, 4, 2, duePast30m, "Due now")
+                    case 5:
+                        entry = (5, "SRS Stage 5", 86, .pending, 10, 9, due2d, "2d")
+                    case 6:
+                        entry = (3, "SRS Stage 3", 70, .pending, 5, 4, due1d, "1d")
+                    default:
+                        entry = (2, "SRS Stage 2", 60, .pending, 3, 2, due12h, "12h")
+                    }
+
+                    try runUpdate(
+                        """
+                        INSERT INTO grammar_progress (
+                            profile_id, grammar_id, srs_stage_num, srs_stage, score, status,
+                            reviews_count, correct_count, last_reviewed_at, due_at, next_due_label
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        params: [
+                            .text(profileId), .text(item.id), .int(entry.stageNum), .text(entry.stage),
+                            .int(entry.score), .text(entry.status.rawValue), .int(entry.reviews),
+                            .int(entry.correct), .text(reviewedYesterday), .text(entry.dueAt),
+                            .text(entry.label)
+                        ]
+                    )
+                }
+            }
+
+            let sampleSavedIds = Array(Set(TracksData.defaultSavedIds + [
+                "toeic-inspite", "toeic-prior", "hsk-budan", "hsk-ba", "topik-ppunman", "topik-deokbune"
+            ])).sorted()
+            for gid in sampleSavedIds {
+                try runUpdate(
+                    "INSERT OR IGNORE INTO saved_grammar (profile_id, grammar_id, created_at) VALUES (?, ?, ?)",
+                    params: [.text(profileId), .text(gid), .text(nowIso)]
+                )
+            }
+
+            let sampleFlashcards: [FlashcardItem] = [
+                FlashcardItem(
+                    id: "sample-fc-jlpt",
+                    track: .jlpt,
+                    lang: "ja-JP",
+                    stage: "JLPT N3 · Custom",
+                    pattern: "～せいで",
+                    pos: "Plain form / Noun の + せいで",
+                    meaning: "Because of (negative result / blame)",
+                    nuance: "Opposite of おかげで; attributes an undesirable outcome.",
+                    jp: "寝坊したせいで、始発電車に乗り遅れた。",
+                    en: "Because I overslept, I missed the first train.",
+                    isCustom: true,
+                    srsStageNum: 3,
+                    reviewsCount: 4,
+                    correctCount: 3,
+                    lastReviewedAt: reviewedYesterday,
+                    dueAt: duePast1h
+                ),
+                FlashcardItem(
+                    id: "sample-fc-toeic",
+                    track: .toeic,
+                    lang: "en-US",
+                    stage: "TOEIC 750 · Custom",
+                    pattern: "Contingent on",
+                    pos: "Adjective Phrase",
+                    meaning: "Dependent on a specific condition",
+                    nuance: "Common in TOEIC Part 6/7 contract approvals.",
+                    jp: "The bonus is contingent on meeting Q4 sales targets.",
+                    en: "The bonus depends on achieving the Q4 sales targets.",
+                    isCustom: true,
+                    srsStageNum: 4,
+                    reviewsCount: 5,
+                    correctCount: 4,
+                    lastReviewedAt: reviewedYesterday,
+                    dueAt: due1d
+                ),
+                FlashcardItem(
+                    id: "sample-fc-hsk",
+                    track: .hsk,
+                    lang: "zh-CN",
+                    stage: "HSK 4 · Custom",
+                    pattern: "不管……都……",
+                    pos: "Conjunction Pair",
+                    meaning: "No matter what..., still...",
+                    nuance: "Used with question words or A还是B.",
+                    jp: "不管天气怎么样，我每天都去散步。",
+                    en: "No matter what the weather is like, I go for a walk every day.",
+                    isCustom: true,
+                    srsStageNum: 3,
+                    reviewsCount: 3,
+                    correctCount: 2,
+                    lastReviewedAt: reviewedYesterday,
+                    dueAt: duePast30m
+                ),
+                FlashcardItem(
+                    id: "sample-fc-topik",
+                    track: .topik,
+                    lang: "ko-KR",
+                    stage: "TOPIK II · Custom",
+                    pattern: "-(으)ㄹ 수밖에 없다",
+                    pos: "Verb + -(으)ㄹ 수밖에 없다",
+                    meaning: "Have no choice but to",
+                    nuance: "Expresses inevitability when no other option remains.",
+                    jp: "시간이 없어서 택시를 탈 수밖에 없었어요.",
+                    en: "Because there was no time, I had no choice but to take a taxi.",
+                    isCustom: true,
+                    srsStageNum: 2,
+                    reviewsCount: 2,
+                    correctCount: 2,
+                    lastReviewedAt: reviewedYesterday,
+                    dueAt: due12h
+                ),
+            ]
+            for card in sampleFlashcards {
+                try insertFlashcardTx(profileId: profileId, card: card, createdAt: nowIso)
+            }
+
+            let sampleNewsReads = ["news-jlpt-1", "news-toeic-1", "news-hsk-1", "news-topik-1"]
+            for aid in sampleNewsReads {
+                try runUpdate(
+                    "INSERT OR IGNORE INTO news_reads (profile_id, article_id, xp_awarded, read_at) VALUES (?, ?, 15, ?)",
+                    params: [.text(profileId), .text(aid), .text(reviewedYesterday)]
+                )
+            }
+
+            let sampleQuizzes: [(id: String, track: TrackKey, key: String, title: String, score: Int, total: Int, dur: Int)] = [
+                ("sample-qa-jlpt", .jlpt, "daily", "JLPT N3 Daily Test", 3, 3, 52),
+                ("sample-qa-toeic", .toeic, "daily", "TOEIC 750 Daily Test", 2, 2, 41),
+                ("sample-qa-hsk", .hsk, "daily", "HSK 4 Daily Test", 2, 2, 38),
+                ("sample-qa-topik", .topik, "daily", "TOPIK II Daily Test", 2, 2, 44),
+            ]
+            for q in sampleQuizzes {
+                try runUpdate(
+                    "INSERT OR IGNORE INTO quiz_attempts (id, profile_id, track, quiz_key, title, score, total, duration_sec, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    params: [
+                        .text(q.id), .text(profileId), .text(q.track.rawValue), .text(q.key),
+                        .text(q.title), .int(q.score), .int(q.total), .int(q.dur), .text(reviewedYesterday)
+                    ]
+                )
+            }
+
+            let sampleChars: [(track: TrackKey, key: String, strokes: Int)] = [
+                (.jlpt, "jlpt:鉄", 13), (.jlpt, "jlpt:駅", 14),
+                (.toeic, "toeic:KPI", 7), (.toeic, "toeic:ROI", 6),
+                (.hsk, "hsk:铁", 10), (.hsk, "hsk:站", 10),
+                (.topik, "topik:한", 6), (.topik, "topik:글", 5),
+            ]
+            for ch in sampleChars {
+                try runUpdate(
+                    "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, ?, ?)",
+                    params: [.text(profileId), .text(ch.track.rawValue), .text(ch.key), .int(ch.strokes), .text(reviewedYesterday)]
+                )
+            }
+
+            for track in TrackKey.allCases {
+                if let firstEp = TracksData.listeningByTrack[track]?.first {
+                    try runUpdate(
+                        """
+                        INSERT OR IGNORE INTO listening_progress (
+                            profile_id, track, episode_id, comprehension_passed, selected_answer,
+                            best_shadow_score, attempts_count, updated_at
+                        ) VALUES (?, ?, ?, 1, 0, 92, 2, ?)
+                        """,
+                        params: [.text(profileId), .text(track.rawValue), .text(firstEp.id), .text(reviewedYesterday)]
+                    )
+                }
+            }
+
+            let sampleHistory: [(id: String, gid: String?, track: TrackKey, title: String, sub: String, kind: StudyHistoryKind, rating: SRSRating?, correct: Bool?, xp: Int, offsetSec: Double)] = [
+                ("sample-h1", "jlpt-wake", .jlpt, "～わけにはいかない", "Master · Rated Good (14d)", .srs, .good, true, 15, -1800),
+                ("sample-h2", "jlpt-zaru", .jlpt, "～ざるを得ない", "SRS Stage 4 · Rated Good (2d)", .srs, .good, true, 15, -3600),
+                ("sample-h3", nil, .jlpt, "Daily News · 日本の鉄道とキャッシュレス化", "Article read", .news, nil, true, 15, -7200),
+                ("sample-h4", nil, .jlpt, "JLPT N3 Daily Test", "Score 3/3 (100%)", .test, nil, true, 50, -86400),
+                ("sample-h5", "toeic-inspite", .toeic, "In spite of + Noun", "SRS Stage 4 · Rated Good (2d)", .srs, .good, true, 15, -90000),
+                ("sample-h6", "hsk-budan", .hsk, "不但……而且……", "Master · Rated Easy (7d)", .srs, .easy, true, 15, -93600),
+                ("sample-h7", "topik-ppunman", .topik, "-(으)ㄹ 뿐만 아니라", "SRS Stage 5 · Rated Good (2d)", .srs, .good, true, 15, -97200),
+                ("sample-h8", nil, .jlpt, "Listening · Station Conversation", "Shadowing 92%", .listening, nil, true, 20, -100800),
+            ]
+            for h in sampleHistory {
+                let ts = SRSEngine.formatISO8601(now.addingTimeInterval(h.offsetSec))
+                let dateLabel = Self.formatDateLabel(isoTimestamp: ts, todayIso: todayIso)
+                try runUpdate(
+                    """
+                    INSERT OR IGNORE INTO study_history (
+                        id, profile_id, grammar_id, track, title, subtitle, date_label,
+                        kind, rating, correct, xp_delta, timestamp
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    params: [
+                        .text(h.id), .text(profileId), .optionalText(h.gid), .text(h.track.rawValue),
+                        .text(h.title), .text(h.sub), .text(dateLabel), .text(h.kind.rawValue),
+                        .optionalText(h.rating?.rawValue), .optionalInt(h.correct.map { $0 ? 1 : 0 }),
+                        .int(h.xp), .text(ts)
+                    ]
+                )
+            }
+
+            let week = Self.currentWeekDates(now: now)
+            for i in 0...week.todayIndex {
+                try runUpdate(
+                    "INSERT OR IGNORE INTO daily_checkins (profile_id, date_iso, completed_minutes, reviews_count) VALUES (?, ?, 20, 12)",
+                    params: [.text(profileId), .text(week.dates[i])]
+                )
+            }
+
+            let sampleNotifications: [(id: String, section: NotificationSection, sym: String, style: NotificationIconStyle, title: String, body: String, time: String, unread: Bool, route: RouteId, gid: String?, offsetSec: Double)] = [
+                ("sample-n1", .today, "rectangle.stack.fill", .primarySoft, "3 JLPT N3 Reviews Ready", "Local sample reviews are ready in your SRS queue.", "Just now", true, .srsSession, nil, -60),
+                ("sample-n2", .today, "flame.fill", .secondary, "7-Day Streak Milestone!", "You hit 7 consecutive days of local study. Keep going!", "2h ago", true, .profile, nil, -7200),
+                ("sample-n3", .earlier, "trophy.fill", .tertiary, "Mastered ～わけにはいかない!", "You reached Master stage on JLPT N3 grammar.", "Yesterday", false, .grammarPoint, "jlpt-wake", -86400),
+                ("sample-n4", .earlier, "newspaper.fill", .surface2, "New Graded News Ready", "3 graded reading articles per track are available offline.", "2d ago", false, .dailyNews, nil, -172800),
+            ]
+            for n in sampleNotifications {
+                let created = SRSEngine.formatISO8601(now.addingTimeInterval(n.offsetSec))
+                try runUpdate(
+                    """
+                    INSERT OR IGNORE INTO notifications (
+                        id, profile_id, section, sf_symbol, icon_style, title, body,
+                        time_label, unread, target_route, target_grammar_id, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    params: [
+                        .text(n.id), .text(profileId), .text(n.section.rawValue), .text(n.sym),
+                        .text(n.style.rawValue), .text(n.title), .text(n.body), .text(n.time),
+                        .bool(n.unread), .text(n.route.rawValue), .optionalText(n.gid), .text(created)
+                    ]
+                )
+            }
         }
 
         return try getBootstrap(profileId: profileId, now: now)

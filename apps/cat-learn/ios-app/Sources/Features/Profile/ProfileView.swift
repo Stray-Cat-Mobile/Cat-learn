@@ -460,13 +460,17 @@ public struct ProfileView: View {
         .padding(12)
     }
 
+    private var hasUnlockedMilestones: Bool {
+        !(store.xpEarned == 0 && store.streakDays == 0 && stats.totalReviews == 0 && store.readNewsIds.isEmpty)
+    }
+
     private var milestonesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Recent Milestones")
                     .font(CatFont.headlineSm)
                     .foregroundColor(palette.ink)
-                Text("\(showAllMilestones ? 4 : 3)")
+                Text(hasUnlockedMilestones ? "\(showAllMilestones ? 4 : 3)" : "0")
                     .font(CatFont.labelMd)
                     .monospacedDigit()
                     .foregroundColor(palette.onPrimarySoft)
@@ -474,60 +478,71 @@ public struct ProfileView: View {
                     .padding(.vertical, 2)
                     .background(Capsule().fill(palette.primarySoft))
                 Spacer()
-                Button {
-                    showAllMilestones.toggle()
-                } label: {
-                    Text(showAllMilestones ? "Less" : "View All")
-                        .font(CatFont.labelMd)
-                        .foregroundColor(palette.onPrimarySoft)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(palette.primarySoft))
+                if hasUnlockedMilestones {
+                    Button {
+                        showAllMilestones.toggle()
+                    } label: {
+                        Text(showAllMilestones ? "Less" : "View All")
+                            .font(CatFont.labelMd)
+                            .foregroundColor(palette.onPrimarySoft)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(palette.primarySoft))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
                 }
-                .buttonStyle(PressScaleButtonStyle())
             }
 
-            VStack(spacing: 0) {
-                milestoneRow(
-                    icon: "trophy.fill",
-                    iconBg: palette.secondary,
-                    iconFg: palette.onSecondary,
-                    title: "\(meta.levelBadge) Grammar Mastery",
-                    sub: "\(stats.masteredCount) of \(stats.totalCount) mastered",
-                    badge: "\(stats.masteredPct)%"
-                )
-                rowDivider
-                milestoneRow(
-                    icon: "flame.fill",
-                    iconBg: palette.primarySoft,
-                    iconFg: palette.onPrimarySoft,
-                    title: "\(store.streakDays)-Day Bunpro Streak",
-                    sub: "Consistent daily reviews",
-                    badge: "\(store.streakDays)d"
-                )
-                rowDivider
-                milestoneRow(
-                    icon: "rosette",
-                    iconBg: palette.tertiary,
-                    iconFg: palette.onTertiary,
-                    title: "Bunpro Learner Rank",
-                    sub: "\(store.xpEarned) total XP earned",
-                    badge: "Lvl \(levelInfo.level)"
-                )
-                if showAllMilestones {
+            if !hasUnlockedMilestones {
+                Text("No milestones unlocked yet. Complete a review or load sample data in Settings.")
+                    .font(CatFont.bodyMd)
+                    .foregroundColor(palette.ink2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .catCard(palette: palette, padding: 20)
+            } else {
+                VStack(spacing: 0) {
+                    milestoneRow(
+                        icon: "trophy.fill",
+                        iconBg: palette.secondary,
+                        iconFg: palette.onSecondary,
+                        title: "\(meta.levelBadge) Grammar Mastery",
+                        sub: "\(stats.masteredCount) of \(stats.totalCount) mastered",
+                        badge: "\(stats.masteredPct)%"
+                    )
                     rowDivider
                     milestoneRow(
-                        icon: "newspaper.fill",
-                        iconBg: palette.surface2,
-                        iconFg: palette.onSurface2,
-                        title: "Daily News Reader",
-                        sub: "Graded articles completed",
-                        badge: "\(store.readNewsIds.count)"
+                        icon: "flame.fill",
+                        iconBg: palette.primarySoft,
+                        iconFg: palette.onPrimarySoft,
+                        title: "\(store.streakDays)-Day Bunpro Streak",
+                        sub: "Consistent daily reviews",
+                        badge: "\(store.streakDays)d"
                     )
+                    rowDivider
+                    milestoneRow(
+                        icon: "rosette",
+                        iconBg: palette.tertiary,
+                        iconFg: palette.onTertiary,
+                        title: "Bunpro Learner Rank",
+                        sub: "\(store.xpEarned) total XP earned",
+                        badge: "Lvl \(levelInfo.level)"
+                    )
+                    if showAllMilestones {
+                        rowDivider
+                        milestoneRow(
+                            icon: "newspaper.fill",
+                            iconBg: palette.surface2,
+                            iconFg: palette.onSurface2,
+                            title: "Daily News Reader",
+                            sub: "Graded articles completed",
+                            badge: "\(store.readNewsIds.count)"
+                        )
+                    }
                 }
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
             }
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
         }
     }
 

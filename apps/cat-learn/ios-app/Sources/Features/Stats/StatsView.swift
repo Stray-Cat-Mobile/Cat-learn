@@ -14,8 +14,20 @@ public struct StatsView: View {
         store.grammarPoints.filter { $0.track == store.activeTrack }
     }
 
+    private var isFreshEmpty: Bool {
+        store.isFreshStart && stats.totalReviews == 0
+    }
+
     private var breakdown: RetentionBreakdown {
-        SRSEngine.calculateRetentionBreakdown(trackGrammar)
+        RetentionBreakdown(
+            retentionPct: stats.retentionPct,
+            masteredPct: stats.masteredPct,
+            learningPct: stats.learningPct,
+            newPct: stats.newPct,
+            masteredCount: stats.masteredCount,
+            pendingCount: stats.pendingCount,
+            totalReviews: stats.totalReviews
+        )
     }
 
     private var totalTrackChars: Int {
@@ -123,6 +135,44 @@ public struct StatsView: View {
                 tilePair(label: "Mastered", value: "\(stats.masteredCount)", valueColor: palette.ink)
                 tilePair(label: "Due Now", value: "\(stats.dueCount)", valueColor: palette.primary)
                 tilePair(label: "Pending", value: "\(stats.pendingCount)", valueColor: palette.onSurface2)
+            }
+
+            if isFreshEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("No study data recorded yet. Start your first lesson or load sample local data to preview stats.")
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink2)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            store.navigate(to: .srsSession)
+                        } label: {
+                            Text("Start First Lesson")
+                                .font(CatFont.labelMd)
+                                .foregroundColor(palette.onPrimary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Capsule().fill(palette.primary))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+
+                        Button {
+                            if store.loadLocalSampleData() {
+                                store.showToast("Loaded local sample study data")
+                            }
+                        } label: {
+                            Text("Load Sample Data")
+                                .font(CatFont.labelMd)
+                                .foregroundColor(palette.onPrimarySoft)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Capsule().fill(palette.primarySoft))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
             }
         }
         .catCard(palette: palette)
@@ -289,7 +339,7 @@ public struct StatsView: View {
 
             Text("\(stats.totalReviews) total deck reviews logged")
                 .font(CatFont.bodySm)
-                .foregroundColor(palette.success)
+                .foregroundColor(stats.totalReviews == 0 ? palette.ink2 : palette.success)
 
             VStack(spacing: 10) {
                 legendRow(color: palette.primary, label: "Mastered Stages 6–10", pct: stats.masteredPct)

@@ -337,6 +337,29 @@ public enum TracksData {
             reviewsCount: 129,
             retention: "91.0%"
         ),
+        GrammarPointItem(
+            id: "jlpt-bakari",
+            track: .jlpt,
+            title: "～ばかりに",
+            badge: "JLPT N3 · Bunpro",
+            level: "JLPT N3",
+            pos: "Plain form / Noun である + ばかりに",
+            srsStage: "SRS Stage 3",
+            srsStageNum: 3,
+            score: 65,
+            status: .pending,
+            nuance: "Simply because (regrettable result)",
+            formality: "Standard / Written",
+            usage: "Emphasizes a single unfortunate cause that led to an undesirable or regrettable outcome.",
+            construction: "Verb / い-Adj (plain) + ばかりに; な-Adj + な/である + ばかりに; Noun + である + ばかりに.",
+            examples: [
+                "一言余計なことを言ったばかりに、誤解されてしまった。",
+                "傘を持たなかったばかりに、雨に濡れてしまった。",
+            ],
+            meaningShort: "Simply because (regrettable outcome) · JLPT N3 · Conjunction",
+            reviewsCount: 58,
+            retention: "76.0%"
+        ),
         // TOEIC
         GrammarPointItem(
             id: "toeic-inspite",
@@ -406,6 +429,121 @@ public enum TracksData {
             meaningShort: "Strong recommendation or warning · TOEIC · Grammar",
             reviewsCount: 110,
             retention: "92.0%"
+        ),
+        GrammarPointItem(
+            id: "toeic-provided",
+            track: .toeic,
+            title: "Provided that + Clause",
+            badge: "TOEIC 750 · Business",
+            level: "TOEIC 750",
+            pos: "Provided (that) + Subject + Verb",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 74,
+            status: .pending,
+            nuance: "On the condition that / Only if",
+            formality: "Formal / Contracts",
+            usage: "Frequently tested in TOEIC Part 5 & 6 to introduce a strict condition in agreements, warranties, and policies.",
+            construction: "Main Clause + provided (that) + Conditional Clause.",
+            examples: [
+                "Employees may work remotely provided that they attend the Monday briefing.",
+                "A full refund is available provided that the receipt is presented.",
+            ],
+            meaningShort: "On the condition that · TOEIC · Conjunction",
+            reviewsCount: 66,
+            retention: "78.8%"
+        ),
+        GrammarPointItem(
+            id: "toeic-prior",
+            track: .toeic,
+            title: "Prior to + Noun",
+            badge: "TOEIC 750 · Business",
+            level: "TOEIC 750",
+            pos: "Prior to + Noun / Gerund",
+            srsStage: "SRS Stage 5",
+            srsStageNum: 5,
+            score: 82,
+            status: .pending,
+            nuance: "Before (formal business sequence)",
+            formality: "Business / Formal",
+            usage: "Replaces 'before' before a noun phrase or gerund in memos, travel notices, and compliance guidelines.",
+            construction: "Prior to + Noun / V-ing, + Main Clause.",
+            examples: [
+                "Please back up all project files prior to the server upgrade.",
+                "Applicants must complete safety training prior to entering the plant.",
+            ],
+            meaningShort: "Formal 'before' + Noun/Gerund · TOEIC · Preposition",
+            reviewsCount: 84,
+            retention: "84.5%"
+        ),
+        GrammarPointItem(
+            id: "toeic-so-that",
+            track: .toeic,
+            title: "So that + Clause",
+            badge: "TOEIC 750 · Business",
+            level: "TOEIC 750",
+            pos: "Clause + so that + Subject + Modal",
+            srsStage: "SRS Stage 3",
+            srsStageNum: 3,
+            score: 68,
+            status: .pending,
+            nuance: "In order that (purpose clause)",
+            formality: "Standard Business",
+            usage: "Introduces the intended purpose of an action, typically paired with can, could, may, or will.",
+            construction: "Action Clause + so that + Subject + can / will / may + V-base.",
+            examples: [
+                "We sent the agenda early so that everyone could prepare questions.",
+                "Label every crate clearly so that customs clearance goes smoothly.",
+            ],
+            meaningShort: "Expressing purpose with a clause · TOEIC · Conjunction",
+            reviewsCount: 59,
+            retention: "74.6%"
+        ),
+        GrammarPointItem(
+            id: "toeic-whether",
+            track: .toeic,
+            title: "Whether ... or not",
+            badge: "TOEIC 750 · Business",
+            level: "TOEIC 750",
+            pos: "Whether + Clause + (or not)",
+            srsStage: "Master",
+            srsStageNum: 6,
+            score: 90,
+            status: .mastered,
+            nuance: "Alternative conditions or indirect questions",
+            formality: "Standard Business",
+            usage: "Used after verbs like decide, confirm, or ask, or as an adverbial clause meaning regardless of which outcome occurs.",
+            construction: "Verb + whether + Subject + Verb + (or not).",
+            examples: [
+                "Please confirm whether the supplier can ship the parts by Thursday.",
+                "Whether the merger proceeds or not, our division will expand.",
+            ],
+            meaningShort: "Indirect yes/no & alternatives · TOEIC · Conjunction",
+            reviewsCount: 92,
+            retention: "89.1%"
+        ),
+        GrammarPointItem(
+            id: "toeic-regarding",
+            track: .toeic,
+            title: "Regarding + Noun",
+            badge: "TOEIC 750 · Business",
+            level: "TOEIC 750",
+            pos: "Regarding + Noun Phrase",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 76,
+            status: .pending,
+            nuance: "About / Concerning (correspondence)",
+            formality: "Business / Email",
+            usage: "Introduces the topic of an email, inquiry, or policy update in TOEIC Part 6 & 7 business letters.",
+            construction: "Regarding + Noun Phrase, + Main Clause.",
+            examples: [
+                "Regarding your recent invoice, our accounting team has issued payment.",
+                "If you have questions regarding the itinerary, contact HR.",
+            ],
+            meaningShort: "Concerning / About + Noun · TOEIC · Preposition",
+            reviewsCount: 72,
+            retention: "80.6%"
         ),
         // HSK
         GrammarPointItem(
@@ -477,6 +615,121 @@ public enum TracksData {
             reviewsCount: 105,
             retention: "91.4%"
         ),
+        GrammarPointItem(
+            id: "hsk-suiran",
+            track: .hsk,
+            title: "虽然……但是……",
+            badge: "HSK 4 · Grammar",
+            level: "HSK 4",
+            pos: "虽然 + Clause 1，但是 + Clause 2",
+            srsStage: "Master",
+            srsStageNum: 6,
+            score: 92,
+            status: .mastered,
+            nuance: "Although..., (yet)...",
+            formality: "Standard",
+            usage: "Pairs a concessive clause with a contrasting result. Unlike English, Chinese uses both 虽然 and 但是 together.",
+            construction: "虽然 + Clause A，但是 + Clause B (subject may precede or follow 虽然).",
+            examples: [
+                "虽然外面下雨了，但是他还是去跑步了。",
+                "这道菜虽然有点辣，但是非常好吃。",
+            ],
+            meaningShort: "Although... but... · HSK 4 · Conjunction",
+            reviewsCount: 96,
+            retention: "90.6%"
+        ),
+        GrammarPointItem(
+            id: "hsk-yinwei",
+            track: .hsk,
+            title: "因为……所以……",
+            badge: "HSK 4 · Grammar",
+            level: "HSK 4",
+            pos: "因为 + Reason，所以 + Result",
+            srsStage: "SRS Stage 5",
+            srsStageNum: 5,
+            score: 85,
+            status: .pending,
+            nuance: "Because..., therefore...",
+            formality: "Standard",
+            usage: "Explicitly links cause and effect across two clauses in spoken and written Chinese.",
+            construction: "因为 + Cause，所以 + Result.",
+            examples: [
+                "因为坐地铁很快，所以我们每天都坐地铁上班。",
+                "因为工作太忙，所以他忘了吃午饭。",
+            ],
+            meaningShort: "Because... so... · HSK 4 · Cause & Effect",
+            reviewsCount: 82,
+            retention: "85.4%"
+        ),
+        GrammarPointItem(
+            id: "hsk-zhiyao",
+            track: .hsk,
+            title: "只要……就……",
+            badge: "HSK 4 · Grammar",
+            level: "HSK 4",
+            pos: "只要 + Condition，就 + Result",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 72,
+            status: .pending,
+            nuance: "As long as..., then...",
+            formality: "Standard",
+            usage: "Introduces a sufficient condition that guarantees the outcome introduced by 就.",
+            construction: "只要 + Condition，Subject + 就 + Result.",
+            examples: [
+                "只要每天练习，你的中文就会越来越好。",
+                "只要天气好，我们就去爬山。",
+            ],
+            meaningShort: "As long as... then... · HSK 4 · Conditional",
+            reviewsCount: 64,
+            retention: "79.7%"
+        ),
+        GrammarPointItem(
+            id: "hsk-jishi",
+            track: .hsk,
+            title: "即使……也……",
+            badge: "HSK 4 · Grammar",
+            level: "HSK 4",
+            pos: "即使 + Hypothetical，也 + Result",
+            srsStage: "SRS Stage 3",
+            srsStageNum: 3,
+            score: 62,
+            status: .pending,
+            nuance: "Even if..., still...",
+            formality: "Standard / Written",
+            usage: "Expresses a hypothetical concession where the result remains unchanged even under extreme conditions.",
+            construction: "即使 + Hypothetical Clause，Subject + 也 + Result.",
+            examples: [
+                "即使明天有风，我们也会按计划出发。",
+                "即使遇到困难，他也从来不放弃。",
+            ],
+            meaningShort: "Even if... still... · HSK 4 · Concession",
+            reviewsCount: 51,
+            retention: "72.5%"
+        ),
+        GrammarPointItem(
+            id: "hsk-chufa",
+            track: .hsk,
+            title: "除了……以外",
+            badge: "HSK 4 · Grammar",
+            level: "HSK 4",
+            pos: "除了 + X + 以外，都 / 还……",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 76,
+            status: .pending,
+            nuance: "Besides / Except for...",
+            formality: "Standard",
+            usage: "With 还/也 it means 'in addition to'; with 都 it means 'except for'.",
+            construction: "除了 + Noun/Verb + (以外)，Subject + 还/也/都 + Predicate.",
+            examples: [
+                "除了汉语以外，她还会说英语和日语。",
+                "除了小王以外，大家都到了。",
+            ],
+            meaningShort: "Besides / Except for · HSK 4 · Preposition",
+            reviewsCount: 69,
+            retention: "81.2%"
+        ),
         // TOPIK
         GrammarPointItem(
             id: "topik-ppunman",
@@ -547,6 +800,121 @@ public enum TracksData {
             reviewsCount: 91,
             retention: "92.3%"
         ),
+        GrammarPointItem(
+            id: "topik-giwihae",
+            track: .topik,
+            title: "-기 위해서",
+            badge: "TOPIK II · Purpose",
+            level: "TOPIK II",
+            pos: "Verb + -기 위해서 / Noun + 을/를 위해",
+            srsStage: "SRS Stage 5",
+            srsStageNum: 5,
+            score: 84,
+            status: .pending,
+            nuance: "In order to / For the sake of",
+            formality: "Standard / Formal",
+            usage: "Expresses clear intention or purpose in essays, news, and polite speech.",
+            construction: "Verb stem + -기 위해서(는); Noun + 을/를 위해서.",
+            examples: [
+                "건강을 지키기 위해서 매일 아침 운동해요.",
+                "시험에 합격하기 위해서 열심히 공부했습니다.",
+            ],
+            meaningShort: "In order to / For the sake of · TOPIK II · Purpose",
+            reviewsCount: 74,
+            retention: "83.8%"
+        ),
+        GrammarPointItem(
+            id: "topik-geodeunyo",
+            track: .topik,
+            title: "-거든요",
+            badge: "TOPIK II · Reason",
+            level: "TOPIK II",
+            pos: "Verb/Adj + -거든요",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 73,
+            status: .pending,
+            nuance: "Because / You see (listener doesn't know)",
+            formality: "Polite Spoken",
+            usage: "Provides a background reason or explanation that the listener was not previously aware of.",
+            construction: "Stem + -거든요 (past: -았/었거든요).",
+            examples: [
+                "오늘 일찍 가야 해요. 중요한 약속이 있거든요.",
+                "이 집 빵이 정말 맛있어요. 매일 아침 직접 굽거든요.",
+            ],
+            meaningShort: "Because / You see (new info) · TOPIK II · Ending",
+            reviewsCount: 62,
+            retention: "77.4%"
+        ),
+        GrammarPointItem(
+            id: "topik-deokbune",
+            track: .topik,
+            title: "덕분에",
+            badge: "TOPIK II · Cause",
+            level: "TOPIK II",
+            pos: "Noun + 덕분에 / Verb-(으)ㄴ 덕분에",
+            srsStage: "Master",
+            srsStageNum: 6,
+            score: 91,
+            status: .mastered,
+            nuance: "Thanks to (positive cause)",
+            formality: "Standard / Polite",
+            usage: "Attributes a positive result to someone’s help or a favorable circumstance.",
+            construction: "Noun + 덕분에; Verb stem + -(으)ㄴ 덕분에.",
+            examples: [
+                "친구의 도움 덕분에 시험을 잘 볼 수 있었어요.",
+                "열심히 연습한 덕분에 발표를 성공적으로 마쳤습니다.",
+            ],
+            meaningShort: "Thanks to (positive outcome) · TOPIK II · Cause",
+            reviewsCount: 83,
+            retention: "90.4%"
+        ),
+        GrammarPointItem(
+            id: "topik-janha",
+            track: .topik,
+            title: "-잖아요",
+            badge: "TOPIK II · Shared Info",
+            level: "TOPIK II",
+            pos: "Verb/Adj + -잖아요",
+            srsStage: "SRS Stage 3",
+            srsStageNum: 3,
+            score: 69,
+            status: .pending,
+            nuance: "You know / As we both know",
+            formality: "Polite Spoken",
+            usage: "Reminds the listener of a fact both speaker and listener already know to support a point.",
+            construction: "Stem + -잖아요; Noun + (이)잖아요.",
+            examples: [
+                "내일이 시험이잖아요. 오늘 밤에는 일찍 자세요.",
+                "요즘 날씨가 많이 춥잖아요. 따뜻하게 입으세요.",
+            ],
+            meaningShort: "As you know (shared context) · TOPIK II · Ending",
+            reviewsCount: 49,
+            retention: "75.5%"
+        ),
+        GrammarPointItem(
+            id: "topik-eurago",
+            track: .topik,
+            title: "-느라고",
+            badge: "TOPIK II · Cause",
+            level: "TOPIK II",
+            pos: "Action Verb + -느라고",
+            srsStage: "SRS Stage 4",
+            srsStageNum: 4,
+            score: 75,
+            status: .pending,
+            nuance: "Because of doing (unable to do something else)",
+            formality: "Standard",
+            usage: "Explains that being occupied with one action prevented another action or caused a negative result. Same subject required.",
+            construction: "Action Verb stem + -느라고 + Negative/Result clause.",
+            examples: [
+                "숙제를 하느라고 전화를 못 받았어요.",
+                "시험 준비를 하느라고 요즘 잠을 잘 못 자요.",
+            ],
+            meaningShort: "Occupied with doing... · TOPIK II · Cause",
+            reviewsCount: 57,
+            retention: "78.9%"
+        ),
     ]
 
     // Evidence: src/data/tracksData.ts DEFAULT_SAVED_IDS (L593-598)
@@ -565,21 +933,39 @@ public enum TracksData {
             FlashcardItem(id: "fc-j3", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 3", pattern: "にかかっている", pos: "Noun + にかかっている", meaning: "Depending on / To hinge upon", nuance: "Outcome relies completely on a decisive factor.", jp: "チームの勝利は、次の試合にかかっている。", en: "The team’s victory hinges on the next game."),
             FlashcardItem(id: "fc-j4", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 5", pattern: "～っこない", pos: "Verb (ます-stem) + っこない", meaning: "No chance of / Definitely not", nuance: "Casual expression of strong impossibility.", jp: "こんな難しい漢字、一日で覚えられっこない。", en: "There is no way I can memorize such difficult kanji in one day."),
             FlashcardItem(id: "fc-j5", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 8", pattern: "～おかげで", pos: "Noun / Verb + おかげで", meaning: "Thanks to / Because of", nuance: "Used when attributing a positive outcome.", jp: "先生のおかげで、JLPT N3に合格できました。", en: "Thanks to my teacher, I was able to pass JLPT N3."),
+            FlashcardItem(id: "fc-j6", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 7", pattern: "～かわからない", pos: "Plain form + かわからない", meaning: "Not knowing whether / when", nuance: "Embeds an uncertain question into a sentence.", jp: "彼がいつ来るかまだわからない。", en: "I still do not know when he will arrive."),
+            FlashcardItem(id: "fc-j7", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 7", pattern: "～くせに", pos: "Plain form / Noun の + くせに", meaning: "Even though (criticism)", nuance: "Expresses disapproval when actions contradict words.", jp: "約束したくせに、来なかった。", en: "Even though they promised, they did not come."),
+            FlashcardItem(id: "fc-j8", track: .jlpt, lang: "ja-JP", stage: "JLPT N3 · SRS Stage 3", pattern: "～ばかりに", pos: "Plain form + ばかりに", meaning: "Simply because (regrettable result)", nuance: "Points to a single mistake that caused a bad outcome.", jp: "傘を持たなかったばかりに、雨に濡れてしまった。", en: "Simply because I didn't bring an umbrella, I got soaked in the rain."),
         ],
         .toeic: [
             FlashcardItem(id: "fc-t1", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Business", pattern: "In spite of + Noun", pos: "Prepositional Phrase", meaning: "Regardless of / Despite", nuance: "Followed by a noun or gerund, never a full clause.", jp: "In spite of the delay, the conference started smoothly.", en: "Despite the delay, the conference started smoothly."),
             FlashcardItem(id: "fc-t2", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Grammar", pattern: "Be supposed to", pos: "Modal Expression", meaning: "Expected or required to", nuance: "Common in TOEIC Part 5 & 7 office schedules.", jp: "All staff are supposed to submit the report by Friday.", en: "All staff are expected to submit the report by Friday."),
             FlashcardItem(id: "fc-t3", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Vocab", pattern: "Tentative", pos: "Adjective", meaning: "Not certain or fixed; provisional", nuance: "Frequently paired with schedule, date, or agreement.", jp: "We have a tentative meeting scheduled for next Tuesday.", en: "We have a provisional meeting scheduled for next Tuesday."),
+            FlashcardItem(id: "fc-t4", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Advisory", pattern: "Had better + V-inf", pos: "Modal Phrase", meaning: "Strong advice or warning", nuance: "Followed by a bare infinitive without 'to'.", jp: "We had better double-check the quarterly figures.", en: "We really should double-check the quarterly figures."),
+            FlashcardItem(id: "fc-t5", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Contracts", pattern: "Provided that", pos: "Conjunction", meaning: "On the condition that", nuance: "Common in warranty, travel, and HR policy clauses.", jp: "A full refund is available provided that the receipt is shown.", en: "You can get a full refund only if you show the receipt."),
+            FlashcardItem(id: "fc-t6", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Sequence", pattern: "Prior to + Noun", pos: "Prepositional Phrase", meaning: "Before / preceding", nuance: "Formal equivalent of 'before' used with nouns or V-ing.", jp: "Please back up all files prior to the server upgrade.", en: "Please back up all files before upgrading the server."),
+            FlashcardItem(id: "fc-t7", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Purpose", pattern: "So that + Clause", pos: "Purpose Conjunction", meaning: "In order that", nuance: "Often paired with modal verbs like can, could, or may.", jp: "We sent the agenda early so that everyone could prepare.", en: "We sent the agenda early in order for everyone to prepare."),
+            FlashcardItem(id: "fc-t8", track: .toeic, lang: "en-US", stage: "TOEIC 750 · Email", pattern: "Regarding + Noun", pos: "Preposition", meaning: "Concerning / about", nuance: "Standard opening preposition in business emails.", jp: "Regarding your recent invoice, payment has been issued.", en: "Concerning your recent invoice, payment has been sent."),
         ],
         .hsk: [
             FlashcardItem(id: "fc-h1", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Grammar", pattern: "不但……而且……", pos: "Conjunction Pair", meaning: "Not only... but also...", nuance: "Connects two progressive clauses with increasing emphasis.", jp: "她不但会说中文，而且写得很好。", en: "She not only speaks Chinese, but also writes very well."),
             FlashcardItem(id: "fc-h2", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Structure", pattern: "把 + Object + Verb", pos: "Disposal Sentence", meaning: "Indicates handling or changing an object", nuance: "Object must be definite and placed before the verb.", jp: "请把门关上，外面风很大。", en: "Please close the door; it is very windy outside."),
             FlashcardItem(id: "fc-h3", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Adverb", pattern: "越来越……", pos: "Adverbial Phrase", meaning: "More and more...", nuance: "Expresses gradual change over time.", jp: "天气越来越冷了，多穿点衣服。", en: "The weather is getting colder and colder; wear more clothes."),
+            FlashcardItem(id: "fc-h4", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Concession", pattern: "虽然……但是……", pos: "Conjunction Pair", meaning: "Although..., (yet)...", nuance: "Both 虽然 and 但是 appear together in standard Mandarin.", jp: "虽然外面下雨了，但是他还是去跑步了。", en: "Although it rained outside, he still went for a run."),
+            FlashcardItem(id: "fc-h5", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Cause", pattern: "因为……所以……", pos: "Conjunction Pair", meaning: "Because..., therefore...", nuance: "Pairs cause and result explicitly across clauses.", jp: "因为坐地铁很快，所以我们每天坐地铁上班。", en: "Because the subway is fast, we take it to work every day."),
+            FlashcardItem(id: "fc-h6", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Conditional", pattern: "只要……就……", pos: "Conjunction Pair", meaning: "As long as..., then...", nuance: "Sufficient condition guaranteeing the result.", jp: "只要每天练习，你的中文就会越来越好。", en: "As long as you practice daily, your Chinese will keep improving."),
+            FlashcardItem(id: "fc-h7", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Hypothetical", pattern: "即使……也……", pos: "Conjunction Pair", meaning: "Even if..., still...", nuance: "Concession under a hypothetical extreme condition.", jp: "即使遇到困难，他也从来不放弃。", en: "Even if he encounters difficulties, he never gives up."),
+            FlashcardItem(id: "fc-h8", track: .hsk, lang: "zh-CN", stage: "HSK 4 · Preposition", pattern: "除了……以外", pos: "Prepositional Frame", meaning: "Besides / except for", nuance: "Pair with 还/也 for 'besides', or 都 for 'except'.", jp: "除了汉语以外，她还会说英语和日语。", en: "Besides Chinese, she can also speak English and Japanese."),
         ],
         .topik: [
             FlashcardItem(id: "fc-k1", track: .topik, lang: "ko-KR", stage: "TOPIK II · Connector", pattern: "-(으)ㄹ 뿐만 아니라", pos: "Verb/Adj + -(으)ㄹ 뿐만 아니라", meaning: "Not only... but also...", nuance: "Used in formal writing and TOPIK II reading.", jp: "이 식당은 음식이 맛있을 뿐만 아니라 가격도 싸요.", en: "This restaurant is not only delicious but also affordable."),
             FlashcardItem(id: "fc-k2", track: .topik, lang: "ko-KR", stage: "TOPIK II · Cause", pattern: "-는 바람에", pos: "Verb + -는 바람에", meaning: "Because of (unexpected outcome)", nuance: "Usually followed by a negative or unintended result.", jp: "비가 오는 바람에 소풍을 못 갔어요.", en: "Because it rained, we could not go on the picnic."),
             FlashcardItem(id: "fc-k3", track: .topik, lang: "ko-KR", stage: "TOPIK II · Expression", pattern: "-(으)면 되다", pos: "Verb + -(으)면 되다", meaning: "All you need to do is...", nuance: "Explains a sufficient condition.", jp: "여기에 이름만 쓰면 됩니다.", en: "All you need to do is write your name here."),
+            FlashcardItem(id: "fc-k4", track: .topik, lang: "ko-KR", stage: "TOPIK II · Purpose", pattern: "-기 위해서", pos: "Verb + -기 위해서", meaning: "In order to / for the sake of", nuance: "Expresses clear purpose in essays and formal speech.", jp: "건강을 지키기 위해서 매일 아침 운동해요.", en: "I exercise every morning in order to stay healthy."),
+            FlashcardItem(id: "fc-k5", track: .topik, lang: "ko-KR", stage: "TOPIK II · Reason", pattern: "-거든요", pos: "Verb/Adj + -거든요", meaning: "Because / you see", nuance: "Supplies background info the listener didn't know.", jp: "오늘 일찍 가야 해요. 중요한 약속이 있거든요.", en: "I have to leave early today. You see, I have an important appointment."),
+            FlashcardItem(id: "fc-k6", track: .topik, lang: "ko-KR", stage: "TOPIK II · Cause", pattern: "덕분에", pos: "Noun + 덕분에", meaning: "Thanks to (positive outcome)", nuance: "Expresses gratitude for a favorable cause.", jp: "친구의 도움 덕분에 시험을 잘 볼 수 있었어요.", en: "Thanks to my friend's help, I was able to do well on the exam."),
+            FlashcardItem(id: "fc-k7", track: .topik, lang: "ko-KR", stage: "TOPIK II · Shared Info", pattern: "-잖아요", pos: "Verb/Adj + -잖아요", meaning: "You know / as we know", nuance: "Reminds the listener of shared context.", jp: "내일이 시험이잖아요. 오늘 밤에는 일찍 자세요.", en: "Tomorrow is the exam, you know. Go to bed early tonight."),
+            FlashcardItem(id: "fc-k8", track: .topik, lang: "ko-KR", stage: "TOPIK II · Cause", pattern: "-느라고", pos: "Action Verb + -느라고", meaning: "Because of doing (busy/negative)", nuance: "Same subject required; explains why another action failed.", jp: "숙제를 하느라고 전화를 못 받았어요.", en: "I couldn't answer the phone because I was doing homework."),
         ],
     ]
 
@@ -593,21 +979,37 @@ public enum TracksData {
             SRSPromptItem(id: "srs-j5", grammarId: "jlpt-okagede", stage: "SRS Stage 6 · Conjunction", before: "先生の", blank: "おかげで", after: "、JLPT N3に合格できました。", en: "Thanks to my teacher, I was able to pass JLPT N3.", hint: "Attribute a positive result with gratitude.", speech: "先生のおかげで、JLPT N3に合格できました。"),
             SRSPromptItem(id: "srs-j6", grammarId: "jlpt-kawakarana", stage: "SRS Stage 7 · Embedded", before: "彼がいつ来る", blank: "かわからない", after: "。", en: "I do not know when he will arrive.", hint: "Embed an uncertain question (plain form + かわからない).", speech: "彼がいつ来るかわからない。"),
             SRSPromptItem(id: "srs-j7", grammarId: "jlpt-kuseni", stage: "SRS Stage 7 · Particle", before: "約束した", blank: "くせに", after: "、来なかった。", en: "Even though they promised, they did not come.", hint: "Expresses disapproval or criticism ('even though').", speech: "約束したくせに、来なかった。"),
+            SRSPromptItem(id: "srs-j8", grammarId: "jlpt-bakari", stage: "SRS Stage 3 · Conjunction", before: "傘を持たなかった", blank: "ばかりに", after: "、雨に濡れてしまった。", en: "Simply because I did not bring an umbrella, I got soaked in the rain.", hint: "Emphasizes a single unfortunate cause ('simply because').", speech: "傘を持たなかったばかりに、雨に濡れてしまった。"),
         ],
         .toeic: [
             SRSPromptItem(id: "srs-t1", grammarId: "toeic-inspite", stage: "SRS Stage 4 · Connector", before: "", blank: "In spite of", after: " the delay, the meeting started on time.", en: "Despite the delay, the meeting started on time.", hint: "Followed by a noun phrase.", speech: "In spite of the delay, the meeting started on time."),
             SRSPromptItem(id: "srs-t2", grammarId: "toeic-supposed", stage: "SRS Stage 5 · Modal", before: "All staff are ", blank: "supposed to", after: " submit reports by Friday.", en: "All staff are expected to submit reports by Friday.", hint: "Expected schedule or duty.", speech: "All staff are supposed to submit reports by Friday."),
             SRSPromptItem(id: "srs-t3", grammarId: "toeic-hadbetter", stage: "SRS Stage 7 · Advisory", before: "We ", blank: "had better", after: " double-check the quarterly figures before the board meeting.", en: "We should strongly double-check the quarterly figures before the board meeting.", hint: "Strong recommendation or warning (+ base verb).", speech: "We had better double-check the quarterly figures before the board meeting."),
+            SRSPromptItem(id: "srs-t4", grammarId: "toeic-provided", stage: "SRS Stage 4 · Conditional", before: "A full refund is available ", blank: "provided that", after: " the receipt is presented.", en: "A full refund is available on the condition that the receipt is presented.", hint: "Formal conditional conjunction ('on the condition that').", speech: "A full refund is available provided that the receipt is presented."),
+            SRSPromptItem(id: "srs-t5", grammarId: "toeic-prior", stage: "SRS Stage 5 · Preposition", before: "Please back up all project files ", blank: "prior to", after: " the server upgrade.", en: "Please back up all project files before the server upgrade.", hint: "Formal 'before' followed by a noun phrase.", speech: "Please back up all project files prior to the server upgrade."),
+            SRSPromptItem(id: "srs-t6", grammarId: "toeic-so-that", stage: "SRS Stage 3 · Purpose", before: "We sent the agenda early ", blank: "so that", after: " everyone could prepare questions.", en: "We sent the agenda early in order that everyone could prepare questions.", hint: "Introduces a purpose clause paired with a modal verb.", speech: "We sent the agenda early so that everyone could prepare questions."),
+            SRSPromptItem(id: "srs-t7", grammarId: "toeic-whether", stage: "SRS Stage 6 · Conjunction", before: "Please confirm ", blank: "whether", after: " the supplier can ship the parts by Thursday.", en: "Please confirm if the supplier can ship the parts by Thursday.", hint: "Indirect yes/no question or alternative condition.", speech: "Please confirm whether the supplier can ship the parts by Thursday."),
+            SRSPromptItem(id: "srs-t8", grammarId: "toeic-regarding", stage: "SRS Stage 4 · Correspondence", before: "", blank: "Regarding", after: " your recent invoice, our accounting team has issued payment.", en: "Concerning your recent invoice, our accounting team has issued payment.", hint: "Formal email preposition meaning 'concerning'.", speech: "Regarding your recent invoice, our accounting team has issued payment."),
         ],
         .hsk: [
             SRSPromptItem(id: "srs-h1", grammarId: "hsk-budan", stage: "SRS Stage 4 · Conjunction", before: "她", blank: "不但", after: "会说中文，而且写得很好。", en: "She not only speaks Chinese, but also writes very well.", hint: "Paired with 而且 (not only... but also...).", speech: "她不但会说中文，而且写得很好。"),
             SRSPromptItem(id: "srs-h2", grammarId: "hsk-ba", stage: "SRS Stage 4 · Structure", before: "请", blank: "把", after: "门关上，外面风很大。", en: "Please close the door; it is very windy outside.", hint: "Disposal construction placing the definite object before the verb.", speech: "请把门关上，外面风很大。"),
             SRSPromptItem(id: "srs-h3", grammarId: "hsk-yuelaiyue", stage: "SRS Stage 5 · Adverb", before: "天气", blank: "越来越", after: "冷了，多穿点衣服。", en: "The weather is getting colder and colder.", hint: "Gradual change over time.", speech: "天气越来越冷了，多穿点衣服。"),
+            SRSPromptItem(id: "srs-h4", grammarId: "hsk-suiran", stage: "SRS Stage 6 · Concession", before: "", blank: "虽然", after: "外面下雨了，但是他还是去跑步了。", en: "Although it rained outside, he still went jogging.", hint: "Concessive pair with 但是 ('although').", speech: "虽然外面下雨了，但是他还是去跑步了。"),
+            SRSPromptItem(id: "srs-h5", grammarId: "hsk-yinwei", stage: "SRS Stage 5 · Cause", before: "", blank: "因为", after: "坐地铁很快，所以我们每天都坐地铁上班。", en: "Because taking the subway is fast, we take it to work every day.", hint: "Paired with 所以 to introduce a reason.", speech: "因为坐地铁很快，所以我们每天都坐地铁上班。"),
+            SRSPromptItem(id: "srs-h6", grammarId: "hsk-zhiyao", stage: "SRS Stage 4 · Conditional", before: "", blank: "只要", after: "每天练习，你的中文就会越来越好。", en: "As long as you practice every day, your Chinese will get better and better.", hint: "Sufficient condition paired with 就 ('as long as').", speech: "只要每天练习，你的中文就会越来越好。"),
+            SRSPromptItem(id: "srs-h7", grammarId: "hsk-jishi", stage: "SRS Stage 3 · Concession", before: "", blank: "即使", after: "遇到困难，他也从来不放弃。", en: "Even if he faces difficulties, he never gives up.", hint: "Hypothetical concession paired with 也 ('even if').", speech: "即使遇到困难，他也从来不放弃。"),
+            SRSPromptItem(id: "srs-h8", grammarId: "hsk-chufa", stage: "SRS Stage 4 · Preposition", before: "", blank: "除了", after: "汉语以外，她还会说英语和日语。", en: "Besides Chinese, she also speaks English and Japanese.", hint: "Means 'besides / in addition to' when paired with 还.", speech: "除了汉语以外，她还会说英语和日语。"),
         ],
         .topik: [
             SRSPromptItem(id: "srs-k1", grammarId: "topik-ppunman", stage: "SRS Stage 5 · Connector", before: "이 식당은 맛있을 ", blank: "뿐만 아니라", after: " 가격도 싸요.", en: "This restaurant is not only delicious but also affordable.", hint: "Not only... but also...", speech: "이 식당은 맛있을 뿐만 아니라 가격도 싸요."),
             SRSPromptItem(id: "srs-k2", grammarId: "topik-barame", stage: "SRS Stage 4 · Cause", before: "비가 오는 ", blank: "바람에", after: " 소풍을 못 갔어요.", en: "Because it rained, we could not go on the picnic.", hint: "Unintended negative result.", speech: "비가 오는 바람에 소풍을 못 갔어요."),
             SRSPromptItem(id: "srs-k3", grammarId: "topik-myeondoeda", stage: "SRS Stage 7 · Expression", before: "여기에 이름만 쓰", blank: "면 됩니다", after: ".", en: "All you need to do is write your name here.", hint: "Sufficient condition: 'All you need to do is...' (-(으)면 되다).", speech: "여기에 이름만 쓰면 됩니다."),
+            SRSPromptItem(id: "srs-k4", grammarId: "topik-giwihae", stage: "SRS Stage 5 · Purpose", before: "건강을 지키", blank: "기 위해서", after: " 매일 아침 운동해요.", en: "I exercise every morning in order to stay healthy.", hint: "Expresses purpose ('in order to').", speech: "건강을 지키기 위해서 매일 아침 운동해요."),
+            SRSPromptItem(id: "srs-k5", grammarId: "topik-geodeunyo", stage: "SRS Stage 4 · Reason", before: "오늘 일찍 가야 해요. 중요한 약속이 있", blank: "거든요", after: ".", en: "I have to leave early today. You see, I have an important appointment.", hint: "Explanatory ending giving new background info.", speech: "오늘 일찍 가야 해요. 중요한 약속이 있거든요."),
+            SRSPromptItem(id: "srs-k6", grammarId: "topik-deokbune", stage: "SRS Stage 6 · Cause", before: "친구의 도움 ", blank: "덕분에", after: " 시험을 잘 볼 수 있었어요.", en: "Thanks to my friend's help, I was able to do well on the test.", hint: "Positive cause ('thanks to').", speech: "친구의 도움 덕분에 시험을 잘 볼 수 있었어요."),
+            SRSPromptItem(id: "srs-k7", grammarId: "topik-janha", stage: "SRS Stage 3 · Shared Info", before: "내일이 시험이", blank: "잖아요", after: ". 오늘 밤에는 일찍 자세요.", en: "Tomorrow is the exam, you know. Go to sleep early tonight.", hint: "Reminds listener of shared knowledge.", speech: "내일이 시험이잖아요. 오늘 밤에는 일찍 자세요."),
+            SRSPromptItem(id: "srs-k8", grammarId: "topik-eurago", stage: "SRS Stage 4 · Cause", before: "숙제를 하", blank: "느라고", after: " 전화를 못 받았어요.", en: "I couldn't answer the phone because I was busy doing homework.", hint: "Being occupied with an action prevented another action.", speech: "숙제를 하느라고 전화를 못 받았어요."),
         ],
     ]
 
@@ -933,6 +1335,86 @@ public enum TracksData {
                 speech: "Remote work shifts urban office demand. In spite of rising commercial rents, many tech firms are adopting flexible hybrid schedules. Managers are supposed to finalize tentative Q3 budgets before Friday.",
                 grammarIds: ["toeic-inspite", "toeic-supposed"]
             ),
+            NewsArticle(
+                id: "news-toeic-2",
+                track: .toeic,
+                lang: "en-US",
+                badge: "Dec 7 · Policy Memo",
+                date: "Dec 7",
+                readTime: "3 min",
+                titleSegments: [NewsSegment(text: "Updated Travel Reimbursement Policy")],
+                paragraphs: [
+                    [
+                        NewsSegment(
+                            text: "Regarding",
+                            dictWord: NewsDictWord(word: "Regarding", reading: "/rɪˈɡɑːrdɪŋ/", meaning: "Concerning / About + Noun"),
+                            grammarId: "toeic-regarding"
+                        ),
+                        NewsSegment(text: " regional conference travel, employees may claim hotel meals "),
+                        NewsSegment(
+                            text: "provided that",
+                            dictWord: NewsDictWord(word: "provided that", reading: "conjunction", meaning: "On the condition that"),
+                            grammarId: "toeic-provided"
+                        ),
+                        NewsSegment(text: " itemized receipts are uploaded within five business days."),
+                    ],
+                    [
+                        NewsSegment(text: "Please submit your "),
+                        NewsSegment(
+                            text: "itinerary",
+                            dictWord: NewsDictWord(word: "itinerary", reading: "/aɪˈtɪnəreri/", meaning: "Planned travel route and schedule")
+                        ),
+                        NewsSegment(text: " "),
+                        NewsSegment(
+                            text: "prior to",
+                            dictWord: NewsDictWord(word: "prior to", reading: "/ˈpraɪər tuː/", meaning: "Before (formal)"),
+                            grammarId: "toeic-prior"
+                        ),
+                        NewsSegment(text: " departure."),
+                    ],
+                ],
+                translation: "Concerning regional conference trips, employees may request reimbursement for hotel meals on the condition that itemized receipts are uploaded within five business days. Please submit your travel schedule before departing.",
+                speech: "Updated travel reimbursement policy. Regarding regional conference travel, employees may claim hotel meals provided that itemized receipts are uploaded within five business days. Please submit your itinerary prior to departure.",
+                grammarIds: ["toeic-regarding", "toeic-provided", "toeic-prior"]
+            ),
+            NewsArticle(
+                id: "news-toeic-3",
+                track: .toeic,
+                lang: "en-US",
+                badge: "Dec 6 · Operations",
+                date: "Dec 6",
+                readTime: "4 min",
+                titleSegments: [NewsSegment(text: "Supply Chain Logistics Review")],
+                paragraphs: [
+                    [
+                        NewsSegment(text: "Our warehouse team revised shipment labels "),
+                        NewsSegment(
+                            text: "so that",
+                            dictWord: NewsDictWord(word: "so that", reading: "purpose clause", meaning: "In order that + Subject + Modal"),
+                            grammarId: "toeic-so-that"
+                        ),
+                        NewsSegment(text: " customs inspectors can verify every pallet rapidly."),
+                    ],
+                    [
+                        NewsSegment(text: "Coordinators "),
+                        NewsSegment(
+                            text: "had better",
+                            dictWord: NewsDictWord(word: "had better", reading: "modal advisory", meaning: "Strongly recommended to"),
+                            grammarId: "toeic-hadbetter"
+                        ),
+                        NewsSegment(text: " confirm "),
+                        NewsSegment(
+                            text: "whether",
+                            dictWord: NewsDictWord(word: "whether", reading: "/ˈweðər/", meaning: "If / which of two alternatives"),
+                            grammarId: "toeic-whether"
+                        ),
+                        NewsSegment(text: " air freight is needed before the holiday rush."),
+                    ],
+                ],
+                translation: "Our warehouse team updated shipment labels so customs inspectors can check each pallet quickly. Logistics coordinators should make sure to confirm if air freight is required ahead of the holiday surge.",
+                speech: "Supply chain logistics review. Our warehouse team revised shipment labels so that customs inspectors can verify every pallet rapidly. Coordinators had better confirm whether air freight is needed before the holiday rush.",
+                grammarIds: ["toeic-so-that", "toeic-hadbetter", "toeic-whether"]
+            ),
         ],
         .hsk: [
             NewsArticle(
@@ -972,6 +1454,77 @@ public enum TracksData {
                 speech: "城市公园的新变化。现在城市里的公园越来越多，周末去散步的人也多了。大家不但可以在那里跑步，而且可以和朋友聊天。",
                 grammarIds: ["hsk-yuelaiyue", "hsk-budan"]
             ),
+            NewsArticle(
+                id: "news-hsk-2",
+                track: .hsk,
+                lang: "zh-CN",
+                badge: "Dec 7 · HSK 4 Commute",
+                date: "Dec 7",
+                readTime: "3 min",
+                titleSegments: [NewsSegment(text: "坐地铁上班更方便")],
+                paragraphs: [
+                    [
+                        NewsSegment(
+                            text: "因为",
+                            dictWord: NewsDictWord(word: "因为……所以……", reading: "yīnwèi... suǒyǐ...", meaning: "Because..., therefore..."),
+                            grammarId: "hsk-yinwei"
+                        ),
+                        NewsSegment(text: "早上的"),
+                        NewsSegment(
+                            text: "地铁",
+                            dictWord: NewsDictWord(word: "地铁", reading: "dìtiě", meaning: "Subway, metro")
+                        ),
+                        NewsSegment(text: "又快又准时，所以很多年轻人选择坐地铁去公司。"),
+                    ],
+                    [
+                        NewsSegment(
+                            text: "虽然",
+                            dictWord: NewsDictWord(word: "虽然……但是……", reading: "suīrán... dànshì...", meaning: "Although..., yet..."),
+                            grammarId: "hsk-suiran"
+                        ),
+                        NewsSegment(text: "有时候车厢里人有点多，但是大家都可以准时到达。"),
+                    ],
+                ],
+                translation: "Because morning subways are both fast and punctual, many young commuters choose the subway to get to work. Although trains can be crowded at times, everyone arrives on schedule.",
+                speech: "坐地铁上班更方便。因为早上的地铁又快又准时，所以很多年轻人选择坐地铁去公司。虽然有时候车厢里人有点多，但是大家都可以准时到达。",
+                grammarIds: ["hsk-yinwei", "hsk-suiran"]
+            ),
+            NewsArticle(
+                id: "news-hsk-3",
+                track: .hsk,
+                lang: "zh-CN",
+                badge: "Dec 6 · HSK 4 Study",
+                date: "Dec 6",
+                readTime: "3 min",
+                titleSegments: [NewsSegment(text: "坚持每天练习中文")],
+                paragraphs: [
+                    [
+                        NewsSegment(
+                            text: "除了",
+                            dictWord: NewsDictWord(word: "除了……以外", reading: "chúle... yǐwài", meaning: "Besides / Except for"),
+                            grammarId: "hsk-chufa"
+                        ),
+                        NewsSegment(text: "在课堂上学习以外，李明还坚持每天读一篇短文。"),
+                    ],
+                    [
+                        NewsSegment(text: "老师告诉他，"),
+                        NewsSegment(
+                            text: "只要",
+                            dictWord: NewsDictWord(word: "只要……就……", reading: "zhǐyào... jiù...", meaning: "As long as..., then..."),
+                            grammarId: "hsk-zhiyao"
+                        ),
+                        NewsSegment(text: "把生词"),
+                        NewsSegment(
+                            text: "决定",
+                            dictWord: NewsDictWord(word: "决定", reading: "juédìng", meaning: "Decision / decide")
+                        ),
+                        NewsSegment(text: "记下来并反复复习，进步就会很快。"),
+                    ],
+                ],
+                translation: "Besides studying in class, Li Ming insists on reading a short passage every day. His teacher told him that as long as he notes down new words and reviews them repeatedly, he will progress quickly.",
+                speech: "坚持每天练习中文。除了在课堂上学习以外，李明还坚持每天读一篇短文。老师告诉他，只要把生词记下来并反复复习，进步就会很快。",
+                grammarIds: ["hsk-chufa", "hsk-zhiyao", "hsk-ba"]
+            ),
         ],
         .topik: [
             NewsArticle(
@@ -1002,6 +1555,75 @@ public enum TracksData {
                 speech: "대중교통 이용과 친환경 생활. 요즘 환경 보호를 위해 지하철을 이용하는 사람이 많습니다. 지하철은 빠를 뿐만 아니라 시간도 정확합니다.",
                 grammarIds: ["topik-ppunman"]
             ),
+            NewsArticle(
+                id: "news-topik-2",
+                track: .topik,
+                lang: "ko-KR",
+                badge: "Dec 7 · TOPIK II Campus",
+                date: "Dec 7",
+                readTime: "3 min",
+                titleSegments: [NewsSegment(text: "건강한 아침 습관 만들기")],
+                paragraphs: [
+                    [
+                        NewsSegment(text: "학생들이 "),
+                        NewsSegment(
+                            text: "건강",
+                            dictWord: NewsDictWord(word: "건강", reading: "geongang", meaning: "Health")
+                        ),
+                        NewsSegment(text: "을 지키"),
+                        NewsSegment(
+                            text: "기 위해서",
+                            dictWord: NewsDictWord(word: "-기 위해서", reading: "-gi wihaeseo", meaning: "In order to / for the sake of"),
+                            grammarId: "topik-giwihae"
+                        ),
+                        NewsSegment(text: " 아침 식사를 챙겨 먹고 있습니다."),
+                    ],
+                    [
+                        NewsSegment(text: "규칙적인 운동 "),
+                        NewsSegment(
+                            text: "덕분에",
+                            dictWord: NewsDictWord(word: "덕분에", reading: "deokbune", meaning: "Thanks to (positive)"),
+                            grammarId: "topik-deokbune"
+                        ),
+                        NewsSegment(text: " 수업 집중력도 높아졌어요."),
+                    ],
+                ],
+                translation: "Students are eating breakfast regularly in order to protect their health. Thanks to consistent exercise, their concentration in class has also improved.",
+                speech: "건강한 아침 습관 만들기. 학생들이 건강을 지키기 위해서 아침 식사를 챙겨 먹고 있습니다. 규칙적인 운동 덕분에 수업 집중력도 높아졌어요.",
+                grammarIds: ["topik-giwihae", "topik-deokbune"]
+            ),
+            NewsArticle(
+                id: "news-topik-3",
+                track: .topik,
+                lang: "ko-KR",
+                badge: "Dec 6 · TOPIK II Daily",
+                date: "Dec 6",
+                readTime: "3 min",
+                titleSegments: [NewsSegment(text: "도서관 이용 안내와 시험 준비")],
+                paragraphs: [
+                    [
+                        NewsSegment(text: "어제는 시험 준비를 하"),
+                        NewsSegment(
+                            text: "느라고",
+                            dictWord: NewsDictWord(word: "-느라고", reading: "-neurago", meaning: "Because of doing (unable to do other things)"),
+                            grammarId: "topik-eurago"
+                        ),
+                        NewsSegment(text: " 도서관에서 늦게까지 공부했어요."),
+                    ],
+                    [
+                        NewsSegment(text: "회원 카드를 만들려면 안내 데스크에서 이름만 쓰"),
+                        NewsSegment(
+                            text: "면 됩니다",
+                            dictWord: NewsDictWord(word: "-(으)면 되다", reading: "-myeon doeda", meaning: "All you need to do is..."),
+                            grammarId: "topik-myeondoeda"
+                        ),
+                        NewsSegment(text: "."),
+                    ],
+                ],
+                translation: "Yesterday I studied late at the library because I was busy preparing for the exam. To make a membership card, all you need to do is write your name at the information desk.",
+                speech: "도서관 이용 안내와 시험 준비. 어제는 시험 준비를 하느라고 도서관에서 늦게까지 공부했어요. 회원 카드를 만들려면 안내 데스크에서 이름만 쓰면 됩니다.",
+                grammarIds: ["topik-eurago", "topik-myeondoeda"]
+            ),
         ],
     ]
 
@@ -1013,11 +1635,18 @@ public enum TracksData {
                 CharPracticeItem(ch: "駅", meaning: "Train Station", readings: "On: エキ · 14 strokes", speak: "えき"),
                 CharPracticeItem(ch: "届", meaning: "Deliver / Reach", readings: "On: カイ · Kun: とど(ける) · 8 strokes", speak: "とどける"),
                 CharPracticeItem(ch: "信", meaning: "Believe / Trust", readings: "On: シン · 9 strokes", speak: "しんじる"),
+                CharPracticeItem(ch: "図", meaning: "Diagram / Plan", readings: "On: ズ・ト · Kun: はか(る) · 7 strokes", speak: "ず"),
+                CharPracticeItem(ch: "館", meaning: "Hall / Public Building", readings: "On: カン · Kun: やかた · 16 strokes", speak: "かん"),
+                CharPracticeItem(ch: "勝", meaning: "Victory / Win", readings: "On: ショウ · Kun: か(つ) · 12 strokes", speak: "かつ"),
+                CharPracticeItem(ch: "努", meaning: "Effort / Exert", readings: "On: ド · Kun: つと(める) · 7 strokes", speak: "つとめる"),
             ],
             vocab: [
                 VocabItem(word: "鉄道（てつどう）", sub: "Railroad, railway · Noun", speak: "てつどう", raw: "鉄道", reading: "てつどう", meaning: "Railway"),
                 VocabItem(word: "切符（きっぷ）", sub: "Ticket (train/bus) · Noun", speak: "きっぷ", raw: "切符", reading: "きっぷ", meaning: "Ticket"),
                 VocabItem(word: "点検（てんけん）", sub: "Inspection, check · Suru-verb", speak: "てんけん", raw: "点検", reading: "てんけん", meaning: "Inspection"),
+                VocabItem(word: "図書館（としょかん）", sub: "Library · Noun", speak: "としょかん", raw: "図書館", reading: "としょかん", meaning: "Library"),
+                VocabItem(word: "勝利（しょうり）", sub: "Victory, triumph · Noun/Suru-verb", speak: "しょうり", raw: "勝利", reading: "しょうり", meaning: "Victory"),
+                VocabItem(word: "努力（どりょく）", sub: "Effort, hard work · Noun/Suru-verb", speak: "どりょく", raw: "努力", reading: "どりょく", meaning: "Effort"),
             ]
         ),
         .toeic: TrackKanjiVocab(
@@ -1026,11 +1655,18 @@ public enum TracksData {
                 CharPracticeItem(ch: "ROI", meaning: "Return on Investment", readings: "Finance · Abbreviation", speak: "Return on investment"),
                 CharPracticeItem(ch: "ETA", meaning: "Estimated Time of Arrival", readings: "Logistics · Abbreviation", speak: "Estimated time of arrival"),
                 CharPracticeItem(ch: "B2B", meaning: "Business to Business", readings: "Commerce · Abbreviation", speak: "Business to business"),
+                CharPracticeItem(ch: "NDA", meaning: "Non-Disclosure Agreement", readings: "Legal · Abbreviation", speak: "Non disclosure agreement"),
+                CharPracticeItem(ch: "Q3", meaning: "Third Quarter", readings: "Fiscal Calendar · Abbreviation", speak: "Third quarter"),
+                CharPracticeItem(ch: "RFQ", meaning: "Request for Quotation", readings: "Procurement · Abbreviation", speak: "Request for quotation"),
+                CharPracticeItem(ch: "SLA", meaning: "Service Level Agreement", readings: "Operations · Abbreviation", speak: "Service level agreement"),
             ],
             vocab: [
                 VocabItem(word: "Tentative", sub: "Not fixed; provisional · Adj", speak: "Tentative", raw: "Tentative", reading: "/ˈtentətɪv/", meaning: "Provisional, not final"),
                 VocabItem(word: "Itinerary", sub: "Planned travel route · Noun", speak: "Itinerary", raw: "Itinerary", reading: "/aɪˈtɪnəreri/", meaning: "Planned travel route"),
                 VocabItem(word: "Reimburse", sub: "Repay expenses · Verb", speak: "Reimburse", raw: "Reimburse", reading: "/ˌriːɪmˈbɜːrs/", meaning: "Repay expenses"),
+                VocabItem(word: "Compliant", sub: "Following rules or standards · Adj", speak: "Compliant", raw: "Compliant", reading: "/kəmˈplaɪənt/", meaning: "In accordance with rules"),
+                VocabItem(word: "Allocate", sub: "Distribute resources · Verb", speak: "Allocate", raw: "Allocate", reading: "/ˈæləkeɪt/", meaning: "Distribute for a purpose"),
+                VocabItem(word: "Invoice", sub: "Itemized bill for goods · Noun", speak: "Invoice", raw: "Invoice", reading: "/ˈɪnvɔɪs/", meaning: "Bill for goods or services"),
             ]
         ),
         .hsk: TrackKanjiVocab(
@@ -1039,11 +1675,18 @@ public enum TracksData {
                 CharPracticeItem(ch: "站", meaning: "Station / Stand", readings: "zhàn · 10 strokes", speak: "站"),
                 CharPracticeItem(ch: "信", meaning: "Letter / Trust", readings: "xìn · 9 strokes", speak: "信"),
                 CharPracticeItem(ch: "电", meaning: "Electricity", readings: "diàn · 5 strokes", speak: "电"),
+                CharPracticeItem(ch: "算", meaning: "Calculate / Plan", readings: "suàn · 14 strokes", speak: "算"),
+                CharPracticeItem(ch: "决", meaning: "Decide / Determine", readings: "jué · 6 strokes", speak: "决"),
+                CharPracticeItem(ch: "练", meaning: "Practice / Train", readings: "liàn · 8 strokes", speak: "练"),
+                CharPracticeItem(ch: "习", meaning: "Study / Habit", readings: "xí · 3 strokes", speak: "习"),
             ],
             vocab: [
                 VocabItem(word: "地铁 (dìtiě)", sub: "Subway, metro · Noun", speak: "地铁", raw: "地铁", reading: "dìtiě", meaning: "Subway, metro"),
                 VocabItem(word: "打算 (dǎsuàn)", sub: "Plan, intend · Verb/Noun", speak: "打算", raw: "打算", reading: "dǎsuàn", meaning: "Plan, intend"),
                 VocabItem(word: "决定 (juédìng)", sub: "Decide, decision · Verb", speak: "决定", raw: "决定", reading: "juédìng", meaning: "Decide, decision"),
+                VocabItem(word: "练习 (liànxí)", sub: "Practice, exercise · Verb/Noun", speak: "练习", raw: "练习", reading: "liànxí", meaning: "Practice"),
+                VocabItem(word: "散步 (sànbù)", sub: "Take a walk · Verb", speak: "散步", raw: "散步", reading: "sànbù", meaning: "Take a walk"),
+                VocabItem(word: "准时 (zhǔnshí)", sub: "On time, punctual · Adj", speak: "准时", raw: "准时", reading: "zhǔnshí", meaning: "Punctual, on time"),
             ]
         ),
         .topik: TrackKanjiVocab(
@@ -1052,11 +1695,18 @@ public enum TracksData {
                 CharPracticeItem(ch: "글", meaning: "Writing / Script", readings: "ㄱ + ㅡ + ㄹ (geul)", speak: "글"),
                 CharPracticeItem(ch: "역", meaning: "Station", readings: "ㅇ + ㅕ + ㄱ (yeok)", speak: "역"),
                 CharPracticeItem(ch: "약", meaning: "Promise / Medicine", readings: "ㅇ + ㅑ + ㄱ (yak)", speak: "약"),
+                CharPracticeItem(ch: "건", meaning: "Health / Build", readings: "ㄱ + ㅓ + ㄴ (geon)", speak: "건"),
+                CharPracticeItem(ch: "강", meaning: "Strong / River", readings: "ㄱ + ㅏ + ㅇ (gang)", speak: "강"),
+                CharPracticeItem(ch: "시", meaning: "Time / Exam", readings: "ㅅ + ㅣ (si)", speak: "시"),
+                CharPracticeItem(ch: "험", meaning: "Test / Experience", readings: "ㅎ + ㅓ + ㅁ (heom)", speak: "험"),
             ],
             vocab: [
                 VocabItem(word: "지하철 (jihacheol)", sub: "Subway · Noun", speak: "지하철", raw: "지하철", reading: "jihacheol", meaning: "Subway"),
                 VocabItem(word: "약속 (yaksok)", sub: "Promise, appointment · Noun", speak: "약속", raw: "약속", reading: "yaksok", meaning: "Promise, appointment"),
                 VocabItem(word: "결정 (gyeoljeong)", sub: "Decision · Noun", speak: "결정", raw: "결정", reading: "gyeoljeong", meaning: "Decision"),
+                VocabItem(word: "건강 (geongang)", sub: "Health · Noun", speak: "건강", raw: "건강", reading: "geongang", meaning: "Health"),
+                VocabItem(word: "환경 (hwangyeong)", sub: "Environment · Noun", speak: "환경", raw: "환경", reading: "hwangyeong", meaning: "Environment"),
+                VocabItem(word: "집중력 (jipjungnyeok)", sub: "Concentration · Noun", speak: "집중력", raw: "집중력", reading: "jipjungnyeok", meaning: "Focus, concentration"),
             ]
         ),
     ]
@@ -1092,6 +1742,34 @@ public enum TracksData {
                 ],
                 shadow: "先生のおかげで、試験に合格できました。"
             ),
+            ListeningExercise(
+                badge: "JLPT N3 · Track 06",
+                topic: "Rainy Match",
+                native: "「雨がひどいので、今日の試合は中止せざるを得ません。」",
+                trans: "\"Because the rain is heavy, we have no choice but to cancel today's match.\"",
+                speech: "雨がひどいので、今日の試合は中止せざるを得ません。",
+                q: "What will happen to today's match?",
+                opts: [
+                    ListeningOption(text: "A. It has to be canceled due to heavy rain", ok: true),
+                    ListeningOption(text: "B. It will move indoors at 5 PM", ok: false),
+                    ListeningOption(text: "C. Only the finals will be played", ok: false),
+                ],
+                shadow: "雨がひどいので、試合は中止せざるを得ません。"
+            ),
+            ListeningExercise(
+                badge: "JLPT N3 · Track 07",
+                topic: "Weather Uncertainty",
+                native: "「明日雨が降るかどうかわからないので、傘を持って行きます。」",
+                trans: "\"Because I don't know whether it will rain tomorrow, I'll bring an umbrella.\"",
+                speech: "明日雨が降るかどうかわからないので、傘を持って行きます。",
+                q: "Why is the speaker bringing an umbrella?",
+                opts: [
+                    ListeningOption(text: "A. They aren't sure whether it will rain", ok: true),
+                    ListeningOption(text: "B. Their friend asked to borrow one", ok: false),
+                    ListeningOption(text: "C. The forecast confirmed heavy snow", ok: false),
+                ],
+                shadow: "明日雨が降るかどうかわからない。"
+            ),
         ],
         .toeic: [
             ListeningExercise(
@@ -1121,6 +1799,34 @@ public enum TracksData {
                     ListeningOption(text: "C. The parking permits", ok: false),
                 ],
                 shadow: "We had better finalize the tentative itinerary."
+            ),
+            ListeningExercise(
+                badge: "TOEIC Part 3 · Track 18",
+                topic: "Server Upgrade",
+                native: "\"Please back up all project files prior to the server upgrade tonight.\"",
+                trans: "\"Make sure to save copies of all project files before tonight's server upgrade.\"",
+                speech: "Please back up all project files prior to the server upgrade tonight.",
+                q: "What should staff do before tonight's upgrade?",
+                opts: [
+                    ListeningOption(text: "A. Back up all project files", ok: true),
+                    ListeningOption(text: "B. Order new laptops", ok: false),
+                    ListeningOption(text: "C. Cancel client invoices", ok: false),
+                ],
+                shadow: "Please back up all project files prior to the upgrade."
+            ),
+            ListeningExercise(
+                badge: "TOEIC Part 4 · Track 21",
+                topic: "Travel Policy",
+                native: "\"Employees may claim meal expenses provided that itemized receipts are attached.\"",
+                trans: "\"Staff can be reimbursed for meals only if detailed receipts are included.\"",
+                speech: "Employees may claim meal expenses provided that itemized receipts are attached.",
+                q: "What is required to claim meal expenses?",
+                opts: [
+                    ListeningOption(text: "A. Attaching itemized receipts", ok: true),
+                    ListeningOption(text: "B. Waiting until next quarter", ok: false),
+                    ListeningOption(text: "C. Paying in cash only", ok: false),
+                ],
+                shadow: "Claim meal expenses provided that receipts are attached."
             ),
         ],
         .hsk: [
@@ -1152,6 +1858,34 @@ public enum TracksData {
                 ],
                 shadow: "这家店不但便宜，而且服务很好。"
             ),
+            ListeningExercise(
+                badge: "HSK 4 · Track 11",
+                topic: "Morning Commute",
+                native: "「因为坐地铁很快，所以我们每天都坐地铁上班。」",
+                trans: "\"Because taking the subway is fast, we take the subway to work every day.\"",
+                speech: "因为坐地铁很快，所以我们每天都坐地铁上班。",
+                q: "Why do they take the subway to work every day?",
+                opts: [
+                    ListeningOption(text: "A. Because the subway is fast", ok: true),
+                    ListeningOption(text: "B. Because parking is free", ok: false),
+                    ListeningOption(text: "C. Because the office moved away", ok: false),
+                ],
+                shadow: "因为坐地铁很快，所以我们每天坐地铁上班。"
+            ),
+            ListeningExercise(
+                badge: "HSK 4 · Track 14",
+                topic: "Study Advice",
+                native: "「只要每天练习，你的中文就会越来越好。」",
+                trans: "\"As long as you practice every day, your Chinese will get better and better.\"",
+                speech: "只要每天练习，你的中文就会越来越好。",
+                q: "What does the speaker say leads to better Chinese?",
+                opts: [
+                    ListeningOption(text: "A. Practicing every day", ok: true),
+                    ListeningOption(text: "B. Studying only on weekends", ok: false),
+                    ListeningOption(text: "C. Memorizing only idioms", ok: false),
+                ],
+                shadow: "只要每天练习，你的中文就会越来越好。"
+            ),
         ],
         .topik: [
             ListeningExercise(
@@ -1181,6 +1915,34 @@ public enum TracksData {
                     ListeningOption(text: "C. Live music every Friday", ok: false),
                 ],
                 shadow: "음식이 맛있을 뿐만 아니라 가격도 싸요."
+            ),
+            ListeningExercise(
+                badge: "TOPIK II · Track 08",
+                topic: "Morning Routine",
+                native: "「건강을 지키기 위해서 매일 아침 공원에서 운동해요.」",
+                trans: "\"I exercise at the park every morning in order to stay healthy.\"",
+                speech: "건강을 지키기 위해서 매일 아침 공원에서 운동해요.",
+                q: "Why does the speaker exercise every morning?",
+                opts: [
+                    ListeningOption(text: "A. To protect their health", ok: true),
+                    ListeningOption(text: "B. To meet their boss", ok: false),
+                    ListeningOption(text: "C. To walk their neighbor's dog", ok: false),
+                ],
+                shadow: "건강을 지키기 위해서 매일 운동해요."
+            ),
+            ListeningExercise(
+                badge: "TOPIK II · Track 10",
+                topic: "Missed Call",
+                native: "「숙제를 하느라고 친구의 전화를 못 받았어요.」",
+                trans: "\"I couldn't answer my friend's call because I was busy doing homework.\"",
+                speech: "숙제를 하느라고 친구의 전화를 못 받았어요.",
+                q: "Why did the speaker miss the phone call?",
+                opts: [
+                    ListeningOption(text: "A. They were busy doing homework", ok: true),
+                    ListeningOption(text: "B. Their phone battery died", ok: false),
+                    ListeningOption(text: "C. They were on a noisy subway", ok: false),
+                ],
+                shadow: "숙제를 하느라고 전화를 못 받았어요."
             ),
         ],
     ]

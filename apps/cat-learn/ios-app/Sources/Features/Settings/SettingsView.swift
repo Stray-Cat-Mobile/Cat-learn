@@ -204,7 +204,7 @@ public struct SettingsView: View {
                 }
 
                 apiTextField(
-                    label: "Custom Server URL (Optional)",
+                    label: "Custom Server URL (Optional Remote Sync)",
                     placeholder: "http://localhost:3000",
                     text: $store.aiServerURL
                 )
@@ -788,16 +788,20 @@ public struct SettingsView: View {
                 .foregroundColor(palette.ink)
 
             VStack(spacing: 0) {
-                // SQLite Sync & Server Health
+                // Local SQLite Database & Optional Remote Server Sync
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("SQLite Sync Status")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Local SQLite Database (Active)")
                                 .font(CatFont.titleMd)
                                 .foregroundColor(palette.ink)
                             Text("Active profile: \(store.learnerName) (\(store.activeProfileId))")
                                 .font(CatFont.bodySm)
                                 .foregroundColor(palette.ink2)
+                            Text(store.localDatabaseSummary)
+                                .font(CatFont.labelSm)
+                                .monospacedDigit()
+                                .foregroundColor(palette.primary)
                         }
                         Spacer()
                         Text(syncBadgeLabel)
@@ -808,36 +812,81 @@ public struct SettingsView: View {
                             .background(Capsule().fill(syncBadgeBg))
                     }
 
-                    HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Button {
-                            Task { await handleCheckHealth() }
+                            if store.loadLocalSampleData() {
+                                store.showToast("Loaded local sample study data")
+                            } else {
+                                store.showToast("Could not load sample data")
+                            }
                         } label: {
-                            Text(checkingHealth ? "Checking…" : "Check Health")
-                                .font(CatFont.labelSm)
-                                .foregroundColor(palette.ink)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
-                                .background(Capsule().fill(palette.surface2))
-                                .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+                            HStack(spacing: 8) {
+                                Image(systemName: "tray.and.arrow.down.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                Text("Load Sample Local Data")
+                                    .font(CatFont.labelMd)
+                            }
+                            .foregroundColor(palette.onPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(Capsule().fill(palette.primary))
                         }
-                        .disabled(checkingHealth || syncingServer)
-                        .opacity((checkingHealth || syncingServer) ? 0.6 : 1.0)
                         .buttonStyle(PressScaleButtonStyle())
 
-                        Button {
-                            Task { await handleSyncNow() }
-                        } label: {
-                            Text(syncingServer ? "Syncing…" : "Sync Now")
-                                .font(CatFont.labelSm)
-                                .foregroundColor(palette.onPrimarySoft)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
-                                .background(Capsule().fill(palette.primarySoft))
-                        }
-                        .disabled(checkingHealth || syncingServer)
-                        .opacity((checkingHealth || syncingServer) ? 0.6 : 1.0)
-                        .buttonStyle(PressScaleButtonStyle())
+                        Text("Populates local due reviews, flashcards, quizzes, news, and history in SQLite — works offline with no remote server.")
+                            .font(CatFont.bodySm)
+                            .foregroundColor(palette.ink2)
                     }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Optional Remote Server Sync")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.ink2)
+
+                        Text(
+                            hasServerURL
+                                ? "Remote URL: \(store.aiServerURL)"
+                                : "No remote server configured — all progress is saved locally in SQLite."
+                        )
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink2)
+
+                        HStack(spacing: 8) {
+                            Button {
+                                Task { await handleCheckHealth() }
+                            } label: {
+                                Text(checkingHealth ? "Checking…" : "Check Health")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.ink)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 9)
+                                    .background(Capsule().fill(palette.surface2))
+                                    .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+                            }
+                            .disabled(checkingHealth || syncingServer)
+                            .opacity((checkingHealth || syncingServer) ? 0.6 : 1.0)
+                            .buttonStyle(PressScaleButtonStyle())
+
+                            Button {
+                                Task { await handleSyncNow() }
+                            } label: {
+                                Text(syncingServer ? "Syncing…" : "Sync Now")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.onPrimarySoft)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 9)
+                                    .background(Capsule().fill(palette.primarySoft))
+                            }
+                            .disabled(checkingHealth || syncingServer)
+                            .opacity((checkingHealth || syncingServer) ? 0.6 : 1.0)
+                            .buttonStyle(PressScaleButtonStyle())
+                        }
+                    }
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(palette.surface2)
+                    )
 
                     if let health = store.lastHealthResult {
                         let statusText = health.ok
@@ -1001,6 +1050,7 @@ public struct SettingsView: View {
 
                 Button {
                     store.resetAllProgress()
+                    importFeedback = nil
                     resetSheetOpen = false
                     store.showToast("All study data reset to zero")
                 } label: {

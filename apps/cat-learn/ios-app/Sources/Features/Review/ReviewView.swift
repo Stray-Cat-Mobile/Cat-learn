@@ -55,8 +55,22 @@ public struct ReviewView: View {
         Set(store.dueGrammarPoints.map(\.id))
     }
 
+    private var isFreshEmpty: Bool {
+        store.isFreshStart && stats.dueCount == 0 && stats.totalReviews == 0
+    }
+
+    private var activePendingGrammar: [GrammarPointItem] {
+        trackGrammar.filter { g in
+            guard g.status == .pending else { return false }
+            if store.isFreshStart {
+                return store.grammarProgress[g.id] != nil
+            }
+            return true
+        }
+    }
+
     private var pendingItems: [GrammarPointItem] {
-        let filtered = trackGrammar.filter { $0.status == .pending }.filter { g in
+        let filtered = activePendingGrammar.filter { g in
             switch pendingFilter {
             case .all: return true
             case .due: return dueIds.contains(g.id)
@@ -74,6 +88,7 @@ public struct ReviewView: View {
     private var nextDueLabel: String {
         if store.vacationMode { return "Paused" }
         if !store.dueGrammarPoints.isEmpty { return "Due now" }
+        if isFreshEmpty { return "Not started" }
 
         let now = Date()
         var earliest: Date? = nil
@@ -165,10 +180,17 @@ public struct ReviewView: View {
         let trackLangPart = meta.nativeLabel.split(separator: "·").last?.trimmingCharacters(in: .whitespaces) ?? meta.shortName
         let queueHeadline: String = {
             if store.vacationMode { return "Queue Paused" }
+            if isFreshEmpty { return "0 Due Reviews" }
             if stats.dueCount > 0 {
                 return "\(stats.dueCount) Due \(stats.dueCount == 1 ? "Review" : "Reviews")"
             }
             return "All Caught Up"
+        }()
+
+        let primaryButtonTitle: String = {
+            if isFreshEmpty { return "Start First Lesson" }
+            if stats.dueCount > 0 { return "Start Review" }
+            return "Practice"
         }()
 
         return VStack(alignment: .leading, spacing: 14) {
@@ -202,8 +224,9 @@ public struct ReviewView: View {
                     Button {
                         store.navigate(to: .srsSession)
                     } label: {
-                        Text(stats.dueCount > 0 ? "Start Review" : "Practice")
+                        Text(primaryButtonTitle)
                             .font(CatFont.labelMd)
+                            .lineLimit(1)
                             .foregroundColor(palette.onPrimarySoft)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
@@ -211,18 +234,32 @@ public struct ReviewView: View {
                     }
                     .buttonStyle(PressScaleButtonStyle())
 
-                    Button {
-                        store.flashcardSourceMode = .deck
-                        store.navigate(to: .flashcards)
-                    } label: {
-                        Text("Flashcards")
-                            .font(CatFont.labelSm)
-                            .foregroundColor(palette.onSurface2)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(palette.surface2))
+                    if stats.dueCount == 0 && !store.isFreshStart {
+                        Button {
+                            store.navigate(to: .grammarList)
+                        } label: {
+                            Text("Browse Deck")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.onSurface2)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(palette.surface2))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                    } else {
+                        Button {
+                            store.flashcardSourceMode = .deck
+                            store.navigate(to: .flashcards)
+                        } label: {
+                            Text("Flashcards")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.onSurface2)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(palette.surface2))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
                     }
-                    .buttonStyle(PressScaleButtonStyle())
                 }
             }
 
@@ -259,6 +296,51 @@ public struct ReviewView: View {
                 statMiniTile(label: "Mastered", value: "\(stats.masteredCount) / \(stats.totalCount)")
                 statMiniTile(label: "Retention", value: String(format: "%.1f%%", stats.retentionPct))
                 statMiniTile(label: "Next Due", value: nextDueLabel, valueColor: palette.primary)
+            }
+
+            if isFreshEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Ready to start offline in local SQLite — begin your first lesson or load sample study data.")
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink2)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            store.navigate(to: .srsSession)
+                        } label: {
+                            Text("Start First Lesson")
+                                .font(CatFont.labelMd)
+                                .foregroundColor(palette.onPrimary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Capsule().fill(palette.primary))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+
+                        Button {
+                            if store.loadLocalSampleData() {
+                                store.showToast("Loaded local sample study data")
+                            }
+                        } label: {
+                            Text("Load Sample Local Data")
+                                .font(CatFont.labelMd)
+                                .foregroundColor(palette.onPrimarySoft)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Capsule().fill(palette.primarySoft))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                    }
+                }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(palette.surface2)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(palette.line, lineWidth: 1)
+                        )
+                )
             }
         }
         .catCard(palette: palette)
@@ -434,23 +516,81 @@ public struct ReviewView: View {
             }
 
             if pendingItems.isEmpty {
-                VStack(spacing: 10) {
-                    Text("No pending items match this filter.")
-                        .font(CatFont.bodyMd)
-                        .foregroundColor(palette.ink2)
-                    Button {
-                        pendingFilter = .all
-                    } label: {
-                        Text("Show All Pending")
-                            .font(CatFont.labelSm)
-                            .foregroundColor(palette.onPrimarySoft)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(palette.primarySoft))
+                if isFreshEmpty || (activePendingGrammar.isEmpty && store.isFreshStart) {
+                    VStack(spacing: 10) {
+                        Text("No pending grammar reviews yet. Start your first lesson or load local sample study data.")
+                            .font(CatFont.bodyMd)
+                            .foregroundColor(palette.ink2)
+                            .multilineTextAlignment(.center)
+                        HStack(spacing: 8) {
+                            Button {
+                                store.navigate(to: .srsSession)
+                            } label: {
+                                Text("Start First Lesson")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.onPrimary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(Capsule().fill(palette.primary))
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+
+                            Button {
+                                if store.loadLocalSampleData() {
+                                    store.showToast("Loaded local sample study data")
+                                }
+                            } label: {
+                                Text("Load Sample Local Data")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.onPrimarySoft)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(Capsule().fill(palette.primarySoft))
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    .catCard(palette: palette, cornerRadius: 18)
+                } else if activePendingGrammar.isEmpty {
+                    VStack(spacing: 10) {
+                        Text("No pending grammar points in \(meta.levelBadge). Browse the full deck to review.")
+                            .font(CatFont.bodyMd)
+                            .foregroundColor(palette.ink2)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            store.navigate(to: .grammarList)
+                        } label: {
+                            Text("Browse Deck")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.onPrimarySoft)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(Capsule().fill(palette.primarySoft))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                    }
+                    .frame(maxWidth: .infinity)
+                    .catCard(palette: palette, cornerRadius: 18)
+                } else {
+                    VStack(spacing: 10) {
+                        Text("No pending items match this filter.")
+                            .font(CatFont.bodyMd)
+                            .foregroundColor(palette.ink2)
+                        Button {
+                            pendingFilter = .all
+                        } label: {
+                            Text("Show All Pending")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.onPrimarySoft)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(Capsule().fill(palette.primarySoft))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .catCard(palette: palette, cornerRadius: 18)
                 }
-                .frame(maxWidth: .infinity)
-                .catCard(palette: palette, cornerRadius: 18)
             } else {
                 VStack(spacing: 8) {
                     ForEach(pendingItems) { item in

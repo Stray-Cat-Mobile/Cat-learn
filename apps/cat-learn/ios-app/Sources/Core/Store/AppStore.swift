@@ -315,7 +315,8 @@ public final class AppStore: ObservableObject {
             trackItems,
             progress: grammarProgress,
             now: Date(),
-            vacationMode: vacationMode
+            vacationMode: vacationMode,
+            includeUnstartedPending: !isFreshStart
         )
     }
 
@@ -326,17 +327,64 @@ public final class AppStore: ObservableObject {
     // Port of trackStats memo (src/context/AppContext.tsx L796-831)
     public func stats(for track: TrackKey) -> TrackStatsSummary {
         let trackGrammar = grammarPoints.filter { $0.track == track }
-        let breakdown = SRSEngine.calculateRetentionBreakdown(trackGrammar)
         let dueForTrack = dueGrammarPoints(for: track)
-        let learningCount = trackGrammar.filter {
-            $0.status != .mastered && $0.srsStageNum >= 2 && $0.srsStageNum < 6
-        }.count
-        let newCount = max(0, trackGrammar.count - breakdown.masteredCount - learningCount)
         let dailyGoalReviewsTarget = max(10, Int((Double(dailyGoalMinutes) * 1.5).rounded()))
         let dailyGoalProgressPct = min(
             100,
             Int(((Double(reviewsCompletedToday) / Double(dailyGoalReviewsTarget)) * 100.0).rounded())
         )
+        let weeklyActivityDays = weeklyCheckins.filter { $0 }.count
+
+        if isFreshStart {
+            let activeGrammar = trackGrammar.filter { grammarProgress[$0.id] != nil }
+            if activeGrammar.isEmpty {
+                return TrackStatsSummary(
+                    totalCount: trackGrammar.count,
+                    dueCount: 0,
+                    pendingCount: 0,
+                    masteredCount: 0,
+                    learningCount: 0,
+                    newCount: 0,
+                    retentionPct: 0.0,
+                    masteredPct: 0,
+                    learningPct: 0,
+                    newPct: 0,
+                    totalReviews: 0,
+                    dailyGoalReviewsTarget: dailyGoalReviewsTarget,
+                    dailyGoalProgressPct: dailyGoalProgressPct,
+                    weeklyActivityDays: weeklyActivityDays
+                )
+            }
+            let breakdown = SRSEngine.calculateRetentionBreakdown(activeGrammar)
+            let learningCount = activeGrammar.filter {
+                $0.status != .mastered && $0.srsStageNum >= 2 && $0.srsStageNum < 6
+            }.count
+            let newCount = activeGrammar.filter {
+                $0.status != .mastered && $0.srsStageNum < 2
+            }.count
+            return TrackStatsSummary(
+                totalCount: trackGrammar.count,
+                dueCount: dueForTrack.count,
+                pendingCount: breakdown.pendingCount,
+                masteredCount: breakdown.masteredCount,
+                learningCount: learningCount,
+                newCount: newCount,
+                retentionPct: breakdown.retentionPct,
+                masteredPct: breakdown.masteredPct,
+                learningPct: breakdown.learningPct,
+                newPct: breakdown.newPct,
+                totalReviews: breakdown.totalReviews,
+                dailyGoalReviewsTarget: dailyGoalReviewsTarget,
+                dailyGoalProgressPct: dailyGoalProgressPct,
+                weeklyActivityDays: weeklyActivityDays
+            )
+        }
+
+        let breakdown = SRSEngine.calculateRetentionBreakdown(trackGrammar)
+        let learningCount = trackGrammar.filter {
+            $0.status != .mastered && $0.srsStageNum >= 2 && $0.srsStageNum < 6
+        }.count
+        let newCount = max(0, trackGrammar.count - breakdown.masteredCount - learningCount)
         return TrackStatsSummary(
             totalCount: trackGrammar.count,
             dueCount: dueForTrack.count,
@@ -351,12 +399,23 @@ public final class AppStore: ObservableObject {
             totalReviews: breakdown.totalReviews,
             dailyGoalReviewsTarget: dailyGoalReviewsTarget,
             dailyGoalProgressPct: dailyGoalProgressPct,
-            weeklyActivityDays: weeklyCheckins.filter { $0 }.count
+            weeklyActivityDays: weeklyActivityDays
         )
     }
 
     public var unreadCount: Int {
         notifications.filter(\.unread).count
+    }
+
+    public var localDatabaseSummary: String {
+        let tracked = grammarProgress.count
+        let cards = customFlashcards.count
+        let quizzes = quizAttempts.count
+        let history = studyHistory.count
+        if isFreshStart && tracked == 0 && cards == 0 && quizzes == 0 && history == 0 {
+            return "SQLite ready · 0 tracked reviews · 0 custom cards · 0 quiz attempts"
+        }
+        return "SQLite · \(tracked) tracked grammar · \(cards) custom cards · \(quizzes) quiz attempts · \(history) logs"
     }
 
     // MARK: - Multi-Profile Management
@@ -847,11 +906,44 @@ public final class AppStore: ObservableObject {
 
     public func resetAllProgress() {
         haptic(.warning)
+        let preservedKeys: Set<String> = [
+            StorageKey.activeProfileId,
+            StorageKey.aiGeminiKey,
+            StorageKey.aiGeminiModel,
+            StorageKey.aiServerURL,
+            StorageKey.elevenLabsAPIKey,
+            StorageKey.elevenLabsVoiceId,
+            StorageKey.elevenLabsModel,
+        ]
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("bunpro_") && !preservedKeys.contains(key) {
+            defaults.removeObject(forKey: key)
+        }
         if let snap = try? database.resetProfile(activeProfileId) {
             applySnapshot(snap)
         }
-        selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == .jlpt })?.id ?? "jlpt-wake"
+        selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == activeTrack })?.id
+            ?? TracksData.grammarPoints.first?.id
+            ?? "jlpt-wake"
         flashcardSourceMode = .deck
+        syncStatus = .offline
+        lastSyncError = nil
+    }
+
+    @discardableResult
+    public func loadLocalSampleData() -> Bool {
+        haptic(.success)
+        guard let snap = try? database.seedLocalSampleData(profileId: activeProfileId) else {
+            return false
+        }
+        applySnapshot(snap)
+        selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == activeTrack })?.id
+            ?? TracksData.grammarPoints.first?.id
+            ?? "jlpt-wake"
+        flashcardSourceMode = .deck
+        if aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            syncStatus = .offline
+        }
+        return true
     }
 
     // MARK: - Optional Server Sync (SyncService)

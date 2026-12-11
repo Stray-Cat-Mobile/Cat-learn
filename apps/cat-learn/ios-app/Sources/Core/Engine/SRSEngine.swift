@@ -208,11 +208,15 @@ public enum SRSEngine {
         _ items: [GrammarPointItem],
         progress: [String: GrammarProgressEntry] = [:],
         now: Date = Date(),
-        vacationMode: Bool = false
+        vacationMode: Bool = false,
+        includeUnstartedPending: Bool = true
     ) -> [GrammarPointItem] {
         if vacationMode { return [] }
         return items.filter { item in
             let entry = progress[item.id]
+            if entry == nil && !includeUnstartedPending {
+                return false
+            }
             let dueAt = entry?.dueAt ?? item.dueAt
             if let dueAt = dueAt, !dueAt.isEmpty {
                 return isItemDue(dueAt: dueAt, now: now, vacationMode: vacationMode)

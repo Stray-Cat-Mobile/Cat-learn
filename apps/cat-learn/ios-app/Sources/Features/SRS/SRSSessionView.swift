@@ -188,24 +188,37 @@ public struct SRSSessionView: View {
     }
 
     private var caughtUpEmptyCard: some View {
-        VStack(spacing: 16) {
+        let isFreshStartEmpty = store.isFreshStart && store.trackStats.totalReviews == 0 && !store.vacationMode
+        let trackItemCount = store.grammarPoints.filter { $0.track == sessionTrack }.count
+
+        return VStack(spacing: 16) {
             ZStack {
                 Circle()
                     .fill(palette.secondary)
                     .frame(width: 56, height: 56)
-                Image(systemName: store.vacationMode ? "sun.max.fill" : "checkmark.circle.fill")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundColor(palette.onSecondary)
+                Image(
+                    systemName: store.vacationMode
+                        ? "sun.max.fill"
+                        : (isFreshStartEmpty ? "sparkles" : "checkmark.circle.fill")
+                )
+                .font(.system(size: 26, weight: .bold))
+                .foregroundColor(palette.onSecondary)
             }
 
-            Text(store.vacationMode ? "Vacation Mode Active" : "All Caught Up!")
-                .font(CatFont.headlineMd)
-                .foregroundColor(palette.ink)
+            Text(
+                store.vacationMode
+                    ? "Vacation Mode Active"
+                    : (isFreshStartEmpty ? "Ready for Your First Lesson" : "All Caught Up!")
+            )
+            .font(CatFont.headlineMd)
+            .foregroundColor(palette.ink)
 
             Text(
                 store.vacationMode
                     ? "Reviews for \(meta.levelBadge) are paused while Vacation Mode is enabled."
-                    : "You have 0 due grammar items right now for \(meta.levelBadge)."
+                    : (isFreshStartEmpty
+                        ? "You have 0 due grammar items right now. Start practicing all \(trackItemCount) \(meta.levelBadge) grammar items to save SRS progress in local SQLite."
+                        : "You have 0 due grammar items right now for \(meta.levelBadge).")
             )
             .font(CatFont.bodyMd)
             .foregroundColor(palette.ink2)
@@ -217,7 +230,7 @@ public struct SRSSessionView: View {
                     practiceAll = true
                     resetSession(includeAllFallback: true)
                 } label: {
-                    Text("Practice All Track Items")
+                    Text(isFreshStartEmpty ? "Start First Lesson" : "Practice All Track Items")
                         .font(CatFont.labelLg)
                         .foregroundColor(palette.onPrimary)
                         .frame(maxWidth: .infinity)
@@ -225,6 +238,24 @@ public struct SRSSessionView: View {
                         .background(Capsule().fill(palette.primary))
                 }
                 .buttonStyle(PressScaleButtonStyle())
+
+                if isFreshStartEmpty {
+                    Button {
+                        if store.loadLocalSampleData() {
+                            store.showToast("Loaded local sample study data")
+                            practiceAll = false
+                            resetSession(includeAllFallback: false)
+                        }
+                    } label: {
+                        Text("Load Sample Local Data")
+                            .font(CatFont.labelLg)
+                            .foregroundColor(palette.onPrimarySoft)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Capsule().fill(palette.primarySoft))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                }
 
                 if store.vacationMode {
                     Button {
