@@ -23,15 +23,18 @@ public struct AIConfig: Equatable, Sendable {
     public var geminiAPIKey: String
     public var geminiModel: String
     public var customServerURL: String
+    public var profileId: String?
 
     public init(
         geminiAPIKey: String = "",
         geminiModel: String = "gemini-2.5-flash",
-        customServerURL: String = ""
+        customServerURL: String = "",
+        profileId: String? = nil
     ) {
         self.geminiAPIKey = geminiAPIKey
         self.geminiModel = geminiModel
         self.customServerURL = customServerURL
+        self.profileId = profileId
     }
 }
 
@@ -74,11 +77,25 @@ public enum AIGeneratedPayload: Equatable, Sendable {
 public struct AITutorChatResult: Equatable, Sendable {
     public let reply: String
     public let usedOfflineFallback: Bool
+    public let errorMessage: String?
+
+    public init(reply: String, usedOfflineFallback: Bool, errorMessage: String? = nil) {
+        self.reply = reply
+        self.usedOfflineFallback = usedOfflineFallback
+        self.errorMessage = errorMessage
+    }
 }
 
 public struct AIGeneratedLessonResult: Equatable, Sendable {
     public let payload: AIGeneratedPayload
     public let usedOfflineFallback: Bool
+    public let errorMessage: String?
+
+    public init(payload: AIGeneratedPayload, usedOfflineFallback: Bool, errorMessage: String? = nil) {
+        self.payload = payload
+        self.usedOfflineFallback = usedOfflineFallback
+        self.errorMessage = errorMessage
+    }
 }
 
 public enum AITutorService {
@@ -136,18 +153,25 @@ public enum AITutorService {
         return result
     }
 
-    // Port of POST /api/ai/chat (server.ts L37-79) with Gemini REST + Offline Fallback
+    // Port of POST /api/ai/chat (server.ts L441-491) with Gemini REST + Offline Fallback
     public static func sendChat(
         track: TrackKey,
         message: String,
         history: [ChatMessage],
         translationLang: TranslationLang,
-        config: AIConfig
+        config: AIConfig,
+        profileId: String? = nil
     ) async -> AITutorChatResult {
+        let effectiveProfileId = (profileId ?? config.profileId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let profileHeaders: [String: String] = effectiveProfileId.isEmpty ? [:] : ["X-Profile-Id": effectiveProfileId]
+        let apiKey = config.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = config.geminiModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        var lastError: Error?
+
         let trimmedServer = config.customServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedServer.isEmpty, let url = makeEndpointURL(base: trimmedServer, path: "/api/ai/chat") {
             do {
-                let body: [String: Any] = [
+                var body: [String: Any] = [
                     "track": track.rawValue,
                     "message": message,
                     "translationLang": translationLang.rawValue,
@@ -155,17 +179,33 @@ public enum AITutorService {
                         ["sender": m.isUser ? "user" : "ai", "text": m.text]
                     },
                 ]
-                let data = try await postJSON(url: url, body: body)
-                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let reply = json["reply"] as? String, !reply.isEmpty {
-                    return AITutorChatResult(reply: reply, usedOfflineFallback: false)
+                if !apiKey.isEmpty {
+                    body["apiKey"] = apiKey
                 }
+                if !model.isEmpty {
+                    body["model"] = model
+                }
+                let data = try await postJSON(url: url, body: body, headers: profileHeaders)
+                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if let errMsg = json["error"] as? String, !errMsg.isEmpty {
+                        throw NSError(domain: "AITutorService", code: -1, userInfo: [
+                            NSLocalizedDescriptionKey: errMsg
+                        ])
+                    }
+                    if let reply = json["reply"] as? String,
+                       !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return AITutorChatResult(reply: reply, usedOfflineFallback: false, errorMessage: nil)
+                    }
+                }
+                throw NSError(domain: "AITutorService", code: -1, userInfo: [
+                    NSLocalizedDescriptionKey: "Invalid or empty chat response from server."
+                ])
             } catch {
-                // Fall back cleanly below if local server is offline
+                lastError = error
+                // Fall back cleanly below if local server is offline or returns an error
             }
         }
 
-        let apiKey = config.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !apiKey.isEmpty {
             do {
                 let reply = try await callGeminiChat(
@@ -176,17 +216,9 @@ public enum AITutorService {
                     apiKey: apiKey,
                     model: config.geminiModel
                 )
-                return AITutorChatResult(reply: reply, usedOfflineFallback: false)
+                return AITutorChatResult(reply: reply, usedOfflineFallback: false, errorMessage: nil)
             } catch {
-                let fallback = OfflineAITutorEngine.reply(
-                    track: track,
-                    question: message,
-                    translationLang: translationLang
-                )
-                return AITutorChatResult(
-                    reply: "\(fallback)\n\n(Offline study guide used — \(error.localizedDescription))",
-                    usedOfflineFallback: true
-                )
+                lastError = error
             }
         }
 
@@ -195,44 +227,72 @@ public enum AITutorService {
             question: message,
             translationLang: translationLang
         )
-        return AITutorChatResult(reply: offline, usedOfflineFallback: true)
+        if let err = lastError {
+            return AITutorChatResult(
+                reply: "\(offline)\n\n(Offline study guide used — \(err.localizedDescription))",
+                usedOfflineFallback: true,
+                errorMessage: err.localizedDescription
+            )
+        }
+        return AITutorChatResult(reply: offline, usedOfflineFallback: true, errorMessage: nil)
     }
 
-    // Port of POST /api/ai/generate (server.ts L81-214) with Gemini REST + Offline Fallback
+    // Port of POST /api/ai/generate (server.ts L504-639) with Gemini REST + Offline Fallback
     public static func generateLesson(
         track: TrackKey,
         type: AIGenType,
         level: String,
         topic: String,
         translationLang: TranslationLang,
-        config: AIConfig
+        config: AIConfig,
+        profileId: String? = nil
     ) async -> AIGeneratedLessonResult {
         let cleanTopic = topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Daily Life & Work" : topic.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveProfileId = (profileId ?? config.profileId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let profileHeaders: [String: String] = effectiveProfileId.isEmpty ? [:] : ["X-Profile-Id": effectiveProfileId]
+        let apiKey = config.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = config.geminiModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        var lastError: Error?
 
         let trimmedServer = config.customServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedServer.isEmpty, let url = makeEndpointURL(base: trimmedServer, path: "/api/ai/generate") {
             do {
-                let body: [String: Any] = [
+                var body: [String: Any] = [
                     "track": track.rawValue,
                     "type": type.rawValue,
                     "level": level,
                     "topic": cleanTopic,
                     "translationLang": translationLang.rawValue,
                 ]
-                let data = try await postJSON(url: url, body: body)
-                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let inner = json["data"] {
-                    let innerData = try JSONSerialization.data(withJSONObject: inner)
-                    if let decoded = decodePayload(type: type, data: innerData) {
-                        return AIGeneratedLessonResult(payload: decoded, usedOfflineFallback: false)
+                if !apiKey.isEmpty {
+                    body["apiKey"] = apiKey
+                }
+                if !model.isEmpty {
+                    body["model"] = model
+                }
+                let data = try await postJSON(url: url, body: body, headers: profileHeaders)
+                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if let errMsg = json["error"] as? String, !errMsg.isEmpty {
+                        throw NSError(domain: "AITutorService", code: -1, userInfo: [
+                            NSLocalizedDescriptionKey: errMsg
+                        ])
+                    }
+                    if let inner = json["data"] {
+                        let innerData = try JSONSerialization.data(withJSONObject: inner)
+                        if let decoded = decodePayload(type: type, data: innerData) {
+                            return AIGeneratedLessonResult(payload: decoded, usedOfflineFallback: false, errorMessage: nil)
+                        }
                     }
                 }
+                throw NSError(domain: "AITutorService", code: -1, userInfo: [
+                    NSLocalizedDescriptionKey: "Invalid or empty lesson payload from server."
+                ])
             } catch {
+                lastError = error
                 // Fall back cleanly below
             }
         }
 
-        let apiKey = config.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !apiKey.isEmpty {
             do {
                 let payload = try await callGeminiGenerate(
@@ -244,8 +304,9 @@ public enum AITutorService {
                     apiKey: apiKey,
                     model: config.geminiModel
                 )
-                return AIGeneratedLessonResult(payload: payload, usedOfflineFallback: false)
+                return AIGeneratedLessonResult(payload: payload, usedOfflineFallback: false, errorMessage: nil)
             } catch {
+                lastError = error
                 // Fall back to offline generator
             }
         }
@@ -257,7 +318,11 @@ public enum AITutorService {
             topic: cleanTopic,
             translationLang: translationLang
         )
-        return AIGeneratedLessonResult(payload: fallback, usedOfflineFallback: true)
+        return AIGeneratedLessonResult(
+            payload: fallback,
+            usedOfflineFallback: true,
+            errorMessage: lastError?.localizedDescription
+        )
     }
 
     // MARK: - Private Networking
@@ -270,23 +335,54 @@ public enum AITutorService {
     ]
 
     private static func makeEndpointURL(base: String, path: String) -> URL? {
-        let normalized = base.hasSuffix("/") ? String(base.dropLast()) : base
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let withScheme = trimmed.contains("://") ? trimmed : "http://\(trimmed)"
+        let normalized = withScheme.hasSuffix("/") ? String(withScheme.dropLast()) : withScheme
         return URL(string: normalized + path)
     }
 
-    private static func postJSON(url: URL, body: [String: Any]) async throws -> Data {
+    private static func postJSON(
+        url: URL,
+        body: [String: Any],
+        headers: [String: String] = [:]
+    ) async throws -> Data {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (key, value) in headers where !value.isEmpty {
+            req.setValue(value, forHTTPHeaderField: key)
+        }
         req.timeoutInterval = 20
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let errMsg = extractServerErrorMessage(from: data) ?? "HTTP \(http.statusCode)"
             throw NSError(domain: "AITutorService", code: http.statusCode, userInfo: [
-                NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"
+                NSLocalizedDescriptionKey: errMsg
             ])
         }
         return data
+    }
+
+    private static func extractServerErrorMessage(from data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (text?.isEmpty == false) ? text : nil
+        }
+        if let errStr = obj["error"] as? String, !errStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return errStr
+        }
+        if let errDict = obj["error"] as? [String: Any],
+           let msg = errDict["message"] as? String,
+           !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return msg
+        }
+        if let msg = obj["message"] as? String, !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return msg
+        }
+        return nil
     }
 
     private static func callGeminiChat(
@@ -455,15 +551,18 @@ public enum AITutorService {
         let decoder = JSONDecoder()
         switch type {
         case .flashcards:
-            if let env = try? decoder.decode(GeneratedFlashcardsEnvelope.self, from: data) {
+            if let env = try? decoder.decode(GeneratedFlashcardsEnvelope.self, from: data),
+               !env.cards.isEmpty {
                 return .flashcards(env.cards)
             }
         case .quiz:
-            if let env = try? decoder.decode(GeneratedQuizEnvelope.self, from: data) {
+            if let env = try? decoder.decode(GeneratedQuizEnvelope.self, from: data),
+               !env.questions.isEmpty {
                 return .quiz(env.questions)
             }
         case .news:
-            if let news = try? decoder.decode(GeneratedNewsPayload.self, from: data) {
+            if let news = try? decoder.decode(GeneratedNewsPayload.self, from: data),
+               !news.title.isEmpty || !news.paragraphs.isEmpty {
                 return .news(news)
             }
         }

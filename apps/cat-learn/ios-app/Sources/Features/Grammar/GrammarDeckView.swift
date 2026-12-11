@@ -3,35 +3,62 @@
 
 import SwiftUI
 
+private enum DeckFilter: String, CaseIterable {
+    case all
+    case due
+    case learning
+    case mastered
+
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .due: return "Due"
+        case .learning: return "Learning"
+        case .mastered: return "Mastered"
+        }
+    }
+}
+
 public struct GrammarDeckView: View {
     @ObservedObject var store: AppStore
     let palette: TrackPalette
 
     @State private var query: String = ""
+    @State private var srsFilter: DeckFilter = .all
 
     private var meta: TrackMeta { store.currentTrackMeta }
+    private var stats: TrackStatsSummary { store.trackStats }
+
+    private var dueSet: Set<String> {
+        Set(store.dueGrammarPoints.map(\.id))
+    }
 
     private var trackAll: [GrammarPointItem] {
         store.grammarPoints.filter { $0.track == store.activeTrack }
     }
 
-    private var breakdown: RetentionBreakdown {
-        SRSEngine.calculateRetentionBreakdown(trackAll)
-    }
-
     private var deckSubtitle: String {
-        store.isFreshStart
-            ? "\(breakdown.masteredCount) of \(trackAll.count) learned"
-            : meta.deckLearnedSummary
+        "\(stats.masteredCount) of \(stats.totalCount) mastered · \(stats.dueCount) due"
     }
 
     private var deckPctLabel: String {
-        store.isFreshStart ? "\(breakdown.masteredPct)%" : meta.deckPct
+        "\(stats.masteredPct)%"
     }
 
     private var items: [GrammarPointItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return trackAll.filter { g in
+            switch srsFilter {
+            case .all:
+                break
+            case .due:
+                if !dueSet.contains(g.id) { return false }
+            case .learning:
+                if g.status == .mastered || g.srsStageNum < 2 { return false }
+            case .mastered:
+                if g.status != .mastered { return false }
+            }
+
             guard !q.isEmpty else { return true }
             return g.title.lowercased().contains(q)
                 || g.meaningShort.lowercased().contains(q)
@@ -40,10 +67,47 @@ public struct GrammarDeckView: View {
         }
     }
 
+    private func filterCount(_ filter: DeckFilter) -> Int {
+        switch filter {
+        case .all: return stats.totalCount
+        case .due: return stats.dueCount
+        case .learning: return stats.learningCount
+        case .mastered: return stats.masteredCount
+        }
+    }
+
     public var body: some View {
         ScrollView {
             VStack(spacing: 16) {
                 TrackSwitcherView(store: store, palette: palette)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(DeckFilter.allCases, id: \.rawValue) { chip in
+                            let active = srsFilter == chip
+                            Button {
+                                store.haptic(.selection)
+                                srsFilter = chip
+                            } label: {
+                                Text("\(chip.label) (\(filterCount(chip)))")
+                                    .font(CatFont.labelMd)
+                                    .monospacedDigit()
+                                    .foregroundColor(active ? palette.onPrimary : palette.ink2)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        Capsule()
+                                            .fill(active ? palette.primary : palette.surface)
+                                            .overlay(
+                                                Capsule()
+                                                    .stroke(active ? palette.primary : palette.line, lineWidth: 1)
+                                            )
+                                    )
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+                        }
+                    }
+                }
 
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -74,24 +138,60 @@ public struct GrammarDeckView: View {
                         Image(systemName: "doc.text.magnifyingglass")
                             .font(.system(size: 26))
                             .foregroundColor(palette.ink2)
-                        Text("No grammar points match \"\(query)\".")
-                            .font(CatFont.bodyMd)
-                            .foregroundColor(palette.ink2)
+                        Text(
+                            query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? "No \(srsFilter.label.lowercased()) grammar points in \(meta.deckTitle)."
+                                : "No grammar points match \"\(query)\"."
+                        )
+                        .font(CatFont.bodyMd)
+                        .foregroundColor(palette.ink2)
+                        .multilineTextAlignment(.center)
+
+                        if srsFilter != .all {
+                            Button {
+                                srsFilter = .all
+                            } label: {
+                                Text("Show All")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.onPrimarySoft)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 7)
+                                    .background(Capsule().fill(palette.primarySoft))
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .catCard(palette: palette, padding: 24)
                 } else {
                     VStack(spacing: 10) {
                         ForEach(items) { item in
+                            let isDue = dueSet.contains(item.id)
                             Button {
                                 store.haptic(.selection)
                                 store.navigate(to: .grammarPoint, grammarId: item.id)
                             } label: {
                                 HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(item.title)
-                                            .font(CatFont.titleLg)
-                                            .foregroundColor(palette.ink)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack(spacing: 6) {
+                                            Text(item.title)
+                                                .font(CatFont.titleLg)
+                                                .foregroundColor(palette.ink)
+                                            Text(item.srsStage)
+                                                .font(CatFont.labelSm)
+                                                .foregroundColor(palette.ink2)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 2)
+                                                .background(Capsule().fill(palette.surface2))
+                                            if isDue {
+                                                Text("Due")
+                                                    .font(CatFont.labelSm)
+                                                    .foregroundColor(palette.onPrimary)
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 2)
+                                                    .background(Capsule().fill(palette.primary))
+                                            }
+                                        }
                                         Text(item.meaningShort)
                                             .font(CatFont.bodySm)
                                             .foregroundColor(palette.ink2)
@@ -99,7 +199,7 @@ public struct GrammarDeckView: View {
                                     }
                                     Spacer()
                                     HStack(spacing: 6) {
-                                        Text("\(item.score)%")
+                                        Text(item.retention)
                                             .font(CatFont.labelSm)
                                             .monospacedDigit()
                                             .foregroundColor(item.status == .mastered ? palette.onSuccess : palette.onPrimarySoft)

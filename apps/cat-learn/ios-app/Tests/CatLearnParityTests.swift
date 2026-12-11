@@ -1,10 +1,35 @@
-// Port of src/utils/srsEngine.test.ts + Store / TracksData / AI / Theme parity tests
-// Evidence: apps/Cat-learn/src/utils/srsEngine.test.ts, apps/Cat-learn/src/data/tracksData.ts
+// Port of src/utils/srsEngine.test.ts + Store / SQLiteDatabase / TracksData / AI / Theme parity tests
+// Evidence: apps/Cat-learn/src/utils/srsEngine.test.ts, apps/Cat-learn/src/data/tracksData.ts, apps/Cat-learn/src/db/database.ts, apps/Cat-learn/src/context/AppContext.tsx
 
 import XCTest
 @testable import CatLearn
 
 final class CatLearnParityTests: XCTestCase {
+    // MARK: - Test Isolation Helpers
+
+    private func makeTempDBEnvironment(prefix: String = "catlearn-test") -> (
+        tempDir: URL,
+        dbPath: String,
+        suiteName: String,
+        defaults: UserDefaults
+    ) {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let dbPath = tempDir.appendingPathComponent("catlearn.db").path
+        let suiteName = "catlearn.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        return (tempDir, dbPath, suiteName, defaults)
+    }
+
+    private func cleanupTempDBEnvironment(tempDir: URL, suiteName: String) {
+        UserDefaults.standard.removePersistentDomain(forName: suiteName)
+        if let suiteDefaults = UserDefaults(suiteName: suiteName) {
+            suiteDefaults.removePersistentDomain(forName: suiteName)
+        }
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
     // MARK: - SRSEngine Tests (src/utils/srsEngine.test.ts)
 
     func testFormatIntervalHours() {
@@ -32,33 +57,218 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(slower[.good], "1.5d")
     }
 
-    func testApplySRSReviewTransitions() {
+    func testApplySRSReviewTransitionsAndISO8601Scheduling() {
+        let nowIso = "2026-12-09T00:00:00.000Z"
+        let baseDate = SRSEngine.parseISO8601(nowIso)!
+
         let promoted = SRSEngine.applySRSReview(
             srsStageNum: 5,
             score: 80,
             reviewsCount: 10,
+            correctCount: 7,
             rating: .good,
             multiplier: .standard,
-            nowIso: "2026-12-09T00:00:00.000Z"
+            nowIso: nowIso
         )
         XCTAssertEqual(promoted.srsStageNum, 6)
         XCTAssertEqual(promoted.status, .mastered)
         XCTAssertEqual(promoted.srsStage, "Master")
         XCTAssertEqual(promoted.score, 90)
         XCTAssertEqual(promoted.reviewsCount, 11)
+        XCTAssertEqual(promoted.correctCount, 8)
+        XCTAssertEqual(promoted.lastReviewedAt, nowIso)
+        XCTAssertEqual(promoted.nextDueLabel, "2.5d")
+        let promotedDue = SRSEngine.parseISO8601(promoted.dueAt)
+        XCTAssertNotNil(promotedDue)
+        XCTAssertEqual(
+            promotedDue!.timeIntervalSince(baseDate),
+            60.0 * 3600.0,
+            accuracy: 1.0
+        )
 
         let missed = SRSEngine.applySRSReview(
             srsStageNum: 4,
             score: 75,
             reviewsCount: 10,
+            correctCount: 8,
             rating: .again,
             multiplier: .standard,
-            nowIso: "2026-12-09T00:00:00.000Z"
+            nowIso: nowIso
         )
         XCTAssertEqual(missed.srsStageNum, 3)
         XCTAssertEqual(missed.status, .pending)
         XCTAssertEqual(missed.score, 60)
+        XCTAssertEqual(missed.reviewsCount, 11)
+        XCTAssertEqual(missed.correctCount, 8)
         XCTAssertEqual(missed.nextDueLabel, "10m")
+        let missedDue = SRSEngine.parseISO8601(missed.dueAt)
+        XCTAssertNotNil(missedDue)
+        XCTAssertEqual(
+            missedDue!.timeIntervalSince(baseDate),
+            600.0,
+            accuracy: 1.0
+        )
+    }
+
+    func testSRSEngineCumulativeCorrectCountAndAccurateRetentionWithoutFloor() {
+        let nowIso = "2026-12-09T00:00:00.000Z"
+        var entry = SRSEngine.applySRSReview(
+            srsStageNum: 1,
+            score: 0,
+            reviewsCount: 0,
+            correctCount: 0,
+            rating: .again,
+            multiplier: .standard,
+            nowIso: nowIso
+        )
+        XCTAssertEqual(entry.reviewsCount, 1)
+        XCTAssertEqual(entry.correctCount, 0)
+
+        entry = SRSEngine.applySRSReview(
+            srsStageNum: entry.srsStageNum,
+            score: entry.score,
+            reviewsCount: entry.reviewsCount,
+            correctCount: entry.correctCount,
+            rating: .again,
+            multiplier: .standard,
+            nowIso: nowIso
+        )
+        entry = SRSEngine.applySRSReview(
+            srsStageNum: entry.srsStageNum,
+            score: entry.score,
+            reviewsCount: entry.reviewsCount,
+            correctCount: entry.correctCount,
+            rating: .again,
+            multiplier: .standard,
+            nowIso: nowIso
+        )
+        entry = SRSEngine.applySRSReview(
+            srsStageNum: entry.srsStageNum,
+            score: entry.score,
+            reviewsCount: entry.reviewsCount,
+            correctCount: entry.correctCount,
+            rating: .good,
+            multiplier: .standard,
+            nowIso: nowIso
+        )
+        XCTAssertEqual(entry.reviewsCount, 4)
+        XCTAssertEqual(entry.correctCount, 1)
+
+        let baseItem = TracksData.grammarPoints[0]
+        let merged = SRSEngine.mergeGrammarWithProgress(baseItem, override: entry)
+        // 1 / 4 = 25.0% — must NOT apply an artificial 50% floor
+        XCTAssertEqual(merged.retention, "25.0%")
+        XCTAssertEqual(merged.correctCount, 1)
+
+        let zeroCorrectEntry = GrammarProgressEntry(
+            srsStageNum: 1,
+            srsStage: "SRS Stage 1",
+            score: 25,
+            status: .pending,
+            reviewsCount: 5,
+            correctCount: 1,
+            lastReviewedAt: nowIso,
+            dueAt: nowIso,
+            nextDueLabel: "10m"
+        )
+        let merged20 = SRSEngine.mergeGrammarWithProgress(baseItem, override: zeroCorrectEntry)
+        XCTAssertEqual(merged20.retention, "20.0%")
+
+        let breakdown = SRSEngine.calculateRetentionBreakdown([merged, merged20])
+        // (1 + 1) / (4 + 5) = 2 / 9 = 22.2%
+        XCTAssertEqual(breakdown.retentionPct, 22.2, accuracy: 0.1)
+        XCTAssertEqual(breakdown.totalReviews, 9)
+    }
+
+    func testSRSEngineIsItemDueAndVacationMode() {
+        let now = SRSEngine.parseISO8601("2026-12-09T12:00:00.000Z")!
+
+        XCTAssertTrue(SRSEngine.isItemDue(dueAt: nil, now: now, vacationMode: false))
+        XCTAssertTrue(SRSEngine.isItemDue(dueAt: "", now: now, vacationMode: false))
+        XCTAssertTrue(SRSEngine.isItemDue(dueAt: "not-a-date", now: now, vacationMode: false))
+        XCTAssertTrue(SRSEngine.isItemDue(dueAt: "2026-12-09T11:59:59.000Z", now: now, vacationMode: false))
+        XCTAssertTrue(SRSEngine.isItemDue(dueAt: "2026-12-09T12:00:00.000Z", now: now, vacationMode: false))
+        XCTAssertFalse(SRSEngine.isItemDue(dueAt: "2026-12-09T12:00:01.000Z", now: now, vacationMode: false))
+
+        // Vacation mode pauses all due items regardless of timestamp
+        XCTAssertFalse(SRSEngine.isItemDue(dueAt: nil, now: now, vacationMode: true))
+        XCTAssertFalse(SRSEngine.isItemDue(dueAt: "2026-12-09T11:59:59.000Z", now: now, vacationMode: true))
+
+        let jlptItems = TracksData.grammarPoints.filter { $0.track == .jlpt }
+        let futureOverride = GrammarProgressEntry(
+            srsStageNum: 4,
+            srsStage: "SRS Stage 4",
+            score: 80,
+            status: .pending,
+            reviewsCount: 5,
+            correctCount: 4,
+            lastReviewedAt: "2026-12-09T12:00:00.000Z",
+            dueAt: "2026-12-11T12:00:00.000Z",
+            nextDueLabel: "2d"
+        )
+        let dueNormal = SRSEngine.getDueGrammarItems(
+            jlptItems,
+            progress: ["jlpt-zaru": futureOverride],
+            now: now,
+            vacationMode: false
+        )
+        XCTAssertFalse(dueNormal.contains { $0.id == "jlpt-zaru" })
+        XCTAssertTrue(dueNormal.contains { $0.id == "jlpt-kakatte" })
+
+        let dueVacation = SRSEngine.getDueGrammarItems(
+            jlptItems,
+            progress: ["jlpt-zaru": futureOverride],
+            now: now,
+            vacationMode: true
+        )
+        XCTAssertTrue(dueVacation.isEmpty)
+    }
+
+    func testApplyFlashcardSRSReview() {
+        let nowIso = "2026-12-09T00:00:00.000Z"
+        let baseDate = SRSEngine.parseISO8601(nowIso)!
+
+        let first = SRSEngine.applyFlashcardSRSReview(
+            srsStageNum: nil,
+            reviewsCount: nil,
+            correctCount: nil,
+            rating: .good,
+            multiplier: .standard,
+            nowIso: nowIso
+        )
+        XCTAssertEqual(first.srsStageNum, 2)
+        XCTAssertEqual(first.reviewsCount, 1)
+        XCTAssertEqual(first.correctCount, 1)
+        XCTAssertEqual(first.lastReviewedAt, nowIso)
+        XCTAssertEqual(first.nextDueLabel, "2d")
+        let firstDue = SRSEngine.parseISO8601(first.dueAt)
+        XCTAssertNotNil(firstDue)
+        XCTAssertEqual(firstDue!.timeIntervalSince(baseDate), 48.0 * 3600.0, accuracy: 1.0)
+
+        let lapsed = SRSEngine.applyFlashcardSRSReview(
+            srsStageNum: 4,
+            reviewsCount: 3,
+            correctCount: 2,
+            rating: .again,
+            multiplier: .standard,
+            nowIso: nowIso
+        )
+        XCTAssertEqual(lapsed.srsStageNum, 3)
+        XCTAssertEqual(lapsed.reviewsCount, 4)
+        XCTAssertEqual(lapsed.correctCount, 2)
+        XCTAssertEqual(lapsed.nextDueLabel, "10m")
+
+        let easy = SRSEngine.applyFlashcardSRSReview(
+            srsStageNum: 3,
+            reviewsCount: 4,
+            correctCount: 2,
+            rating: .easy,
+            multiplier: .rapid,
+            nowIso: nowIso
+        )
+        XCTAssertEqual(easy.srsStageNum, 5)
+        XCTAssertEqual(easy.reviewsCount, 5)
+        XCTAssertEqual(easy.correctCount, 3)
     }
 
     func testRetentionBreakdown() {
@@ -67,13 +277,13 @@ final class CatLearnParityTests: XCTestCase {
                 id: "1", track: .jlpt, title: "A", badge: "N3", level: "N3", pos: "Verb",
                 srsStage: "Master", srsStageNum: 7, score: 100, status: .mastered,
                 nuance: "", formality: "", usage: "", construction: "", examples: [],
-                meaningShort: "", reviewsCount: 20, retention: "100%"
+                meaningShort: "", reviewsCount: 20, correctCount: 20, retention: "100.0%"
             ),
             GrammarPointItem(
                 id: "2", track: .jlpt, title: "B", badge: "N3", level: "N3", pos: "Verb",
                 srsStage: "SRS Stage 3", srsStageNum: 3, score: 60, status: .pending,
                 nuance: "", formality: "", usage: "", construction: "", examples: [],
-                meaningShort: "", reviewsCount: 10, retention: "60%"
+                meaningShort: "", reviewsCount: 10, correctCount: 6, retention: "60.0%"
             ),
         ]
         let stats = SRSEngine.calculateRetentionBreakdown(mockItems)
@@ -81,7 +291,8 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(stats.pendingCount, 1)
         XCTAssertEqual(stats.masteredPct, 50)
         XCTAssertEqual(stats.learningPct, 50)
-        XCTAssertEqual(stats.retentionPct, 80.0, accuracy: 0.01)
+        // (20 + 6) / (20 + 10) = 86.7%
+        XCTAssertEqual(stats.retentionPct, 86.7, accuracy: 0.1)
         XCTAssertEqual(stats.totalReviews, 30)
     }
 
@@ -108,16 +319,24 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(lvl.progressPct, 20)
     }
 
-    // MARK: - TracksData Completeness Parity
+    // MARK: - TracksData Completeness & Parity
 
-    func testAllFourTracksDatasetCompleteness() {
+    func testAllFourTracksDatasetCompletenessAndLiveMetricDefaults() {
         XCTAssertEqual(TracksData.grammarPoints.count, 16)
         XCTAssertEqual(TracksData.defaultSavedIds.count, 4)
         XCTAssertEqual(TracksData.initialNotifications.count, 4)
         XCTAssertEqual(TracksData.initialStudyHistory.count, 3)
 
         for track in TrackKey.allCases {
-            XCTAssertNotNil(TracksData.trackMeta[track])
+            let meta = TracksData.trackMeta[track]
+            XCTAssertNotNil(meta)
+            // Hardcoded demo counts were zeroed so views use live AppStore.trackStats
+            XCTAssertEqual(meta?.pendingCount, 0)
+            XCTAssertEqual(meta?.masteredCount, 0)
+            XCTAssertEqual(meta?.deckLearnedSummary, "")
+            XCTAssertEqual(meta?.statsPassed, "0")
+            XCTAssertEqual(meta?.statsPending, "0")
+
             XCTAssertFalse((TracksData.flashcardsByTrack[track] ?? []).isEmpty)
             XCTAssertFalse((TracksData.srsItemsByTrack[track] ?? []).isEmpty)
             XCTAssertFalse((TracksData.quizzesByTrack[track]?.daily ?? []).isEmpty)
@@ -129,14 +348,233 @@ final class CatLearnParityTests: XCTestCase {
         }
     }
 
-    // MARK: - AppStore State & Persistence Parity
+    func testAllSixteenGrammarPointsHaveMatchingSRSPrompts() {
+        let allGrammarIds = Set(TracksData.grammarPoints.map(\.id))
+        XCTAssertEqual(allGrammarIds.count, 16)
 
-    func testAppStoreNavigationAndMutationsPersistAndReset() {
-        let suiteName = "catlearn.test.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        var coveredGrammarIds = Set<String>()
+        for track in TrackKey.allCases {
+            let trackGrammarIds = Set(TracksData.grammarPoints.filter { $0.track == track }.map(\.id))
+            let promptItems = TracksData.srsItemsByTrack[track] ?? []
+            let promptGrammarIds = Set(promptItems.map(\.grammarId))
 
-        let store = AppStore(defaults: defaults)
+            XCTAssertEqual(promptGrammarIds, trackGrammarIds, "Track \(track.rawValue) SRS prompts must cover every grammar point")
+            for item in promptItems {
+                XCTAssertFalse(item.blank.isEmpty)
+                XCTAssertFalse(item.en.isEmpty)
+                XCTAssertFalse(item.speech.isEmpty)
+                coveredGrammarIds.insert(item.grammarId)
+            }
+        }
+        XCTAssertEqual(coveredGrammarIds, allGrammarIds)
+    }
+
+    func testAllFourTracksHaveDistinctSectionQuizzes() {
+        var allVerbsPrompts = Set<String>()
+        var allParticlesPrompts = Set<String>()
+        var allNuancePrompts = Set<String>()
+
+        for track in TrackKey.allCases {
+            guard let sq = TracksData.quizzesByTrack[track]?.sectionQuizzes else {
+                XCTFail("Missing sectionQuizzes for \(track.rawValue)")
+                continue
+            }
+            XCTAssertEqual(sq.verbs.count, 3)
+            XCTAssertEqual(sq.particles.count, 3)
+            XCTAssertEqual(sq.nuance.count, 3)
+
+            let verbsPrompts = Set(sq.verbs.map(\.prompt))
+            let particlesPrompts = Set(sq.particles.map(\.prompt))
+            let nuancePrompts = Set(sq.nuance.map(\.prompt))
+
+            XCTAssertEqual(verbsPrompts.count, 3)
+            XCTAssertEqual(particlesPrompts.count, 3)
+            XCTAssertEqual(nuancePrompts.count, 3)
+
+            // Sections within the same track must be distinct
+            XCTAssertTrue(verbsPrompts.isDisjoint(with: particlesPrompts))
+            XCTAssertTrue(verbsPrompts.isDisjoint(with: nuancePrompts))
+            XCTAssertTrue(particlesPrompts.isDisjoint(with: nuancePrompts))
+
+            for q in sq.verbs + sq.particles + sq.nuance {
+                XCTAssertFalse(q.options.isEmpty)
+                XCTAssertTrue(q.answer >= 0 && q.answer < q.options.count)
+            }
+
+            // Prompts across tracks must be distinct
+            XCTAssertTrue(allVerbsPrompts.isDisjoint(with: verbsPrompts))
+            XCTAssertTrue(allParticlesPrompts.isDisjoint(with: particlesPrompts))
+            XCTAssertTrue(allNuancePrompts.isDisjoint(with: nuancePrompts))
+
+            allVerbsPrompts.formUnion(verbsPrompts)
+            allParticlesPrompts.formUnion(particlesPrompts)
+            allNuancePrompts.formUnion(nuancePrompts)
+        }
+
+        XCTAssertEqual(allVerbsPrompts.count, 12)
+        XCTAssertEqual(allParticlesPrompts.count, 12)
+        XCTAssertEqual(allNuancePrompts.count, 12)
+    }
+
+    // MARK: - SQLiteDatabase Persistence, Migration & Multi-Profile Isolation
+
+    func testSQLiteDatabasePersistenceAcrossReopen() throws {
+        let env = makeTempDBEnvironment(prefix: "sqlite-persist")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        do {
+            let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+            _ = try db.updateProfile("default", learnerName: "Hana", activeTrack: .hsk, dailyGoalMinutes: 35)
+            _ = try db.recordSRSReview(profileId: "default", grammarId: "hsk-budan", rating: .good)
+            _ = try db.markNewsRead(profileId: "default", articleId: "news-hsk-1", track: .hsk)
+            _ = try db.recordQuizAttempt(profileId: "default", track: .hsk, quizKey: "daily", title: "HSK Daily", score: 2, total: 2, durationSec: 45)
+            _ = try db.recordWritingPractice(profileId: "default", track: .hsk, charKey: "hsk:把", strokeCount: 7, label: "把")
+            _ = try db.recordListeningProgress(profileId: "default", track: .hsk, episodeId: "listen-hsk-1", comprehensionPassed: true, selectedAnswer: 0, shadowScore: 91, title: "Train")
+            try db.replaceChatMessages(profileId: "default", defaultTrack: .hsk, messages: [
+                ChatMessage(id: "msg-1", sender: "You", text: "Explain 把", isUser: true, track: .hsk)
+            ])
+        }
+
+        let reopened = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let snap = try reopened.getBootstrap(profileId: "default")
+        XCTAssertEqual(snap.profile.learnerName, "Hana")
+        XCTAssertEqual(snap.profile.activeTrack, .hsk)
+        XCTAssertEqual(snap.profile.dailyGoalMinutes, 35)
+        XCTAssertEqual(snap.grammarProgress["hsk-budan"]?.srsStageNum, 6)
+        XCTAssertTrue(snap.readNewsIds.contains("news-hsk-1"))
+        XCTAssertEqual(snap.quizBestScores["hsk:daily"]?.bestPct, 100)
+        XCTAssertEqual(snap.practicedCharDetails.first?.charKey, "hsk:把")
+        XCTAssertEqual(snap.practicedCharDetails.first?.strokeCount, 7)
+        XCTAssertEqual(snap.listeningProgress.first?.bestShadowScore, 91)
+        XCTAssertEqual(snap.chatMessages.count, 1)
+        XCTAssertEqual(snap.chatMessages.first?.text, "Explain 把")
+    }
+
+    func testSQLiteDatabaseUserDefaultsMigrationIsOneTime() throws {
+        let env = makeTempDBEnvironment(prefix: "sqlite-migrate")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        env.defaults.set("Mika", forKey: AppStore.StorageKey.learnerName)
+        env.defaults.set(TrackKey.topik.rawValue, forKey: AppStore.StorageKey.activeTrack)
+        env.defaults.set(true, forKey: AppStore.StorageKey.darkMode)
+        env.defaults.set(550, forKey: AppStore.StorageKey.xpEarned)
+        env.defaults.set(12, forKey: AppStore.StorageKey.reviewsToday)
+        env.defaults.set(9, forKey: AppStore.StorageKey.streakDays)
+        env.defaults.set(false, forKey: AppStore.StorageKey.isFreshStart)
+
+        let legacyProgress: [String: GrammarProgressEntry] = [
+            "topik-barame": GrammarProgressEntry(
+                srsStageNum: 5,
+                srsStage: "SRS Stage 5",
+                score: 84,
+                status: .pending,
+                reviewsCount: 10,
+                correctCount: 8,
+                lastReviewedAt: "2026-12-08T10:00:00.000Z",
+                dueAt: "2026-12-10T10:00:00.000Z",
+                nextDueLabel: "2d"
+            )
+        ]
+        env.defaults.set(try JSONEncoder().encode(legacyProgress), forKey: AppStore.StorageKey.grammarProgress)
+        env.defaults.set(try JSONEncoder().encode(["topik-barame"]), forKey: AppStore.StorageKey.savedGrammarIds)
+        env.defaults.set(try JSONEncoder().encode(["topik:가"]), forKey: AppStore.StorageKey.practicedChars)
+
+        do {
+            let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+            let snap = try db.getBootstrap(profileId: "default")
+            XCTAssertEqual(snap.profile.learnerName, "Mika")
+            XCTAssertEqual(snap.profile.activeTrack, .topik)
+            XCTAssertTrue(snap.profile.darkMode)
+            XCTAssertEqual(snap.profile.xpEarned, 550)
+            XCTAssertEqual(snap.profile.reviewsCompletedToday, 12)
+            XCTAssertEqual(snap.profile.streakDays, 9)
+            XCTAssertEqual(snap.grammarProgress["topik-barame"]?.correctCount, 8)
+            XCTAssertEqual(snap.savedGrammarIds, ["topik-barame"])
+            XCTAssertEqual(snap.practicedChars, ["topik:가"])
+
+            // Mutate SQLite directly and change UserDefaults; reopening must not re-migrate
+            _ = try db.updateProfile("default", learnerName: "MikaUpdated")
+        }
+
+        env.defaults.set("OldNameShouldBeIgnored", forKey: AppStore.StorageKey.learnerName)
+        let reopened = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let snap2 = try reopened.getBootstrap(profileId: "default")
+        XCTAssertEqual(snap2.profile.learnerName, "MikaUpdated")
+    }
+
+    func testMultiProfileIsolationAndSwitching() throws {
+        let env = makeTempDBEnvironment(prefix: "sqlite-profiles")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+
+        XCTAssertEqual(store.activeProfileId, "default")
+        let initialDefaultXP = store.xpEarned
+        let initialDefaultSavedCount = store.savedGrammarIds.count
+
+        let created = store.createProfile(
+            learnerName: "Alice",
+            activeTrack: .toeic,
+            dailyGoalMinutes: 30,
+            translationLang: .vietnamese,
+            freshStart: true
+        )
+        XCTAssertNotNil(created)
+        XCTAssertEqual(store.profiles.count, 2)
+        XCTAssertEqual(store.activeProfileId, created?.id)
+        XCTAssertEqual(store.learnerName, "Alice")
+        XCTAssertEqual(store.activeTrack, .toeic)
+        XCTAssertEqual(store.xpEarned, 0)
+        XCTAssertTrue(store.isFreshStart)
+
+        // Mutate Alice's profile
+        store.addCustomFlashcard(
+            track: .toeic,
+            lang: "en-US",
+            stage: "TOEIC 750",
+            pattern: "Allocate",
+            pos: "Verb",
+            meaning: "Distribute",
+            nuance: "Budget",
+            jp: "Allocate funds",
+            en: "Distribute resources"
+        )
+        _ = store.markNewsRead("news-toeic-1", track: .toeic, title: "Q4 Earnings")
+        _ = store.recordSRSReview(grammarId: "toeic-inspite", rating: .good)
+        XCTAssertEqual(store.customFlashcards.count, 1)
+        XCTAssertEqual(store.readNewsIds, ["news-toeic-1"])
+        XCTAssertEqual(store.xpEarned, 30)
+
+        // Switch back to default profile — must be completely isolated from Alice's edits
+        store.switchProfile("default")
+        XCTAssertEqual(store.activeProfileId, "default")
+        XCTAssertEqual(store.learnerName, "Kenji")
+        XCTAssertEqual(store.activeTrack, .jlpt)
+        XCTAssertEqual(store.xpEarned, initialDefaultXP)
+        XCTAssertEqual(store.savedGrammarIds.count, initialDefaultSavedCount)
+        XCTAssertTrue(store.customFlashcards.isEmpty)
+        XCTAssertTrue(store.readNewsIds.isEmpty)
+        XCTAssertNil(store.grammarProgress["toeic-inspite"])
+
+        // Switch back to Alice and reopen DB to confirm isolation persisted
+        store.switchProfile(created!.id)
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reloaded = AppStore(defaults: env.defaults, database: db2)
+        XCTAssertEqual(reloaded.activeProfileId, created!.id)
+        XCTAssertEqual(reloaded.learnerName, "Alice")
+        XCTAssertEqual(reloaded.customFlashcards.count, 1)
+        XCTAssertEqual(reloaded.readNewsIds, ["news-toeic-1"])
+    }
+
+    // MARK: - AppStore Core Flows & Persistence Parity
+
+    func testAppStoreNavigationAndMutationsPersistAndReset() throws {
+        let env = makeTempDBEnvironment(prefix: "store-reset")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
         XCTAssertEqual(store.route, .review)
         XCTAssertFalse(store.canGoBack)
 
@@ -184,6 +622,11 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertTrue(store.studyHistory.isEmpty)
         XCTAssertTrue(store.savedGrammarIds.isEmpty)
         XCTAssertTrue(store.notifications.isEmpty)
+        XCTAssertTrue(store.readNewsIds.isEmpty)
+        XCTAssertTrue(store.quizAttempts.isEmpty)
+        XCTAssertTrue(store.quizBestScores.isEmpty)
+        XCTAssertTrue(store.practicedChars.isEmpty)
+        XCTAssertTrue(store.listeningProgress.isEmpty)
         XCTAssertEqual(store.weeklyCheckins, Array(repeating: false, count: 7))
         XCTAssertEqual(store.activeTrack, .jlpt)
         XCTAssertTrue(store.grammarPoints.allSatisfy { $0.srsStageNum == 1 && $0.score == 0 && $0.status == .pending })
@@ -192,8 +635,9 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(store.geminiAPIKey, "AIza-test-key")
         XCTAssertEqual(store.elevenLabsAPIKey, "sk-test-11labs")
 
-        // Persists across AppStore re-instantiation
-        let reloaded = AppStore(defaults: defaults)
+        // Persists across SQLite re-open & AppStore re-instantiation
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reloaded = AppStore(defaults: env.defaults, database: db2)
         XCTAssertTrue(reloaded.isFreshStart)
         XCTAssertEqual(reloaded.xpEarned, 0)
         XCTAssertEqual(reloaded.reviewsCompletedToday, 0)
@@ -204,19 +648,276 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertTrue(reloaded.grammarPoints.allSatisfy { $0.srsStageNum == 1 && $0.score == 0 })
     }
 
-    func testGeminiAndElevenLabsAPIConfigPersistence() {
-        let suiteName = "catlearn.api.test.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+    func testAppStoreSRSNewsWritingQuizzesListeningAndFlashcards() throws {
+        let env = makeTempDBEnvironment(prefix: "store-flows")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
 
-        let store = AppStore(defaults: defaults)
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+        let startXP = store.xpEarned
+        let startReviews = store.reviewsCompletedToday
+
+        // 1. recordSRSReview updates progress, due list, stats, XP, and reviews count
+        let srsResult = store.recordSRSReview(grammarId: "jlpt-zaru", rating: .good)
+        XCTAssertEqual(srsResult?.srsStageNum, 5)
+        XCTAssertEqual(store.xpEarned, startXP + 15)
+        XCTAssertEqual(store.reviewsCompletedToday, startReviews + 1)
+        XCTAssertFalse(store.dueGrammarPoints(for: .jlpt).contains { $0.id == "jlpt-zaru" })
+        XCTAssertGreaterThan(store.stats(for: .jlpt).totalReviews, 0)
+
+        // 2. markNewsRead idempotency (+15 XP only once)
+        let xpBeforeNews = store.xpEarned
+        let firstRead = store.markNewsRead("news-jlpt-1", track: .jlpt, title: "Railways")
+        XCTAssertFalse(firstRead.alreadyRead)
+        XCTAssertEqual(firstRead.xpDelta, 15)
+        XCTAssertEqual(store.xpEarned, xpBeforeNews + 15)
+        XCTAssertEqual(store.readNewsIds, ["news-jlpt-1"])
+
+        let secondRead = store.markNewsRead("news-jlpt-1", track: .jlpt, title: "Railways")
+        XCTAssertTrue(secondRead.alreadyRead)
+        XCTAssertEqual(secondRead.xpDelta, 0)
+        XCTAssertEqual(store.xpEarned, xpBeforeNews + 15)
+        XCTAssertEqual(store.readNewsIds.count, 1)
+
+        // 3. markCharPracticed zero-stroke guard
+        let xpBeforeWriting = store.xpEarned
+        store.markCharPracticed("jlpt:漢", strokeCount: 0, track: .jlpt, label: "漢")
+        XCTAssertFalse(store.practicedChars.contains("jlpt:漢"))
+        XCTAssertEqual(store.xpEarned, xpBeforeWriting)
+
+        store.markCharPracticed("jlpt:漢", strokeCount: -3, track: .jlpt, label: "漢")
+        XCTAssertFalse(store.practicedChars.contains("jlpt:漢"))
+        XCTAssertEqual(store.xpEarned, xpBeforeWriting)
+
+        store.markCharPracticed("jlpt:漢", strokeCount: 6, track: .jlpt, label: "漢")
+        XCTAssertTrue(store.practicedChars.contains("jlpt:漢"))
+        XCTAssertEqual(store.practicedCharDetails.first(where: { $0.charKey == "jlpt:漢" })?.strokeCount, 6)
+        XCTAssertEqual(store.xpEarned, xpBeforeWriting + 15)
+
+        // Re-practicing with more strokes updates strokeCount without duplicate XP
+        store.markCharPracticed("jlpt:漢", strokeCount: 10, track: .jlpt, label: "漢")
+        XCTAssertEqual(store.practicedCharDetails.first(where: { $0.charKey == "jlpt:漢" })?.strokeCount, 10)
+        XCTAssertEqual(store.xpEarned, xpBeforeWriting + 15)
+
+        // 4. recordQuizAttempt & quizBestScores
+        let attempt1 = store.recordQuizAttempt(track: .jlpt, quizKey: "daily", title: "Daily Test", score: 2, total: 3, durationSec: 40)
+        XCTAssertEqual(attempt1?.pct, 67)
+        XCTAssertEqual(store.quizBestScores["jlpt:daily"]?.bestPct, 67)
+        XCTAssertEqual(store.quizBestScores["jlpt:daily"]?.attempts, 1)
+
+        _ = store.recordQuizAttempt(track: .jlpt, quizKey: "daily", title: "Daily Test", score: 3, total: 3, durationSec: 35)
+        XCTAssertEqual(store.quizBestScores["jlpt:daily"]?.bestPct, 100)
+        XCTAssertEqual(store.quizBestScores["jlpt:daily"]?.bestScore, 3)
+        XCTAssertEqual(store.quizBestScores["jlpt:daily"]?.attempts, 2)
+
+        // Subsequent lower score preserves bestPct while incrementing attempts
+        _ = store.recordQuizAttempt(track: .jlpt, quizKey: "daily", title: "Daily Test", score: 1, total: 3, durationSec: 30)
+        XCTAssertEqual(store.quizBestScores["jlpt:daily"]?.bestPct, 100)
+        XCTAssertEqual(store.quizBestScores["jlpt:daily"]?.attempts, 3)
+        XCTAssertEqual(store.quizAttempts.count, 3)
+
+        // 5. recordListeningProgress
+        let listen1 = store.recordListeningProgress(
+            track: .jlpt,
+            episodeId: "ep-1",
+            comprehensionPassed: true,
+            selectedAnswer: 1,
+            shadowScore: nil,
+            title: "Station"
+        )
+        XCTAssertEqual(listen1?.xpDelta, 20)
+        XCTAssertEqual(listen1?.progress.comprehensionPassed, true)
+        XCTAssertEqual(listen1?.progress.attemptsCount, 1)
+
+        let listen2 = store.recordListeningProgress(
+            track: .jlpt,
+            episodeId: "ep-1",
+            comprehensionPassed: true,
+            selectedAnswer: 1,
+            shadowScore: 88,
+            title: "Station"
+        )
+        XCTAssertEqual(listen2?.xpDelta, 15)
+        XCTAssertEqual(listen2?.progress.bestShadowScore, 88)
+        XCTAssertEqual(listen2?.progress.attemptsCount, 2)
+
+        let listen3 = store.recordListeningProgress(
+            track: .jlpt,
+            episodeId: "ep-1",
+            comprehensionPassed: true,
+            selectedAnswer: 1,
+            shadowScore: 65,
+            title: "Station"
+        )
+        XCTAssertEqual(listen3?.xpDelta, 0)
+        XCTAssertEqual(listen3?.progress.bestShadowScore, 88)
+        XCTAssertEqual(listen3?.progress.attemptsCount, 3)
+
+        // 6. updateCustomFlashcard & reviewCustomFlashcard
+        store.addCustomFlashcard(
+            track: .jlpt,
+            lang: "ja-JP",
+            stage: "N3",
+            pattern: "〜ばかりに",
+            pos: "Phrase",
+            meaning: "Just because",
+            nuance: "Negative result",
+            jp: "雨ばかりに",
+            en: "Just because of rain"
+        )
+        let cardId = try XCTUnwrap(store.customFlashcards.first?.id)
+        let editedCard = store.updateCustomFlashcard(
+            id: cardId,
+            track: .toeic,
+            stage: "TOEIC 750",
+            pattern: "Contingent on",
+            meaning: "Dependent on"
+        )
+        XCTAssertEqual(editedCard?.track, .toeic)
+        XCTAssertEqual(editedCard?.lang, "en-US")
+        XCTAssertEqual(editedCard?.pattern, "Contingent on")
+        XCTAssertEqual(editedCard?.meaning, "Dependent on")
+
+        let reviewedCard = store.reviewCustomFlashcard(id: cardId, rating: .good)
+        XCTAssertEqual(reviewedCard?.srsStageNum, 2)
+        XCTAssertEqual(reviewedCard?.reviewsCount, 1)
+        XCTAssertEqual(reviewedCard?.correctCount, 1)
+        XCTAssertNotNil(reviewedCard?.dueAt)
+
+        // 7. deleteCustomNews & deleteCustomQuiz
+        let customArticle = NewsArticle(
+            id: "custom-news-1",
+            track: .jlpt,
+            lang: "ja-JP",
+            badge: "AI Read",
+            date: "Today",
+            readTime: "1 min",
+            titleSegments: [NewsSegment(text: "テスト")],
+            paragraphs: [[NewsSegment(text: "例文")]],
+            translation: "Sample",
+            speech: "例文",
+            grammarIds: [],
+            isCustom: true
+        )
+        store.addCustomNews(customArticle)
+        XCTAssertEqual(store.customNews.count, 1)
+        store.deleteCustomNews("custom-news-1")
+        XCTAssertTrue(store.customNews.isEmpty)
+
+        store.addCustomQuiz(
+            track: .jlpt,
+            questions: [
+                QuizQuestion(cat: "Custom", prompt: "Q1", en: "E1", options: ["A", "B"], answer: 0)
+            ],
+            title: "Custom Set 1"
+        )
+        XCTAssertEqual(store.customQuizSets.count, 1)
+        XCTAssertEqual(store.customQuizzes[.jlpt]?.count, 1)
+        let quizSetId = try XCTUnwrap(store.customQuizSets.first?.id)
+        store.deleteCustomQuiz(quizSetId)
+        XCTAssertTrue(store.customQuizSets.isEmpty)
+        XCTAssertTrue((store.customQuizzes[.jlpt] ?? []).isEmpty)
+
+        // 8. clearChatMessages (track-scoped and full clear)
+        store.chatMessages = [
+            ChatMessage(id: "c-jlpt", sender: "You", text: "JLPT question", isUser: true, track: .jlpt),
+            ChatMessage(id: "c-toeic", sender: "You", text: "TOEIC question", isUser: true, track: .toeic),
+        ]
+        store.clearChatMessages(track: .jlpt)
+        XCTAssertEqual(store.chatMessages.count, 1)
+        XCTAssertEqual(store.chatMessages.first?.id, "c-toeic")
+
+        store.clearChatMessages(track: nil)
+        XCTAssertEqual(store.chatMessages.count, 1)
+        XCTAssertEqual(store.chatMessages.first?.id, "welcome")
+    }
+
+    func testExportAndImportProgressJSONRoundTrip() throws {
+        let env1 = makeTempDBEnvironment(prefix: "store-export")
+        let env2 = makeTempDBEnvironment(prefix: "store-import")
+        defer {
+            cleanupTempDBEnvironment(tempDir: env1.tempDir, suiteName: env1.suiteName)
+            cleanupTempDBEnvironment(tempDir: env2.tempDir, suiteName: env2.suiteName)
+        }
+
+        let db1 = try SQLiteDatabase(path: env1.dbPath, migrationDefaults: env1.defaults)
+        let source = AppStore(defaults: env1.defaults, database: db1)
+
+        source.setLearnerName("Sora")
+        source.setActiveTrack(.topik)
+        source.setDarkMode(true)
+        source.setDailyGoalMinutes(40)
+        _ = source.recordSRSReview(grammarId: "topik-barame", rating: .easy)
+        _ = source.toggleSavedGrammar("topik-ppunman")
+        source.addCustomFlashcard(
+            track: .topik,
+            lang: "ko-KR",
+            stage: "TOPIK II",
+            pattern: "-기 마련이다",
+            pos: "Ending",
+            meaning: "Bound to",
+            nuance: "Natural tendency",
+            jp: "노력하면 성공하기 마련이다.",
+            en: "If you work hard, you are bound to succeed."
+        )
+        _ = source.markNewsRead("news-topik-1", track: .topik, title: "Seoul Transit")
+        _ = source.recordQuizAttempt(track: .topik, quizKey: "verbs", title: "Verb Endings", score: 3, total: 3, durationSec: 50)
+        _ = source.recordListeningProgress(track: .topik, episodeId: "topik-ep-1", comprehensionPassed: true, selectedAnswer: 0, shadowScore: 93, title: "Weather")
+        source.markCharPracticed("topik:한", strokeCount: 4, track: .topik, label: "한")
+        source.addCustomQuiz(
+            track: .topik,
+            questions: [QuizQuestion(cat: "TOPIK", prompt: "P", en: "E", options: ["1", "2"], answer: 1)],
+            title: "TOPIK Custom"
+        )
+        source.chatMessages = [
+            ChatMessage(id: "chat-1", sender: "You", text: "Explain -는 바람에", isUser: true, track: .topik)
+        ]
+
+        let exportedJSON = source.exportProgressJSON()
+        XCTAssertTrue(exportedJSON.contains("\"Sora\""))
+
+        let db2 = try SQLiteDatabase(path: env2.dbPath, migrationDefaults: env2.defaults)
+        let dest = AppStore(defaults: env2.defaults, database: db2)
+
+        // Invalid inputs fail cleanly
+        XCTAssertFalse(dest.importProgressJSON("").ok)
+        XCTAssertFalse(dest.importProgressJSON("{not-valid-json").ok)
+
+        let res = dest.importProgressJSON(exportedJSON)
+        XCTAssertTrue(res.ok, res.error ?? "Expected import to succeed")
+        XCTAssertNil(res.error)
+
+        XCTAssertEqual(dest.learnerName, "Sora")
+        XCTAssertEqual(dest.activeTrack, .topik)
+        XCTAssertTrue(dest.darkMode)
+        XCTAssertEqual(dest.dailyGoalMinutes, 40)
+        XCTAssertEqual(dest.xpEarned, source.xpEarned)
+        XCTAssertEqual(dest.grammarProgress["topik-barame"]?.srsStageNum, 5)
+        XCTAssertTrue(dest.savedGrammarIds.contains("topik-ppunman"))
+        XCTAssertEqual(dest.customFlashcards.count, 1)
+        XCTAssertEqual(dest.customFlashcards.first?.pattern, "-기 마련이다")
+        XCTAssertEqual(dest.readNewsIds, ["news-topik-1"])
+        XCTAssertEqual(dest.quizBestScores["topik:verbs"]?.bestPct, 100)
+        XCTAssertEqual(dest.listeningProgress.first?.bestShadowScore, 93)
+        XCTAssertEqual(dest.practicedCharDetails.first?.strokeCount, 4)
+        XCTAssertEqual(dest.customQuizSets.first?.title, "TOPIK Custom")
+        XCTAssertEqual(dest.chatMessages.first?.text, "Explain -는 바람에")
+    }
+
+    func testGeminiAndElevenLabsAPIConfigPersistence() throws {
+        let env = makeTempDBEnvironment(prefix: "store-api")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db1 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db1)
         store.geminiAPIKey = "AIzaTest123"
         store.geminiModel = "gemini-2.5-pro"
         store.elevenLabsAPIKey = "sk_11labs_456"
         store.elevenLabsVoiceId = "voice_abc"
         store.elevenLabsModel = "eleven_turbo_v2_5"
 
-        let reloaded = AppStore(defaults: defaults)
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reloaded = AppStore(defaults: env.defaults, database: db2)
         XCTAssertEqual(reloaded.geminiAPIKey, "AIzaTest123")
         XCTAssertEqual(reloaded.geminiModel, "gemini-2.5-pro")
         XCTAssertEqual(reloaded.elevenLabsAPIKey, "sk_11labs_456")

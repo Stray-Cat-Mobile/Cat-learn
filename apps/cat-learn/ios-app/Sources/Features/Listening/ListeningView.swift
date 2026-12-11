@@ -2,7 +2,6 @@
 // Evidence: apps/Cat-learn/src/views/ListeningView.tsx
 
 import SwiftUI
-import Combine
 
 private let speedOptions: [Double] = [0.75, 1.0, 1.25]
 
@@ -10,17 +9,20 @@ public struct ListeningView: View {
     @ObservedObject var store: AppStore
     let palette: TrackPalette
 
+    @ObservedObject private var speechService = SpeechSynthesizerService.shared
     @StateObject private var recorder = ShadowingSpeechRecorder()
 
     @State private var episodeIdx: Int = 0
     @State private var speedIdx: Int = 1
     @State private var showTranscript: Bool = false
     @State private var selectedOptIdx: Int? = nil
-    @State private var isPlaying: Bool = false
-    @State private var progressPct: Double = 32
-    @State private var shadowFeedback: String = "Tap mic to record and check pitch & pace"
+    @State private var didFinishDialogue: Bool = false
+    @State private var lastDurationSeconds: Double = 0.0
 
-    private let playTimer = Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()
+    @State private var shadowFeedback: String = "Tap mic to record and check pronunciation match"
+    @State private var shadowError: String? = nil
+    @State private var showTypedFallback: Bool = false
+    @State private var typedShadow: String = ""
 
     private var meta: TrackMeta { store.currentTrackMeta }
 
@@ -32,13 +34,45 @@ public struct ListeningView: View {
         exercises[min(episodeIdx, max(0, exercises.count - 1))]
     }
 
+    private var episodeId: String {
+        "\(store.activeTrack.rawValue)-ep-\(episodeIdx)"
+    }
+
+    private var savedProgress: ListeningProgress? {
+        store.listeningProgress.first {
+            $0.track == store.activeTrack && $0.episodeId == episodeId
+        }
+    }
+
     private var speed: Double {
         speedOptions[speedIdx % speedOptions.count]
     }
 
+    private var dialogueTag: String {
+        "dialogue-\(episodeId)"
+    }
+
+    private var isDialoguePlaying: Bool {
+        speechService.isPlaying && speechService.activeUtteranceTag == dialogueTag
+    }
+
+    private var currentProgress: Double {
+        if isDialoguePlaying {
+            return min(1.0, max(0.0, speechService.playbackProgress))
+        }
+        return didFinishDialogue ? 1.0 : 0.0
+    }
+
     private var elapsedLabel: String {
-        let secs = Int(((progressPct / 100.0) * 14.0).rounded())
-        return String(format: "0:%02d", secs)
+        let secs = isDialoguePlaying
+            ? speechService.elapsedSeconds
+            : (didFinishDialogue ? lastDurationSeconds : 0.0)
+        return formatTime(secs)
+    }
+
+    private var durationLabel: String {
+        let dur = isDialoguePlaying ? speechService.estimatedDurationSeconds : lastDurationSeconds
+        return dur > 0 ? formatTime(dur) : "--:--"
     }
 
     public var body: some View {
@@ -76,6 +110,9 @@ public struct ListeningView: View {
                 .accessibilityLabel("Toggle playback speed")
             }
         }
+        .onAppear {
+            syncSavedEpisodeState()
+        }
         .onChange(of: store.activeTrack) { _ in
             episodeIdx = 0
             resetEpisodeState()
@@ -83,22 +120,18 @@ public struct ListeningView: View {
         .onChange(of: episodeIdx) { _ in
             resetEpisodeState()
         }
-        .onDisappear {
-            SpeechSynthesizerService.shared.stop()
-            if recorder.isRecording {
-                recorder.stop()
+        .onChange(of: store.activeProfileId) { _ in
+            resetEpisodeState()
+        }
+        .onChange(of: speechService.estimatedDurationSeconds) { newDuration in
+            if isDialoguePlaying && newDuration > 0 {
+                lastDurationSeconds = newDuration
             }
         }
-        .onReceive(playTimer) { _ in
-            guard isPlaying else { return }
-            let durationMs = 6500.0 / speed
-            let stepMs = 150.0
-            let inc = (100.0 * stepMs) / durationMs
-            if progressPct + inc >= 100.0 {
-                progressPct = 100.0
-                isPlaying = false
-            } else {
-                progressPct += inc
+        .onDisappear {
+            speechService.stop()
+            if recorder.isRecording {
+                recorder.stop()
             }
         }
     }
@@ -107,16 +140,28 @@ public struct ListeningView: View {
         HStack(spacing: 4) {
             ForEach(Array(exercises.enumerated()), id: \.element.id) { idx, ex in
                 let active = episodeIdx == idx
+                let epId = "\(store.activeTrack.rawValue)-ep-\(idx)"
+                let epPassed = store.listeningProgress.first(where: {
+                    $0.track == store.activeTrack && $0.episodeId == epId
+                })?.comprehensionPassed ?? false
                 Button {
                     episodeIdx = idx
                 } label: {
-                    Text(ex.topic)
-                        .font(CatFont.labelSm)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .foregroundColor(active ? palette.ink : palette.ink2)
-                        .background(Capsule().fill(active ? palette.surface : Color.clear))
+                    HStack(spacing: 5) {
+                        Text(ex.topic)
+                            .font(CatFont.labelSm)
+                            .lineLimit(1)
+                        if epPassed {
+                            Circle()
+                                .fill(palette.success)
+                                .frame(width: 7, height: 7)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .padding(.horizontal, 6)
+                    .foregroundColor(active ? palette.ink : palette.ink2)
+                    .background(Capsule().fill(active ? palette.surface : Color.clear))
                 }
                 .buttonStyle(PressScaleButtonStyle())
             }
@@ -131,42 +176,66 @@ public struct ListeningView: View {
 
     private var audioPlayerCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            HStack(spacing: 6) {
                 Text(exercise.badge)
                     .font(CatFont.labelSm)
                     .foregroundColor(palette.onSecondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(palette.secondary))
-                Spacer()
+                    .lineLimit(1)
+
+                if savedProgress?.comprehensionPassed == true {
+                    Text("Passed ✓")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(palette.onSuccess)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(palette.success))
+                        .lineLimit(1)
+                }
+
+                if let best = savedProgress?.bestShadowScore, best > 0 {
+                    Text("Best: \(best)%")
+                        .font(CatFont.labelSm)
+                        .monospacedDigit()
+                        .foregroundColor(palette.onPrimarySoft)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(palette.primarySoft))
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
                 Text(exercise.topic)
                     .font(CatFont.labelSm)
                     .foregroundColor(palette.ink2)
+                    .lineLimit(1)
             }
 
             HStack(spacing: 12) {
                 Button {
                     handlePlayToggle()
                 } label: {
-                    Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                    Image(systemName: isDialoguePlaying ? "stop.fill" : "play.fill")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(palette.onPrimary)
                         .frame(width: 48, height: 48)
                         .background(Circle().fill(palette.primary))
                 }
                 .buttonStyle(PressScaleButtonStyle())
-                .accessibilityLabel(isPlaying ? "Stop dialogue" : "Play dialogue")
+                .accessibilityLabel(isDialoguePlaying ? "Stop dialogue" : "Play dialogue")
 
                 VStack(spacing: 6) {
                     ProgressBarView(
-                        progress: min(1.0, max(0.04, progressPct / 100.0)),
+                        progress: currentProgress,
                         palette: palette,
                         height: 8
                     )
                     HStack {
                         Text(elapsedLabel)
                         Spacer()
-                        Text("0:14")
+                        Text(durationLabel)
                     }
                     .font(CatFont.labelSm)
                     .monospacedDigit()
@@ -175,6 +244,12 @@ public struct ListeningView: View {
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
+
+            if let playbackError = speechService.lastError, !playbackError.isEmpty {
+                Text(playbackError)
+                    .font(CatFont.bodySm)
+                    .foregroundColor(palette.danger)
+            }
 
             Button {
                 showTranscript.toggle()
@@ -210,9 +285,18 @@ public struct ListeningView: View {
 
     private var comprehensionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Comprehension Check")
-                .font(CatFont.headlineSm)
-                .foregroundColor(palette.ink)
+            HStack {
+                Text("Comprehension Check")
+                    .font(CatFont.headlineSm)
+                    .foregroundColor(palette.ink)
+                Spacer()
+                if let attempts = savedProgress?.attemptsCount, attempts > 0 {
+                    Text("\(attempts) \(attempts == 1 ? "attempt" : "attempts")")
+                        .font(CatFont.labelSm)
+                        .monospacedDigit()
+                        .foregroundColor(palette.ink2)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 12) {
                 Text(exercise.q)
@@ -266,11 +350,13 @@ public struct ListeningView: View {
                     .foregroundColor(palette.ink)
                 Spacer()
                 Button {
-                    SpeechSynthesizerService.shared.speak(
+                    didFinishDialogue = false
+                    speechService.speak(
                         exercise.shadow,
                         lang: meta.langCode,
                         preset: store.voicePreset,
-                        rateOverride: speed
+                        rateOverride: speed,
+                        tag: "model-\(episodeId)"
                     )
                     store.showToast("Playing model phrase…")
                 } label: {
@@ -310,57 +396,151 @@ public struct ListeningView: View {
                     .font(CatFont.bodySm)
                     .foregroundColor(palette.ink2)
                     .multilineTextAlignment(.center)
+
+                if let err = shadowError, !err.isEmpty {
+                    Text(err)
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(palette.danger.opacity(0.1))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(palette.danger.opacity(0.3), lineWidth: 1)
+                                )
+                        )
+                }
+
+                Button {
+                    showTypedFallback.toggle()
+                } label: {
+                    Text(showTypedFallback ? "Hide typed shadowing check" : "Type shadowing check instead")
+                        .font(CatFont.labelSm)
+                        .underline()
+                        .foregroundColor(palette.primary)
+                }
+                .buttonStyle(.plain)
+
+                if showTypedFallback {
+                    VStack(spacing: 8) {
+                        TextField("Type the sentence you heard…", text: $typedShadow)
+                            .font(CatFont.bodySm)
+                            .foregroundColor(palette.ink)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(palette.surface2)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(palette.line, lineWidth: 1)
+                                    )
+                            )
+
+                        Button {
+                            handleTypedShadowSubmit()
+                        } label: {
+                            Text("Check Shadowing Match")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.onSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Capsule().fill(palette.secondary))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                    }
+                    .padding(.top, 2)
+                }
             }
             .frame(maxWidth: .infinity)
             .catCard(palette: palette, padding: 20)
         }
     }
 
+    private func formatTime(_ sec: Double) -> String {
+        let safe = max(0, Int(sec.rounded(.down)))
+        return String(format: "%d:%02d", safe / 60, safe % 60)
+    }
+
+    private func syncSavedEpisodeState() {
+        selectedOptIdx = savedProgress?.selectedAnswer
+        if let best = savedProgress?.bestShadowScore, best > 0 {
+            shadowFeedback = "Saved best match: \(best)% · Tap mic to beat your score"
+        } else {
+            shadowFeedback = "Tap mic to record and check pronunciation match"
+        }
+    }
+
     private func resetEpisodeState() {
-        selectedOptIdx = nil
-        showTranscript = false
-        isPlaying = false
-        progressPct = 32
+        speechService.stop()
         if recorder.isRecording {
             recorder.stop()
         }
-        shadowFeedback = "Tap mic to record and check pitch & pace"
+        showTranscript = false
+        didFinishDialogue = false
+        lastDurationSeconds = 0.0
+        shadowError = nil
+        typedShadow = ""
+        syncSavedEpisodeState()
     }
 
     private func handlePlayToggle() {
         store.haptic(.light)
-        if isPlaying {
-            SpeechSynthesizerService.shared.stop()
-            isPlaying = false
+        if isDialoguePlaying {
+            speechService.stop()
+            didFinishDialogue = false
             return
         }
-        isPlaying = true
-        progressPct = 8
-        SpeechSynthesizerService.shared.speak(
+        didFinishDialogue = false
+        lastDurationSeconds = 0.0
+        let started = speechService.speak(
             exercise.speech,
             lang: meta.langCode,
             preset: store.voicePreset,
-            rateOverride: speed
+            rateOverride: speed,
+            tag: dialogueTag,
+            onComplete: {
+                didFinishDialogue = true
+            }
         )
-        store.showToast("Playing \(meta.langCode) (\(speed)x)…")
+        if started {
+            if speechService.estimatedDurationSeconds > 0 {
+                lastDurationSeconds = speechService.estimatedDurationSeconds
+            }
+            store.showToast("Playing \(meta.langCode) (\(speed)x)…")
+        }
     }
 
     private func handleSelectOption(_ idx: Int) {
         selectedOptIdx = idx
         guard exercise.opts.indices.contains(idx) else { return }
-        if exercise.opts[idx].ok {
+        let passed = exercise.opts[idx].ok
+        let wasAlreadyPassed = savedProgress?.comprehensionPassed ?? false
+
+        if passed {
             store.haptic(.success)
-            store.addXP(10)
-            store.addStudyHistory(
-                track: store.activeTrack,
-                title: exercise.topic,
-                subtitle: "\(exercise.badge) · Comprehension passed",
-                xp: 10,
-                kind: .listening
-            )
-            store.showToast("Correct answer! +10 XP")
         } else {
             store.haptic(.error)
+        }
+
+        let res = store.recordListeningProgress(
+            track: store.activeTrack,
+            episodeId: episodeId,
+            comprehensionPassed: passed,
+            selectedAnswer: idx,
+            title: exercise.topic
+        )
+
+        if passed {
+            if let xp = res?.xpDelta, xp > 0 {
+                store.showToast("Correct answer! +\(xp) XP")
+            } else if !wasAlreadyPassed {
+                store.showToast("Correct answer! +20 XP")
+            } else {
+                store.showToast("Correct answer!")
+            }
         }
     }
 
@@ -371,20 +551,66 @@ public struct ListeningView: View {
             return
         }
 
+        shadowError = nil
         shadowFeedback = "Listening… speak the sentence aloud"
         recorder.start(langCode: meta.langCode) { transcript in
             let cleaned = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cleaned.isEmpty {
-                let pct = SRSEngine.evaluatePronunciationMatch(
-                    expected: exercise.shadow,
-                    heard: cleaned
-                )
-                shadowFeedback = "Heard: \"\(cleaned)\" · \(pct)% match"
-            } else {
-                shadowFeedback = "Great pace! 92% pronunciation match"
+            guard !cleaned.isEmpty else {
+                shadowError = "No speech transcript detected. Check microphone and Speech Recognition permissions, or use the typed shadowing check below."
+                showTypedFallback = true
+                shadowFeedback = "Empty transcript — no score recorded."
+                return
             }
-            store.addXP(10)
-            store.showToast("Shadowing complete · +10 XP")
+
+            let pct = SRSEngine.evaluatePronunciationMatch(
+                expected: exercise.shadow,
+                heard: cleaned
+            )
+            let hadBest = (savedProgress?.bestShadowScore ?? 0) > 0
+            shadowError = nil
+            shadowFeedback = "Heard: \"\(cleaned)\" · \(pct)% match"
+            let res = store.recordListeningProgress(
+                track: store.activeTrack,
+                episodeId: episodeId,
+                shadowScore: pct,
+                title: exercise.topic
+            )
+            if let xp = res?.xpDelta, xp > 0 {
+                store.showToast("Shadowing scored \(pct)% · +\(xp) XP")
+            } else if !hadBest {
+                store.showToast("Shadowing scored \(pct)% · +15 XP")
+            } else {
+                store.showToast("Shadowing scored \(pct)%")
+            }
+        }
+    }
+
+    private func handleTypedShadowSubmit() {
+        let attempt = typedShadow.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !attempt.isEmpty else {
+            shadowError = "Type the shadowing phrase before checking."
+            return
+        }
+        let pct = SRSEngine.evaluatePronunciationMatch(
+            expected: exercise.shadow,
+            heard: attempt
+        )
+        let hadBest = (savedProgress?.bestShadowScore ?? 0) > 0
+        shadowError = nil
+        shadowFeedback = "Typed check: \(pct)% match against target phrase"
+        store.haptic(pct >= 70 ? .success : .light)
+        let res = store.recordListeningProgress(
+            track: store.activeTrack,
+            episodeId: episodeId,
+            shadowScore: pct,
+            title: exercise.topic
+        )
+        if let xp = res?.xpDelta, xp > 0 {
+            store.showToast("Typed shadowing: \(pct)% · +\(xp) XP")
+        } else if !hadBest {
+            store.showToast("Typed shadowing: \(pct)% · +15 XP")
+        } else {
+            store.showToast("Typed shadowing: \(pct)%")
         }
     }
 }

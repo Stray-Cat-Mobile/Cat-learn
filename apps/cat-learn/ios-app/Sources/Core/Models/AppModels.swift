@@ -1,5 +1,5 @@
-// Port of src/types.ts, src/context/AppContext.tsx, src/utils/srsEngine.ts
-// Evidence: apps/Cat-learn/src/types.ts, apps/Cat-learn/src/context/AppContext.tsx
+// Port of src/types.ts, src/context/AppContext.tsx, src/utils/srsEngine.ts, src/db/types.ts
+// Evidence: apps/Cat-learn/src/types.ts, apps/Cat-learn/src/context/AppContext.tsx, apps/Cat-learn/src/db/types.ts
 
 import Foundation
 
@@ -31,7 +31,7 @@ public enum RouteId: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
-    // Evidence: src/context/AppContext.tsx PRIMARY_TAB_ROUTES (L34)
+    // Evidence: src/context/AppContext.tsx PRIMARY_TAB_ROUTES (L57)
     public var isPrimaryTab: Bool {
         switch self {
         case .review, .stats, .profile, .settings:
@@ -51,7 +51,7 @@ public enum RouteId: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    // Evidence: src/context/AppContext.tsx ROUTE_TITLES (L36-52)
+    // Evidence: src/context/AppContext.tsx ROUTE_TITLES (L59-75)
     public var routeTitle: String {
         switch self {
         case .review: return "Review"
@@ -77,6 +77,13 @@ public enum NavDirection: String, Codable, Sendable {
     case push
     case pop
     case tab
+}
+
+public enum SyncStatus: String, Codable, Equatable, Sendable {
+    case loading
+    case synced
+    case syncing
+    case offline
 }
 
 public enum VoicePreset: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -172,6 +179,7 @@ public struct TrackMeta: Equatable, Sendable {
     public let langCode: String
     public let reviewSubtitle: String
     public let pendingHeading: String
+    // Deprecated hardcoded demo metrics — use AppStore.trackStats instead.
     public let pendingCount: Int
     public let masteredCount: Int
     public let deckTitle: String
@@ -196,6 +204,76 @@ public struct TrackMeta: Equatable, Sendable {
     public let aiLevels: [String]
     public let aiDefaultLevel: String
     public let aiPromptChips: [String]
+
+    public init(
+        key: TrackKey,
+        shortName: String,
+        nativeLabel: String,
+        levelBadge: String,
+        themeName: String,
+        swatchHex: String,
+        langCode: String,
+        reviewSubtitle: String,
+        pendingHeading: String,
+        pendingCount: Int = 0,
+        masteredCount: Int = 0,
+        deckTitle: String,
+        deckLearnedSummary: String = "",
+        deckPct: String = "0.0%",
+        newsCardSub: String,
+        kvTitle: String,
+        kvSub: String,
+        kvBadge: String,
+        kvTabLabel: String,
+        listenCardSub: String,
+        statsPathLabel: String,
+        statsPathTitle: String,
+        statsLearned: String = "",
+        statsPassed: String = "0",
+        statsPending: String = "0",
+        dailyTestTitle: String,
+        dailyTestDesc: String,
+        srsSessionTitle: String,
+        srsInputLabel: String,
+        aiTrackName: String,
+        aiLevels: [String],
+        aiDefaultLevel: String,
+        aiPromptChips: [String]
+    ) {
+        self.key = key
+        self.shortName = shortName
+        self.nativeLabel = nativeLabel
+        self.levelBadge = levelBadge
+        self.themeName = themeName
+        self.swatchHex = swatchHex
+        self.langCode = langCode
+        self.reviewSubtitle = reviewSubtitle
+        self.pendingHeading = pendingHeading
+        self.pendingCount = pendingCount
+        self.masteredCount = masteredCount
+        self.deckTitle = deckTitle
+        self.deckLearnedSummary = deckLearnedSummary
+        self.deckPct = deckPct
+        self.newsCardSub = newsCardSub
+        self.kvTitle = kvTitle
+        self.kvSub = kvSub
+        self.kvBadge = kvBadge
+        self.kvTabLabel = kvTabLabel
+        self.listenCardSub = listenCardSub
+        self.statsPathLabel = statsPathLabel
+        self.statsPathTitle = statsPathTitle
+        self.statsLearned = statsLearned
+        self.statsPassed = statsPassed
+        self.statsPending = statsPending
+        self.dailyTestTitle = dailyTestTitle
+        self.dailyTestDesc = dailyTestDesc
+        self.srsSessionTitle = srsSessionTitle
+        self.srsInputLabel = srsInputLabel
+        self.aiTrackName = aiTrackName
+        self.aiLevels = aiLevels
+        self.aiDefaultLevel = aiDefaultLevel
+        self.aiPromptChips = aiPromptChips
+    }
 }
 
 public struct GrammarPointItem: Identifiable, Codable, Equatable, Sendable {
@@ -216,6 +294,8 @@ public struct GrammarPointItem: Identifiable, Codable, Equatable, Sendable {
     public let examples: [String]
     public let meaningShort: String
     public var reviewsCount: Int
+    public var correctCount: Int?
+    public var dueAt: String?
     public var retention: String
 
     public init(
@@ -236,6 +316,8 @@ public struct GrammarPointItem: Identifiable, Codable, Equatable, Sendable {
         examples: [String],
         meaningShort: String,
         reviewsCount: Int,
+        correctCount: Int? = nil,
+        dueAt: String? = nil,
         retention: String
     ) {
         self.id = id
@@ -255,6 +337,8 @@ public struct GrammarPointItem: Identifiable, Codable, Equatable, Sendable {
         self.examples = examples
         self.meaningShort = meaningShort
         self.reviewsCount = reviewsCount
+        self.correctCount = correctCount
+        self.dueAt = dueAt
         self.retention = retention
     }
 }
@@ -271,6 +355,11 @@ public struct FlashcardItem: Identifiable, Codable, Equatable, Sendable {
     public let jp: String
     public let en: String
     public var isCustom: Bool?
+    public var srsStageNum: Int?
+    public var reviewsCount: Int?
+    public var correctCount: Int?
+    public var lastReviewedAt: String?
+    public var dueAt: String?
 
     public init(
         id: String,
@@ -283,7 +372,12 @@ public struct FlashcardItem: Identifiable, Codable, Equatable, Sendable {
         nuance: String,
         jp: String,
         en: String,
-        isCustom: Bool? = nil
+        isCustom: Bool? = nil,
+        srsStageNum: Int? = nil,
+        reviewsCount: Int? = nil,
+        correctCount: Int? = nil,
+        lastReviewedAt: String? = nil,
+        dueAt: String? = nil
     ) {
         self.id = id
         self.track = track
@@ -296,6 +390,36 @@ public struct FlashcardItem: Identifiable, Codable, Equatable, Sendable {
         self.jp = jp
         self.en = en
         self.isCustom = isCustom
+        self.srsStageNum = srsStageNum
+        self.reviewsCount = reviewsCount
+        self.correctCount = correctCount
+        self.lastReviewedAt = lastReviewedAt
+        self.dueAt = dueAt
+    }
+}
+
+public struct FlashcardProgressEntry: Codable, Equatable, Sendable {
+    public let srsStageNum: Int
+    public let reviewsCount: Int
+    public let correctCount: Int
+    public let lastReviewedAt: String
+    public let dueAt: String
+    public let nextDueLabel: String
+
+    public init(
+        srsStageNum: Int,
+        reviewsCount: Int,
+        correctCount: Int,
+        lastReviewedAt: String,
+        dueAt: String,
+        nextDueLabel: String
+    ) {
+        self.srsStageNum = srsStageNum
+        self.reviewsCount = reviewsCount
+        self.correctCount = correctCount
+        self.lastReviewedAt = lastReviewedAt
+        self.dueAt = dueAt
+        self.nextDueLabel = nextDueLabel
     }
 }
 
@@ -309,6 +433,28 @@ public struct SRSPromptItem: Identifiable, Codable, Equatable, Sendable {
     public let en: String
     public let hint: String
     public let speech: String
+
+    public init(
+        id: String,
+        grammarId: String,
+        stage: String,
+        before: String,
+        blank: String,
+        after: String,
+        en: String,
+        hint: String,
+        speech: String
+    ) {
+        self.id = id
+        self.grammarId = grammarId
+        self.stage = stage
+        self.before = before
+        self.blank = blank
+        self.after = after
+        self.en = en
+        self.hint = hint
+        self.speech = speech
+    }
 }
 
 public struct QuizQuestion: Identifiable, Codable, Equatable, Sendable {
@@ -322,17 +468,122 @@ public struct QuizQuestion: Identifiable, Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case cat, prompt, en, options, answer
     }
+
+    public init(cat: String, prompt: String, en: String, options: [String], answer: Int) {
+        self.cat = cat
+        self.prompt = prompt
+        self.en = en
+        self.options = options
+        self.answer = answer
+    }
+}
+
+public struct SectionQuizzes: Equatable, Sendable {
+    public let verbs: [QuizQuestion]
+    public let particles: [QuizQuestion]
+    public let nuance: [QuizQuestion]
+
+    public init(
+        verbs: [QuizQuestion] = [],
+        particles: [QuizQuestion] = [],
+        nuance: [QuizQuestion] = []
+    ) {
+        self.verbs = verbs
+        self.particles = particles
+        self.nuance = nuance
+    }
 }
 
 public struct TrackQuizzes: Equatable, Sendable {
     public let daily: [QuizQuestion]
     public let mini: [QuizQuestion]
+    public let sectionQuizzes: SectionQuizzes
+
+    public init(
+        daily: [QuizQuestion],
+        mini: [QuizQuestion],
+        sectionQuizzes: SectionQuizzes = SectionQuizzes()
+    ) {
+        self.daily = daily
+        self.mini = mini
+        self.sectionQuizzes = sectionQuizzes
+    }
+}
+
+public struct CustomQuizSet: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let track: TrackKey
+    public let title: String
+    public let questions: [QuizQuestion]
+    public let createdAt: String
+
+    public init(id: String, track: TrackKey, title: String, questions: [QuizQuestion], createdAt: String) {
+        self.id = id
+        self.track = track
+        self.title = title
+        self.questions = questions
+        self.createdAt = createdAt
+    }
+}
+
+public struct QuizAttempt: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let track: TrackKey
+    public let quizKey: String
+    public let title: String
+    public let score: Int
+    public let total: Int
+    public let pct: Int
+    public let durationSec: Int
+    public let completedAt: String
+
+    public init(
+        id: String,
+        track: TrackKey,
+        quizKey: String,
+        title: String,
+        score: Int,
+        total: Int,
+        pct: Int,
+        durationSec: Int,
+        completedAt: String
+    ) {
+        self.id = id
+        self.track = track
+        self.quizKey = quizKey
+        self.title = title
+        self.score = score
+        self.total = total
+        self.pct = pct
+        self.durationSec = durationSec
+        self.completedAt = completedAt
+    }
+}
+
+public struct QuizBestScore: Codable, Equatable, Sendable {
+    public var bestPct: Int
+    public var bestScore: Int
+    public var total: Int
+    public var attempts: Int
+
+    public init(bestPct: Int, bestScore: Int, total: Int, attempts: Int) {
+        self.bestPct = bestPct
+        self.bestScore = bestScore
+        self.total = total
+        self.attempts = attempts
+    }
 }
 
 public struct NewsDictWord: Codable, Equatable, Hashable, Sendable {
     public let word: String
     public let reading: String
     public let meaning: String
+
+    public init(word: String, reading: String, meaning: String) {
+        self.word = word
+        self.reading = reading
+        self.meaning = meaning
+    }
 }
 
 public struct NewsSegment: Identifiable, Codable, Equatable, Hashable, Sendable {
@@ -367,6 +618,54 @@ public struct NewsArticle: Identifiable, Codable, Equatable, Sendable {
     public let speech: String
     public let grammarIds: [String]
     public var isCustom: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id, track, lang, badge, date, readTime, titleSegments, paragraphs, translation, speech, grammarIds, isCustom
+    }
+
+    public init(
+        id: String,
+        track: TrackKey,
+        lang: String,
+        badge: String,
+        date: String,
+        readTime: String,
+        titleSegments: [NewsSegment],
+        paragraphs: [[NewsSegment]],
+        translation: String,
+        speech: String,
+        grammarIds: [String],
+        isCustom: Bool? = nil
+    ) {
+        self.id = id
+        self.track = track
+        self.lang = lang
+        self.badge = badge
+        self.date = date
+        self.readTime = readTime
+        self.titleSegments = titleSegments
+        self.paragraphs = paragraphs
+        self.translation = translation
+        self.speech = speech
+        self.grammarIds = grammarIds
+        self.isCustom = isCustom
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        track = (try? c.decode(TrackKey.self, forKey: .track)) ?? .jlpt
+        lang = (try? c.decode(String.self, forKey: .lang)) ?? "ja-JP"
+        badge = (try? c.decode(String.self, forKey: .badge)) ?? "AI Read"
+        date = (try? c.decode(String.self, forKey: .date)) ?? "Just now"
+        readTime = (try? c.decode(String.self, forKey: .readTime)) ?? "2 min"
+        titleSegments = (try? c.decode([NewsSegment].self, forKey: .titleSegments)) ?? []
+        paragraphs = (try? c.decode([[NewsSegment]].self, forKey: .paragraphs)) ?? []
+        translation = (try? c.decode(String.self, forKey: .translation)) ?? ""
+        speech = (try? c.decode(String.self, forKey: .speech)) ?? ""
+        grammarIds = (try? c.decode([String].self, forKey: .grammarIds)) ?? []
+        isCustom = try c.decodeIfPresent(Bool.self, forKey: .isCustom)
+    }
 }
 
 public struct CharPracticeItem: Identifiable, Codable, Equatable, Sendable {
@@ -375,6 +674,25 @@ public struct CharPracticeItem: Identifiable, Codable, Equatable, Sendable {
     public let meaning: String
     public let readings: String
     public let speak: String
+}
+
+public struct PracticedCharEntry: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { charKey }
+    public let track: TrackKey
+    public let charKey: String
+    public let strokeCount: Int
+    public let practicedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case track, charKey, strokeCount, practicedAt
+    }
+
+    public init(track: TrackKey, charKey: String, strokeCount: Int, practicedAt: String) {
+        self.track = track
+        self.charKey = charKey
+        self.strokeCount = strokeCount
+        self.practicedAt = practicedAt
+    }
 }
 
 public struct VocabItem: Identifiable, Codable, Equatable, Sendable {
@@ -410,6 +728,153 @@ public struct ListeningExercise: Identifiable, Codable, Equatable, Sendable {
     public let shadow: String
 }
 
+public struct ListeningProgress: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { episodeId }
+    public let track: TrackKey
+    public let episodeId: String
+    public var comprehensionPassed: Bool
+    public var selectedAnswer: Int?
+    public var bestShadowScore: Int
+    public var attemptsCount: Int
+    public var updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case track, episodeId, comprehensionPassed, selectedAnswer, bestShadowScore, attemptsCount, updatedAt
+    }
+
+    public init(
+        track: TrackKey,
+        episodeId: String,
+        comprehensionPassed: Bool,
+        selectedAnswer: Int? = nil,
+        bestShadowScore: Int = 0,
+        attemptsCount: Int = 1,
+        updatedAt: String
+    ) {
+        self.track = track
+        self.episodeId = episodeId
+        self.comprehensionPassed = comprehensionPassed
+        self.selectedAnswer = selectedAnswer
+        self.bestShadowScore = bestShadowScore
+        self.attemptsCount = attemptsCount
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct DailyCheckin: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { dateIso }
+    public let dateIso: String
+    public var completedMinutes: Int
+    public var reviewsCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case dateIso, completedMinutes, reviewsCount
+    }
+
+    public init(dateIso: String, completedMinutes: Int, reviewsCount: Int) {
+        self.dateIso = dateIso
+        self.completedMinutes = completedMinutes
+        self.reviewsCount = reviewsCount
+    }
+}
+
+public struct ProfileSummary: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let learnerName: String
+    public let activeTrack: TrackKey
+    public let xpEarned: Int
+    public let streakDays: Int
+    public let isFreshStart: Bool
+
+    public init(
+        id: String,
+        learnerName: String,
+        activeTrack: TrackKey,
+        xpEarned: Int,
+        streakDays: Int,
+        isFreshStart: Bool
+    ) {
+        self.id = id
+        self.learnerName = learnerName
+        self.activeTrack = activeTrack
+        self.xpEarned = xpEarned
+        self.streakDays = streakDays
+        self.isFreshStart = isFreshStart
+    }
+}
+
+public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public var learnerName: String
+    public var activeTrack: TrackKey
+    public var darkMode: Bool
+    public var voicePreset: VoicePreset
+    public var srsMultiplier: SRSMultiplier
+    public var vacationMode: Bool
+    public var hapticsEnabled: Bool
+    public var translationLang: TranslationLang
+    public var furiganaOn: Bool
+    public var dailyGoalMinutes: Int
+    public var xpEarned: Int
+    public var streakDays: Int
+    public var reviewsCompletedToday: Int
+    public var lastActiveDate: String
+    public var isFreshStart: Bool
+    public var createdAt: String
+    public var updatedAt: String
+
+    public var summary: ProfileSummary {
+        ProfileSummary(
+            id: id,
+            learnerName: learnerName,
+            activeTrack: activeTrack,
+            xpEarned: xpEarned,
+            streakDays: streakDays,
+            isFreshStart: isFreshStart
+        )
+    }
+
+    public init(
+        id: String,
+        learnerName: String,
+        activeTrack: TrackKey,
+        darkMode: Bool,
+        voicePreset: VoicePreset,
+        srsMultiplier: SRSMultiplier,
+        vacationMode: Bool,
+        hapticsEnabled: Bool,
+        translationLang: TranslationLang,
+        furiganaOn: Bool,
+        dailyGoalMinutes: Int,
+        xpEarned: Int,
+        streakDays: Int,
+        reviewsCompletedToday: Int,
+        lastActiveDate: String,
+        isFreshStart: Bool,
+        createdAt: String,
+        updatedAt: String
+    ) {
+        self.id = id
+        self.learnerName = learnerName
+        self.activeTrack = activeTrack
+        self.darkMode = darkMode
+        self.voicePreset = voicePreset
+        self.srsMultiplier = srsMultiplier
+        self.vacationMode = vacationMode
+        self.hapticsEnabled = hapticsEnabled
+        self.translationLang = translationLang
+        self.furiganaOn = furiganaOn
+        self.dailyGoalMinutes = dailyGoalMinutes
+        self.xpEarned = xpEarned
+        self.streakDays = streakDays
+        self.reviewsCompletedToday = reviewsCompletedToday
+        self.lastActiveDate = lastActiveDate
+        self.isFreshStart = isFreshStart
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
 public enum NotificationSection: String, Codable, Sendable {
     case today
     case earlier
@@ -431,6 +896,100 @@ public struct NotificationItem: Identifiable, Codable, Equatable, Sendable {
     public let body: String
     public let time: String
     public var unread: Bool
+    public var targetRoute: RouteId?
+    public var targetGrammarId: String?
+    public var createdAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, section, sfSymbol, iconStyle, title, body, time, unread, targetRoute, targetGrammarId, createdAt
+        case icon, iconBgClass
+    }
+
+    public init(
+        id: String,
+        section: NotificationSection,
+        sfSymbol: String,
+        iconStyle: NotificationIconStyle,
+        title: String,
+        body: String,
+        time: String,
+        unread: Bool,
+        targetRoute: RouteId? = nil,
+        targetGrammarId: String? = nil,
+        createdAt: String? = nil
+    ) {
+        self.id = id
+        self.section = section
+        self.sfSymbol = sfSymbol
+        self.iconStyle = iconStyle
+        self.title = title
+        self.body = body
+        self.time = time
+        self.unread = unread
+        self.targetRoute = targetRoute
+        self.targetGrammarId = targetGrammarId
+        self.createdAt = createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        section = (try? c.decode(NotificationSection.self, forKey: .section)) ?? .today
+        title = try c.decode(String.self, forKey: .title)
+        body = try c.decode(String.self, forKey: .body)
+        time = (try? c.decode(String.self, forKey: .time)) ?? "Just now"
+        unread = (try? c.decode(Bool.self, forKey: .unread)) ?? false
+        targetRoute = try? c.decodeIfPresent(RouteId.self, forKey: .targetRoute)
+        targetGrammarId = try? c.decodeIfPresent(String.self, forKey: .targetGrammarId)
+        createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
+
+        if let sym = try? c.decodeIfPresent(String.self, forKey: .sfSymbol), !sym.isEmpty {
+            sfSymbol = sym
+        } else {
+            let webIcon = (try? c.decodeIfPresent(String.self, forKey: .icon)) ?? ""
+            sfSymbol = Self.sfSymbol(fromWebIcon: webIcon)
+        }
+
+        if let style = try? c.decodeIfPresent(NotificationIconStyle.self, forKey: .iconStyle) {
+            iconStyle = style
+        } else {
+            let webBg = (try? c.decodeIfPresent(String.self, forKey: .iconBgClass)) ?? ""
+            iconStyle = Self.iconStyle(fromWebClass: webBg)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(section, forKey: .section)
+        try c.encode(sfSymbol, forKey: .sfSymbol)
+        try c.encode(iconStyle, forKey: .iconStyle)
+        try c.encode(title, forKey: .title)
+        try c.encode(body, forKey: .body)
+        try c.encode(time, forKey: .time)
+        try c.encode(unread, forKey: .unread)
+        try c.encodeIfPresent(targetRoute, forKey: .targetRoute)
+        try c.encodeIfPresent(targetGrammarId, forKey: .targetGrammarId)
+        try c.encodeIfPresent(createdAt, forKey: .createdAt)
+    }
+
+    public static func sfSymbol(fromWebIcon webIcon: String) -> String {
+        switch webIcon {
+        case "local_fire_department": return "flame.fill"
+        case "emoji_events": return "trophy.fill"
+        case "waving_hand": return "hand.wave.fill"
+        case "hearing": return "speaker.wave.2.fill"
+        case "style": return "rectangle.stack.fill"
+        default: return webIcon.contains(".") ? webIcon : "bell.fill"
+        }
+    }
+
+    public static func iconStyle(fromWebClass cls: String) -> NotificationIconStyle {
+        if cls.contains("secondary") { return .secondary }
+        if cls.contains("tertiary") { return .tertiary }
+        if cls.contains("surface") { return .surface2 }
+        return .primarySoft
+    }
 }
 
 public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
@@ -438,6 +997,24 @@ public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     public let sender: String
     public let text: String
     public let isUser: Bool
+    public var track: TrackKey?
+    public var createdAt: String?
+
+    public init(
+        id: String,
+        sender: String,
+        text: String,
+        isUser: Bool,
+        track: TrackKey? = nil,
+        createdAt: String? = nil
+    ) {
+        self.id = id
+        self.sender = sender
+        self.text = text
+        self.isUser = isUser
+        self.track = track
+        self.createdAt = createdAt
+    }
 }
 
 public struct GrammarProgressEntry: Codable, Equatable, Sendable {
@@ -448,7 +1025,30 @@ public struct GrammarProgressEntry: Codable, Equatable, Sendable {
     public let reviewsCount: Int
     public let correctCount: Int
     public let lastReviewedAt: String
+    public let dueAt: String?
     public let nextDueLabel: String
+
+    public init(
+        srsStageNum: Int,
+        srsStage: String,
+        score: Int,
+        status: GrammarStatus,
+        reviewsCount: Int,
+        correctCount: Int,
+        lastReviewedAt: String,
+        dueAt: String? = nil,
+        nextDueLabel: String
+    ) {
+        self.srsStageNum = srsStageNum
+        self.srsStage = srsStage
+        self.score = score
+        self.status = status
+        self.reviewsCount = reviewsCount
+        self.correctCount = correctCount
+        self.lastReviewedAt = lastReviewedAt
+        self.dueAt = dueAt
+        self.nextDueLabel = nextDueLabel
+    }
 }
 
 public enum StudyHistoryKind: String, Codable, Sendable {
@@ -469,6 +1069,35 @@ public struct StudyHistoryEntry: Identifiable, Codable, Equatable, Sendable {
     public let dateLabel: String
     public let xp: Int
     public let kind: StudyHistoryKind
+    public var rating: SRSRating?
+    public var correct: Bool?
+    public var timestamp: String?
+
+    public init(
+        id: String,
+        grammarId: String? = nil,
+        track: TrackKey,
+        title: String,
+        subtitle: String,
+        dateLabel: String,
+        xp: Int,
+        kind: StudyHistoryKind,
+        rating: SRSRating? = nil,
+        correct: Bool? = nil,
+        timestamp: String? = nil
+    ) {
+        self.id = id
+        self.grammarId = grammarId
+        self.track = track
+        self.title = title
+        self.subtitle = subtitle
+        self.dateLabel = dateLabel
+        self.xp = xp
+        self.kind = kind
+        self.rating = rating
+        self.correct = correct
+        self.timestamp = timestamp
+    }
 }
 
 public struct RetentionBreakdown: Equatable, Sendable {
@@ -481,6 +1110,55 @@ public struct RetentionBreakdown: Equatable, Sendable {
     public let totalReviews: Int
 }
 
+public struct TrackStatsSummary: Equatable, Sendable {
+    public let totalCount: Int
+    public let dueCount: Int
+    public let pendingCount: Int
+    public let masteredCount: Int
+    public let learningCount: Int
+    public let newCount: Int
+    public let retentionPct: Double
+    public let masteredPct: Int
+    public let learningPct: Int
+    public let newPct: Int
+    public let totalReviews: Int
+    public let dailyGoalReviewsTarget: Int
+    public let dailyGoalProgressPct: Int
+    public let weeklyActivityDays: Int
+
+    public init(
+        totalCount: Int,
+        dueCount: Int,
+        pendingCount: Int,
+        masteredCount: Int,
+        learningCount: Int,
+        newCount: Int,
+        retentionPct: Double,
+        masteredPct: Int,
+        learningPct: Int,
+        newPct: Int,
+        totalReviews: Int,
+        dailyGoalReviewsTarget: Int,
+        dailyGoalProgressPct: Int,
+        weeklyActivityDays: Int
+    ) {
+        self.totalCount = totalCount
+        self.dueCount = dueCount
+        self.pendingCount = pendingCount
+        self.masteredCount = masteredCount
+        self.learningCount = learningCount
+        self.newCount = newCount
+        self.retentionPct = retentionPct
+        self.masteredPct = masteredPct
+        self.learningPct = learningPct
+        self.newPct = newPct
+        self.totalReviews = totalReviews
+        self.dailyGoalReviewsTarget = dailyGoalReviewsTarget
+        self.dailyGoalProgressPct = dailyGoalProgressPct
+        self.weeklyActivityDays = weeklyActivityDays
+    }
+}
+
 public struct LearnerLevelInfo: Equatable, Sendable {
     public let level: Int
     public let xpIntoLevel: Int
@@ -489,6 +1167,7 @@ public struct LearnerLevelInfo: Equatable, Sendable {
 }
 
 public struct ProgressBackupPayload: Codable, Equatable, Sendable {
+    public let version: Int?
     public let exportedAt: String
     public let learnerName: String
     public let activeTrack: TrackKey
@@ -499,6 +1178,166 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public let savedGrammarIds: [String]
     public let grammarProgress: [String: GrammarProgressEntry]
     public let customFlashcards: [FlashcardItem]
+    public let customNews: [NewsArticle]
+    public let customQuizzes: [TrackKey: [QuizQuestion]]
+    public let customQuizSets: [CustomQuizSet]?
+    public let readNewsIds: [String]
+    public let quizAttempts: [QuizAttempt]
+    public let listeningProgress: [ListeningProgress]
     public let practicedChars: [String]
+    public let practicedCharDetails: [PracticedCharEntry]
     public let studyHistory: [StudyHistoryEntry]
+    public let dailyCheckins: [DailyCheckin]
+    public let weeklyCheckins: [Bool]
+    public let notifications: [NotificationItem]
+    public let chatMessages: [ChatMessage]
+    public let streakDays: Int
+    public let isFreshStart: Bool?
+    public let darkMode: Bool?
+    public let voicePreset: VoicePreset?
+    public let vacationMode: Bool?
+    public let hapticsEnabled: Bool?
+    public let translationLang: TranslationLang?
+    public let furiganaOn: Bool?
+    public let profile: ProfileRecord?
+
+    enum CodingKeys: String, CodingKey {
+        case version, exportedAt, learnerName, activeTrack, xpEarned, reviewsCompletedToday
+        case srsMultiplier, dailyGoalMinutes, savedGrammarIds, grammarProgress, customFlashcards
+        case customNews, customQuizzes, customQuizSets, readNewsIds, quizAttempts, listeningProgress
+        case practicedChars, practicedCharDetails, studyHistory, dailyCheckins, weeklyCheckins
+        case notifications, chatMessages, streakDays, isFreshStart, darkMode, voicePreset
+        case vacationMode, hapticsEnabled, translationLang, furiganaOn, profile
+    }
+
+    public init(
+        version: Int? = 2,
+        exportedAt: String,
+        learnerName: String,
+        activeTrack: TrackKey,
+        xpEarned: Int,
+        reviewsCompletedToday: Int,
+        srsMultiplier: SRSMultiplier,
+        dailyGoalMinutes: Int,
+        savedGrammarIds: [String],
+        grammarProgress: [String: GrammarProgressEntry],
+        customFlashcards: [FlashcardItem],
+        customNews: [NewsArticle] = [],
+        customQuizzes: [TrackKey: [QuizQuestion]] = [:],
+        customQuizSets: [CustomQuizSet]? = nil,
+        readNewsIds: [String] = [],
+        quizAttempts: [QuizAttempt] = [],
+        listeningProgress: [ListeningProgress] = [],
+        practicedChars: [String] = [],
+        practicedCharDetails: [PracticedCharEntry] = [],
+        studyHistory: [StudyHistoryEntry] = [],
+        dailyCheckins: [DailyCheckin] = [],
+        weeklyCheckins: [Bool] = Array(repeating: false, count: 7),
+        notifications: [NotificationItem] = [],
+        chatMessages: [ChatMessage] = [],
+        streakDays: Int = 0,
+        isFreshStart: Bool? = nil,
+        darkMode: Bool? = nil,
+        voicePreset: VoicePreset? = nil,
+        vacationMode: Bool? = nil,
+        hapticsEnabled: Bool? = nil,
+        translationLang: TranslationLang? = nil,
+        furiganaOn: Bool? = nil,
+        profile: ProfileRecord? = nil
+    ) {
+        self.version = version
+        self.exportedAt = exportedAt
+        self.learnerName = learnerName
+        self.activeTrack = activeTrack
+        self.xpEarned = xpEarned
+        self.reviewsCompletedToday = reviewsCompletedToday
+        self.srsMultiplier = srsMultiplier
+        self.dailyGoalMinutes = dailyGoalMinutes
+        self.savedGrammarIds = savedGrammarIds
+        self.grammarProgress = grammarProgress
+        self.customFlashcards = customFlashcards
+        self.customNews = customNews
+        self.customQuizzes = customQuizzes
+        self.customQuizSets = customQuizSets
+        self.readNewsIds = readNewsIds
+        self.quizAttempts = quizAttempts
+        self.listeningProgress = listeningProgress
+        self.practicedChars = practicedChars
+        self.practicedCharDetails = practicedCharDetails
+        self.studyHistory = studyHistory
+        self.dailyCheckins = dailyCheckins
+        self.weeklyCheckins = weeklyCheckins
+        self.notifications = notifications
+        self.chatMessages = chatMessages
+        self.streakDays = streakDays
+        self.isFreshStart = isFreshStart
+        self.darkMode = darkMode
+        self.voicePreset = voicePreset
+        self.vacationMode = vacationMode
+        self.hapticsEnabled = hapticsEnabled
+        self.translationLang = translationLang
+        self.furiganaOn = furiganaOn
+        self.profile = profile
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let nestedProfile = try? c.decodeIfPresent(ProfileRecord.self, forKey: .profile)
+        profile = nestedProfile
+
+        version = try? c.decodeIfPresent(Int.self, forKey: .version)
+        exportedAt = (try? c.decodeIfPresent(String.self, forKey: .exportedAt)) ?? ""
+        learnerName = (try? c.decodeIfPresent(String.self, forKey: .learnerName))
+            ?? nestedProfile?.learnerName ?? "Kenji"
+        activeTrack = (try? c.decodeIfPresent(TrackKey.self, forKey: .activeTrack))
+            ?? nestedProfile?.activeTrack ?? .jlpt
+        xpEarned = (try? c.decodeIfPresent(Int.self, forKey: .xpEarned))
+            ?? nestedProfile?.xpEarned ?? 0
+        reviewsCompletedToday = (try? c.decodeIfPresent(Int.self, forKey: .reviewsCompletedToday))
+            ?? nestedProfile?.reviewsCompletedToday ?? 0
+        srsMultiplier = (try? c.decodeIfPresent(SRSMultiplier.self, forKey: .srsMultiplier))
+            ?? nestedProfile?.srsMultiplier ?? .standard
+        dailyGoalMinutes = (try? c.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes))
+            ?? nestedProfile?.dailyGoalMinutes ?? 20
+        savedGrammarIds = (try? c.decodeIfPresent([String].self, forKey: .savedGrammarIds)) ?? []
+        grammarProgress = (try? c.decodeIfPresent([String: GrammarProgressEntry].self, forKey: .grammarProgress)) ?? [:]
+        customFlashcards = (try? c.decodeIfPresent([FlashcardItem].self, forKey: .customFlashcards)) ?? []
+        customNews = (try? c.decodeIfPresent([NewsArticle].self, forKey: .customNews)) ?? []
+
+        if let typedQuizzes = try? c.decodeIfPresent([TrackKey: [QuizQuestion]].self, forKey: .customQuizzes) {
+            customQuizzes = typedQuizzes
+        } else if let strQuizzes = try? c.decodeIfPresent([String: [QuizQuestion]].self, forKey: .customQuizzes) {
+            var mapped: [TrackKey: [QuizQuestion]] = [:]
+            for (k, v) in strQuizzes {
+                if let tk = TrackKey(rawValue: k) {
+                    mapped[tk] = v
+                }
+            }
+            customQuizzes = mapped
+        } else {
+            customQuizzes = [:]
+        }
+
+        customQuizSets = try? c.decodeIfPresent([CustomQuizSet].self, forKey: .customQuizSets)
+        readNewsIds = (try? c.decodeIfPresent([String].self, forKey: .readNewsIds)) ?? []
+        quizAttempts = (try? c.decodeIfPresent([QuizAttempt].self, forKey: .quizAttempts)) ?? []
+        listeningProgress = (try? c.decodeIfPresent([ListeningProgress].self, forKey: .listeningProgress)) ?? []
+        practicedChars = (try? c.decodeIfPresent([String].self, forKey: .practicedChars)) ?? []
+        practicedCharDetails = (try? c.decodeIfPresent([PracticedCharEntry].self, forKey: .practicedCharDetails)) ?? []
+        studyHistory = (try? c.decodeIfPresent([StudyHistoryEntry].self, forKey: .studyHistory)) ?? []
+        dailyCheckins = (try? c.decodeIfPresent([DailyCheckin].self, forKey: .dailyCheckins)) ?? []
+        let decodedWeekly = (try? c.decodeIfPresent([Bool].self, forKey: .weeklyCheckins)) ?? []
+        weeklyCheckins = decodedWeekly.count == 7 ? decodedWeekly : Array(repeating: false, count: 7)
+        notifications = (try? c.decodeIfPresent([NotificationItem].self, forKey: .notifications)) ?? []
+        chatMessages = (try? c.decodeIfPresent([ChatMessage].self, forKey: .chatMessages)) ?? []
+        streakDays = (try? c.decodeIfPresent(Int.self, forKey: .streakDays))
+            ?? nestedProfile?.streakDays ?? 0
+        isFreshStart = (try? c.decodeIfPresent(Bool.self, forKey: .isFreshStart)) ?? nestedProfile?.isFreshStart
+        darkMode = (try? c.decodeIfPresent(Bool.self, forKey: .darkMode)) ?? nestedProfile?.darkMode
+        voicePreset = (try? c.decodeIfPresent(VoicePreset.self, forKey: .voicePreset)) ?? nestedProfile?.voicePreset
+        vacationMode = (try? c.decodeIfPresent(Bool.self, forKey: .vacationMode)) ?? nestedProfile?.vacationMode
+        hapticsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)) ?? nestedProfile?.hapticsEnabled
+        translationLang = (try? c.decodeIfPresent(TranslationLang.self, forKey: .translationLang)) ?? nestedProfile?.translationLang
+        furiganaOn = (try? c.decodeIfPresent(Bool.self, forKey: .furiganaOn)) ?? nestedProfile?.furiganaOn
+    }
 }

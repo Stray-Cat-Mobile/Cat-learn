@@ -7,61 +7,78 @@ public struct FlashcardsView: View {
     @ObservedObject var store: AppStore
     let palette: TrackPalette
 
+    @State private var sessionQueue: [FlashcardItem] = []
     @State private var idx: Int = 0
     @State private var flipped: Bool = false
     @State private var dragOffset: CGFloat = 0
-    @State private var newSheetOpen: Bool = false
+    @State private var requeuedCount: Int = 0
+    @State private var sheetOpen: Bool = false
+    @State private var editingCardId: String? = nil
 
     @State private var pattern: String = ""
     @State private var pos: String = ""
     @State private var meaning: String = ""
+    @State private var nuance: String = ""
     @State private var example: String = ""
     @State private var formError: String = ""
 
     private var meta: TrackMeta { store.currentTrackMeta }
 
+    private var savedForTrack: [GrammarPointItem] {
+        store.grammarPoints.filter {
+            $0.track == store.activeTrack && store.savedGrammarIds.contains($0.id)
+        }
+    }
+
+    private var customForTrack: [FlashcardItem] {
+        store.customFlashcards.filter { $0.track == store.activeTrack }
+    }
+
     private var cards: [FlashcardItem] {
-        let customForTrack = store.customFlashcards.filter { $0.track == store.activeTrack }
         switch store.flashcardSourceMode {
         case .custom:
             return customForTrack
         case .saved:
-            return store.grammarPoints
-                .filter { store.savedGrammarIds.contains($0.id) }
-                .map { g in
-                    FlashcardItem(
-                        id: "saved-\(g.id)",
-                        track: g.track,
-                        lang: TracksData.trackMeta[g.track]?.langCode ?? "ja-JP",
-                        stage: "\(g.level) · Saved",
-                        pattern: g.title,
-                        pos: g.pos,
-                        meaning: g.nuance,
-                        nuance: g.usage,
-                        jp: g.examples.first ?? g.title,
-                        en: g.meaningShort
-                    )
-                }
+            return savedForTrack.map { g in
+                FlashcardItem(
+                    id: "saved-\(g.id)",
+                    track: g.track,
+                    lang: TracksData.trackMeta[g.track]?.langCode ?? "ja-JP",
+                    stage: "\(g.level) · \(g.srsStage)",
+                    pattern: g.title,
+                    pos: g.pos,
+                    meaning: g.nuance,
+                    nuance: g.usage,
+                    jp: g.examples.first ?? g.title,
+                    en: g.meaningShort,
+                    srsStageNum: g.srsStageNum,
+                    reviewsCount: g.reviewsCount,
+                    dueAt: g.dueAt
+                )
+            }
         case .deck:
             return customForTrack + (TracksData.flashcardsByTrack[store.activeTrack] ?? [])
         }
     }
 
-    private var isEmpty: Bool { cards.isEmpty }
-    private var isComplete: Bool { !isEmpty && idx >= cards.count }
+    private var isEmpty: Bool { sessionQueue.isEmpty }
+    private var isComplete: Bool { !isEmpty && idx >= sessionQueue.count }
     private var currentCard: FlashcardItem? {
         guard !isEmpty else { return nil }
-        return cards[min(idx, cards.count - 1)]
+        return sessionQueue[min(idx, sessionQueue.count - 1)]
     }
 
     private var progressFraction: Double {
         if isEmpty { return 0 }
         if isComplete { return 1.0 }
-        return Double(idx + 1) / Double(max(1, cards.count))
+        return Double(idx + 1) / Double(max(1, sessionQueue.count))
     }
 
     private var intervals: [SRSRating: String] {
-        SRSEngine.getIntervalLabels(stageNum: 4, multiplier: store.srsMultiplier)
+        SRSEngine.getIntervalLabels(
+            stageNum: currentCard?.srsStageNum ?? 4,
+            multiplier: store.srsMultiplier
+        )
     }
 
     public var body: some View {
@@ -96,17 +113,23 @@ public struct FlashcardsView: View {
                 .padding(.bottom, 16)
         }
         .background(palette.background.ignoresSafeArea())
+        .onAppear {
+            resetDeckPosition()
+        }
         .onChange(of: store.activeTrack) { _ in
             resetDeckPosition()
         }
         .onChange(of: store.flashcardSourceMode) { _ in
             resetDeckPosition()
         }
-        .onChange(of: cards.count) { _ in
-            resetDeckPosition()
+        .onChange(of: store.customFlashcards) { _ in
+            syncQueueWithLatestCards()
         }
-        .sheet(isPresented: $newSheetOpen) {
-            newFlashcardSheet
+        .onChange(of: store.savedGrammarIds) { _ in
+            syncQueueWithLatestCards()
+        }
+        .sheet(isPresented: $sheetOpen) {
+            cardEditorSheet
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -135,7 +158,7 @@ public struct FlashcardsView: View {
                             .foregroundColor(palette.ink2)
                             .lineLimit(1)
                         Spacer()
-                        Text(isEmpty ? "0 / 0" : isComplete ? "\(cards.count) / \(cards.count)" : "\(idx + 1) / \(cards.count)")
+                        Text(isEmpty ? "0 / 0" : isComplete ? "\(sessionQueue.count) / \(sessionQueue.count)" : "\(idx + 1) / \(sessionQueue.count)")
                             .font(CatFont.labelMd)
                             .monospacedDigit()
                             .foregroundColor(palette.ink)
@@ -149,7 +172,7 @@ public struct FlashcardsView: View {
 
                 HStack(spacing: 6) {
                     Button {
-                        newSheetOpen = true
+                        openCreateSheet()
                     } label: {
                         HStack(spacing: 3) {
                             Image(systemName: "plus")
@@ -190,11 +213,10 @@ public struct FlashcardsView: View {
     }
 
     private var sourceModeSegment: some View {
-        let customCount = store.customFlashcards.filter { $0.track == store.activeTrack }.count
         let options: [(FlashcardSourceMode, String)] = [
             (.deck, "Track Deck"),
-            (.saved, "Saved (\(store.savedGrammarIds.count))"),
-            (.custom, "Custom (\(customCount))"),
+            (.saved, "Saved (\(savedForTrack.count))"),
+            (.custom, "Custom (\(customForTrack.count))"),
         ]
 
         return HStack(spacing: 4) {
@@ -225,31 +247,87 @@ public struct FlashcardsView: View {
         )
     }
 
+    private func formatDueChip(dueAt: String?, reviewsCount: Int?) -> (label: String, isDue: Bool) {
+        guard let dueAt = dueAt, !dueAt.isEmpty else {
+            return (reviewsCount ?? 0) > 0 ? ("Due now", true) : ("New", true)
+        }
+        guard let dueDate = SRSEngine.parseISO8601(dueAt) else {
+            return ("Due now", true)
+        }
+        let now = Date()
+        if dueDate <= now {
+            return ("Due now", true)
+        }
+        let diffSec = dueDate.timeIntervalSince(now)
+        let mins = max(1, Int((diffSec / 60.0).rounded()))
+        if mins < 60 { return ("Due in \(mins)m", false) }
+        let hours = Int((diffSec / 3600.0).rounded())
+        if hours < 24 { return ("Due in \(hours)h", false) }
+        let days = ((diffSec / 86400.0) * 10.0).rounded() / 10.0
+        if days.truncatingRemainder(dividingBy: 1.0) == 0.0 {
+            return ("Due in \(Int(days))d", false)
+        }
+        return (String(format: "Due in %.1fd", days), false)
+    }
+
     private func swipeableCard(_ card: FlashcardItem) -> some View {
-        VStack(spacing: 16) {
-            HStack {
-                Text(card.stage)
-                    .font(CatFont.labelMd)
-                    .foregroundColor(palette.onPrimarySoft)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(palette.primarySoft))
+        let dueInfo = formatDueChip(dueAt: card.dueAt, reviewsCount: card.reviewsCount)
+        return VStack(spacing: 16) {
+            HStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    Text(card.stage)
+                        .font(CatFont.labelMd)
+                        .foregroundColor(palette.onPrimarySoft)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(palette.primarySoft))
+                        .lineLimit(1)
+
+                    if let srsStage = card.srsStageNum {
+                        Text("Stage \(srsStage)")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.onSurface2)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(palette.surface2))
+                    }
+
+                    Text(dueInfo.label)
+                        .font(CatFont.labelSm)
+                        .foregroundColor(dueInfo.isDue ? palette.onPrimary : palette.ink2)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(dueInfo.isDue ? palette.primary : palette.surface2))
+                }
 
                 Spacer()
 
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     if card.isCustom == true {
+                        Button {
+                            openEditSheet(card)
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(palette.ink)
+                                .frame(width: 34, height: 34)
+                                .background(Circle().fill(palette.surface2))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                        .accessibilityLabel("Edit custom flashcard")
+
                         Button {
                             store.deleteCustomFlashcard(card.id)
                             store.showToast("Deleted custom card")
                         } label: {
                             Image(systemName: "trash")
-                                .font(.system(size: 15))
+                                .font(.system(size: 14))
                                 .foregroundColor(palette.danger)
-                                .frame(width: 36, height: 36)
+                                .frame(width: 34, height: 34)
                                 .background(Circle().fill(palette.surface2))
                         }
                         .buttonStyle(PressScaleButtonStyle())
+                        .accessibilityLabel("Delete custom flashcard")
                     }
 
                     Button {
@@ -262,9 +340,9 @@ public struct FlashcardsView: View {
                         store.showToast("Playing \(card.lang) audio…")
                     } label: {
                         Image(systemName: "speaker.wave.2.fill")
-                            .font(.system(size: 15))
+                            .font(.system(size: 14))
                             .foregroundColor(palette.onSurface2)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 34, height: 34)
                             .background(Circle().fill(palette.surface2))
                     }
                     .buttonStyle(PressScaleButtonStyle())
@@ -388,14 +466,14 @@ public struct FlashcardsView: View {
             Text(
                 store.flashcardSourceMode == .custom
                     ? "Tap New above to create your own flashcard, or save words from Daily News and Kanji."
-                    : "Bookmark grammar points to cram them here."
+                    : "Bookmark \(meta.levelBadge) grammar points to cram them here."
             )
             .font(CatFont.bodyMd)
             .foregroundColor(palette.ink2)
             .multilineTextAlignment(.center)
 
             Button {
-                newSheetOpen = true
+                openCreateSheet()
             } label: {
                 Text("Create Flashcard")
                     .font(CatFont.labelMd)
@@ -423,10 +501,12 @@ public struct FlashcardsView: View {
             Text("Deck Complete!")
                 .font(CatFont.headlineMd)
                 .foregroundColor(palette.ink)
-            Text("You reviewed all \(cards.count) \(meta.levelBadge) flashcards in this session.")
-                .font(CatFont.bodyMd)
-                .foregroundColor(palette.ink2)
-                .multilineTextAlignment(.center)
+            Text(
+                "You reviewed all \(sessionQueue.count) \(meta.levelBadge) flashcards in this session\(requeuedCount > 0 ? " (\(requeuedCount) retried)" : "")."
+            )
+            .font(CatFont.bodyMd)
+            .foregroundColor(palette.ink2)
+            .multilineTextAlignment(.center)
             Button {
                 resetDeckPosition()
             } label: {
@@ -508,7 +588,7 @@ public struct FlashcardsView: View {
         .buttonStyle(PressScaleButtonStyle())
     }
 
-    private var newFlashcardSheet: some View {
+    private var cardEditorSheet: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -527,12 +607,13 @@ public struct FlashcardsView: View {
                     formField("Pattern or Word *", text: $pattern, placeholder: "e.g. ～にちがいない")
                     formField("Grammar Rule / Reading", text: $pos, placeholder: "e.g. Plain Form + にちがいない")
                     formField("Meaning *", text: $meaning, placeholder: "e.g. Must be / No doubt that...")
+                    formField("Nuance / Notes", text: $nuance, placeholder: "Optional nuance note")
                     formField("Example Sentence", text: $example, placeholder: "Optional example sentence")
 
                     Button {
-                        handleCreateCard()
+                        handleSaveCard()
                     } label: {
-                        Text("Save Flashcard")
+                        Text(editingCardId != nil ? "Update Flashcard" : "Save Flashcard")
                             .font(CatFont.labelLg)
                             .foregroundColor(palette.onPrimary)
                             .frame(maxWidth: .infinity)
@@ -545,12 +626,13 @@ public struct FlashcardsView: View {
                 .padding(16)
             }
             .background(palette.surface.ignoresSafeArea())
-            .navigationTitle("New Flashcard")
+            .navigationTitle(editingCardId != nil ? "Edit Flashcard" : "New Flashcard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Close") {
-                        newSheetOpen = false
+                        sheetOpen = false
+                        editingCardId = nil
                         formError = ""
                     }
                 }
@@ -580,22 +662,88 @@ public struct FlashcardsView: View {
     }
 
     private func resetDeckPosition() {
+        sessionQueue = cards
         idx = 0
         flipped = false
         dragOffset = 0
+        requeuedCount = 0
+    }
+
+    private func syncQueueWithLatestCards() {
+        let latestById = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        var seenIds = Set<String>()
+        var updatedQueue: [FlashcardItem] = []
+
+        for item in sessionQueue {
+            if let latest = latestById[item.id] {
+                updatedQueue.append(latest)
+                seenIds.insert(item.id)
+            }
+        }
+
+        let newlyAdded = cards.filter { !seenIds.contains($0.id) }
+        let nextQueue = newlyAdded + updatedQueue
+        sessionQueue = nextQueue
+
+        if nextQueue.isEmpty {
+            idx = 0
+            flipped = false
+        } else if idx >= nextQueue.count {
+            idx = max(0, nextQueue.count - 1)
+            flipped = false
+        }
+    }
+
+    private func openCreateSheet() {
+        editingCardId = nil
+        pattern = ""
+        pos = ""
+        meaning = ""
+        nuance = ""
+        example = ""
+        formError = ""
+        sheetOpen = true
+    }
+
+    private func openEditSheet(_ card: FlashcardItem) {
+        store.haptic(.light)
+        editingCardId = card.id
+        pattern = card.pattern
+        pos = card.pos
+        meaning = card.meaning
+        nuance = card.nuance
+        example = card.jp == card.pattern ? "" : card.jp
+        formError = ""
+        sheetOpen = true
     }
 
     private func handleRate(_ rating: SRSRating) {
-        guard !isEmpty && !isComplete else { return }
+        guard !isEmpty && !isComplete, let card = currentCard else { return }
         store.haptic(rating == .again ? .warning : .success)
-        store.addXP(10)
+
+        if card.isCustom == true {
+            _ = store.reviewCustomFlashcard(id: card.id, rating: rating)
+        } else {
+            store.addXP(rating == .again ? 3 : 10)
+        }
+
+        if rating == .again {
+            let insertAt = min(sessionQueue.count, idx + 3)
+            sessionQueue.insert(card, at: insertAt)
+            requeuedCount += 1
+            idx += 1
+            flipped = false
+            store.showToast("Re-queued card for retry in this session")
+            return
+        }
+
         let nextIdx = idx + 1
-        if nextIdx >= cards.count {
+        if nextIdx >= sessionQueue.count {
             store.addStudyHistory(
                 track: store.activeTrack,
                 title: "\(meta.levelBadge) Flashcard Deck",
-                subtitle: "Reviewed \(cards.count) cards",
-                xp: cards.count * 10,
+                subtitle: "Reviewed \(sessionQueue.count) cards",
+                xp: sessionQueue.count * 10,
                 kind: .flashcard
             )
             store.showToast("Flashcard deck complete!")
@@ -604,7 +752,7 @@ public struct FlashcardsView: View {
         flipped = false
     }
 
-    private func handleCreateCard() {
+    private func handleSaveCard() {
         let p = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
         let m = meaning.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !p.isEmpty && !m.isEmpty else {
@@ -612,26 +760,48 @@ public struct FlashcardsView: View {
             return
         }
         let cleanPos = pos.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanNuance = nuance.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanEx = example.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        store.addCustomFlashcard(
-            track: store.activeTrack,
-            lang: meta.langCode,
-            stage: "\(meta.levelBadge) · Custom",
-            pattern: p,
-            pos: cleanPos.isEmpty ? "Custom Card" : cleanPos,
-            meaning: m,
-            nuance: "Created by you",
-            jp: cleanEx.isEmpty ? p : cleanEx,
-            en: m
-        )
+        let finalPos = cleanPos.isEmpty ? "Custom Card" : cleanPos
+        let finalNuance = cleanNuance.isEmpty ? "Created by you" : cleanNuance
+        let finalEx = cleanEx.isEmpty ? p : cleanEx
+
+        if let editId = editingCardId {
+            _ = store.updateCustomFlashcard(
+                id: editId,
+                pattern: p,
+                pos: finalPos,
+                meaning: m,
+                nuance: finalNuance,
+                jp: finalEx,
+                en: m
+            )
+            store.showToast("Updated custom flashcard")
+        } else {
+            store.addCustomFlashcard(
+                track: store.activeTrack,
+                lang: meta.langCode,
+                stage: "\(meta.levelBadge) · Custom",
+                pattern: p,
+                pos: finalPos,
+                meaning: m,
+                nuance: finalNuance,
+                jp: finalEx,
+                en: m
+            )
+            idx = 0
+            flipped = false
+            store.showToast("Custom flashcard added!")
+        }
+
         pattern = ""
         pos = ""
         meaning = ""
+        nuance = ""
         example = ""
         formError = ""
-        newSheetOpen = false
-        resetDeckPosition()
-        store.showToast("Custom flashcard added!")
+        editingCardId = nil
+        sheetOpen = false
     }
 }

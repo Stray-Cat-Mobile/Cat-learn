@@ -5,12 +5,14 @@ import SwiftUI
 
 private enum PendingFilter: String, CaseIterable {
     case all
+    case due
     case focus
     case near
 
     var chipLabel: String {
         switch self {
         case .all: return "Filter"
+        case .due: return "Due"
         case .focus: return "Focus"
         case .near: return "75%+"
         }
@@ -19,6 +21,7 @@ private enum PendingFilter: String, CaseIterable {
     var title: String {
         switch self {
         case .all: return "All Pending Items"
+        case .due: return "Due Now"
         case .focus: return "Needs Focus (Score < 75)"
         case .near: return "Near Mastery (Score 75+)"
         }
@@ -26,7 +29,8 @@ private enum PendingFilter: String, CaseIterable {
 
     var subtitle: String {
         switch self {
-        case .all: return "Show every grammar point due for review"
+        case .all: return "Show every pending grammar point"
+        case .due: return "Prioritize items ready for SRS review"
         case .focus: return "Prioritize tricky patterns first"
         case .near: return "Quick wins close to Master stage"
         }
@@ -41,19 +45,21 @@ public struct ReviewView: View {
     @State private var pendingFilter: PendingFilter = .all
 
     private var meta: TrackMeta { store.currentTrackMeta }
+    private var stats: TrackStatsSummary { store.trackStats }
 
     private var trackGrammar: [GrammarPointItem] {
         store.grammarPoints.filter { $0.track == store.activeTrack }
     }
 
-    private var breakdown: RetentionBreakdown {
-        SRSEngine.calculateRetentionBreakdown(trackGrammar)
+    private var dueIds: Set<String> {
+        Set(store.dueGrammarPoints.map(\.id))
     }
 
     private var pendingItems: [GrammarPointItem] {
         let filtered = trackGrammar.filter { $0.status == .pending }.filter { g in
             switch pendingFilter {
             case .all: return true
+            case .due: return dueIds.contains(g.id)
             case .focus: return g.score < 75
             case .near: return g.score >= 75
             }
@@ -65,24 +71,31 @@ public struct ReviewView: View {
         Array(trackGrammar.filter { $0.status == .mastered }.prefix(3))
     }
 
-    private var remainingItems: Int {
-        if store.isFreshStart {
-            return breakdown.pendingCount
-        }
-        return max(0, meta.pendingCount - max(0, store.reviewsCompletedToday - 18))
-    }
+    private var nextDueLabel: String {
+        if store.vacationMode { return "Paused" }
+        if !store.dueGrammarPoints.isEmpty { return "Due now" }
 
-    private var progressPct: Int {
-        if store.isFreshStart {
-            return trackGrammar.isEmpty ? 0 : Int(((Double(breakdown.masteredCount) / Double(trackGrammar.count)) * 100.0).rounded())
+        let now = Date()
+        var earliest: Date? = nil
+        for item in trackGrammar {
+            let dueIso = store.grammarProgress[item.id]?.dueAt ?? item.dueAt
+            guard let dueDate = SRSEngine.parseISO8601(dueIso), dueDate > now else { continue }
+            if earliest == nil || dueDate < earliest! {
+                earliest = dueDate
+            }
         }
-        return min(100, Int((64.0 + Double(store.reviewsCompletedToday - 18) * 1.5).rounded()))
-    }
 
-    private var masteredBadgeCount: Int {
-        store.isFreshStart
-            ? breakdown.masteredCount
-            : meta.masteredCount + max(0, breakdown.masteredCount - 1)
+        guard let nextDate = earliest else { return "Caught up" }
+        let diffSec = nextDate.timeIntervalSince(now)
+        let mins = max(1, Int((diffSec / 60.0).rounded()))
+        if mins < 60 { return "in \(mins)m" }
+        let hours = Int((diffSec / 3600.0).rounded())
+        if hours < 24 { return "in \(hours)h" }
+        let days = ((diffSec / 86400.0) * 10.0).rounded() / 10.0
+        if days.truncatingRemainder(dividingBy: 1.0) == 0.0 {
+            return "in \(Int(days))d"
+        }
+        return String(format: "in %.1fd", days)
     }
 
     public var body: some View {
@@ -118,7 +131,7 @@ public struct ReviewView: View {
             Image(systemName: "sun.max.fill")
                 .font(.system(size: 18))
                 .foregroundColor(palette.primary)
-            Text("Vacation Mode is active — your \(store.streakDays)-day streak is frozen.")
+            Text("Vacation Mode is active — due reviews are paused and your \(store.streakDays)-day streak is protected.")
                 .font(CatFont.bodySm)
                 .foregroundColor(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -150,14 +163,31 @@ public struct ReviewView: View {
 
     private var statusCard: some View {
         let trackLangPart = meta.nativeLabel.split(separator: "·").last?.trimmingCharacters(in: .whitespaces) ?? meta.shortName
+        let queueHeadline: String = {
+            if store.vacationMode { return "Queue Paused" }
+            if stats.dueCount > 0 {
+                return "\(stats.dueCount) Due \(stats.dueCount == 1 ? "Review" : "Reviews")"
+            }
+            return "All Caught Up"
+        }()
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Bunpro Daily Session")
-                        .font(CatFont.labelSm)
-                        .foregroundColor(palette.ink2)
-                    Text("SRS Review Queue")
+                    HStack(spacing: 6) {
+                        Text("Bunpro Daily Session")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.ink2)
+                        if store.vacationMode {
+                            Text("Vacation")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.onPrimarySoft)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(palette.primarySoft))
+                        }
+                    }
+                    Text(queueHeadline)
                         .font(CatFont.headlineMd)
                         .foregroundColor(palette.ink)
                     Text("\(store.learnerName) · \(meta.levelBadge) (\(trackLangPart))")
@@ -172,7 +202,7 @@ public struct ReviewView: View {
                     Button {
                         store.navigate(to: .srsSession)
                     } label: {
-                        Text("Start Review")
+                        Text(stats.dueCount > 0 ? "Start Review" : "Practice")
                             .font(CatFont.labelMd)
                             .foregroundColor(palette.onPrimarySoft)
                             .padding(.horizontal, 12)
@@ -198,19 +228,19 @@ public struct ReviewView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("\(remainingItems) items remaining today")
+                    Text("Daily goal: \(store.reviewsCompletedToday) / \(stats.dailyGoalReviewsTarget) reviews")
                         .font(CatFont.titleMd)
                         .monospacedDigit()
                         .foregroundColor(palette.ink)
                     Spacer()
-                    Text("\(progressPct)%")
+                    Text("\(stats.dailyGoalProgressPct)%")
                         .font(CatFont.labelMd)
                         .monospacedDigit()
                         .foregroundColor(palette.onSurface2)
                 }
 
                 ProgressBarView(
-                    progress: Double(progressPct) / 100.0,
+                    progress: Double(stats.dailyGoalProgressPct) / 100.0,
                     palette: palette
                 )
             }
@@ -224,15 +254,17 @@ public struct ReviewView: View {
                     )
             )
 
-            HStack(spacing: 8) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 statMiniTile(label: "Streak", value: "\(store.streakDays) \(store.streakDays == 1 ? "day" : "days")")
-                statMiniTile(label: "Retention", value: String(format: "%.1f%%", breakdown.retentionPct))
+                statMiniTile(label: "Mastered", value: "\(stats.masteredCount) / \(stats.totalCount)")
+                statMiniTile(label: "Retention", value: String(format: "%.1f%%", stats.retentionPct))
+                statMiniTile(label: "Next Due", value: nextDueLabel, valueColor: palette.primary)
             }
         }
         .catCard(palette: palette)
     }
 
-    private func statMiniTile(label: String, value: String) -> some View {
+    private func statMiniTile(label: String, value: String, valueColor: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(CatFont.labelSm)
@@ -240,7 +272,7 @@ public struct ReviewView: View {
             Text(value)
                 .font(CatFont.headlineSm)
                 .monospacedDigit()
-                .foregroundColor(palette.ink)
+                .foregroundColor(valueColor ?? palette.ink)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -374,7 +406,7 @@ public struct ReviewView: View {
                     .font(CatFont.headlineSm)
                     .foregroundColor(palette.ink)
                     .lineLimit(1)
-                Text("\(remainingItems)")
+                Text("\(stats.pendingCount)")
                     .font(CatFont.labelMd)
                     .monospacedDigit()
                     .foregroundColor(palette.onPrimarySoft)
@@ -449,6 +481,14 @@ public struct ReviewView: View {
                                             .font(CatFont.titleLg)
                                             .foregroundColor(palette.ink)
                                             .lineLimit(1)
+                                        if dueIds.contains(item.id) {
+                                            Text("Due")
+                                                .font(CatFont.labelSm)
+                                                .foregroundColor(palette.onPrimary)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(Capsule().fill(palette.primary))
+                                        }
                                         Spacer()
                                         Text("\(item.score)")
                                             .font(CatFont.labelMd)
@@ -492,7 +532,7 @@ public struct ReviewView: View {
                     .font(CatFont.headlineSm)
                     .foregroundColor(palette.ink)
                     .lineLimit(1)
-                Text("\(masteredBadgeCount)")
+                Text("\(stats.masteredCount)")
                     .font(CatFont.labelMd)
                     .monospacedDigit()
                     .foregroundColor(palette.onSurface2)

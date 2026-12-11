@@ -15,8 +15,42 @@ public struct GrammarPointView: View {
     private var gp: GrammarPointItem { store.selectedGrammar }
     private var meta: TrackMeta { TracksData.trackMeta[gp.track] ?? store.currentTrackMeta }
     private var isSaved: Bool { store.savedGrammarIds.contains(gp.id) }
-    private var streakDays: Int {
-        store.streakDays
+    private var progressEntry: GrammarProgressEntry? { store.grammarProgress[gp.id] }
+    private var correctCount: Int { progressEntry?.correctCount ?? gp.correctCount ?? 0 }
+
+    private var dueDisplay: String {
+        if store.vacationMode { return "Paused (Vacation Mode)" }
+        let dueAt = progressEntry?.dueAt ?? gp.dueAt
+        let nextLabel = progressEntry?.nextDueLabel
+        guard let dueAt = dueAt, !dueAt.isEmpty else {
+            return gp.status == .mastered ? "Scheduled" : "Due now"
+        }
+        if SRSEngine.isItemDue(dueAt: dueAt, now: Date(), vacationMode: false) {
+            return "Due now"
+        }
+        guard let dueDate = SRSEngine.parseISO8601(dueAt) else {
+            return nextLabel ?? "Scheduled"
+        }
+        let diffSec = dueDate.timeIntervalSince(Date())
+        let mins = max(1, Int((diffSec / 60.0).rounded()))
+        let formatted: String
+        if mins < 60 {
+            formatted = "In \(mins)m"
+        } else {
+            let hours = Int((diffSec / 3600.0).rounded())
+            if hours < 24 {
+                formatted = "In \(hours)h"
+            } else {
+                let days = ((diffSec / 86400.0) * 10.0).rounded() / 10.0
+                formatted = days.truncatingRemainder(dividingBy: 1.0) == 0.0
+                    ? "In \(Int(days))d"
+                    : String(format: "In %.1fd", days)
+            }
+        }
+        if let nextLabel = nextLabel, !nextLabel.isEmpty {
+            return "\(formatted) (\(nextLabel))"
+        }
+        return formatted
     }
 
     public var body: some View {
@@ -104,7 +138,7 @@ public struct GrammarPointView: View {
 
                 Button {
                     store.haptic(.medium)
-                    store.navigate(to: .srsSession)
+                    store.navigate(to: .srsSession, grammarId: gp.id)
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill").font(.system(size: 13))
@@ -120,8 +154,8 @@ public struct GrammarPointView: View {
 
             HStack(spacing: 8) {
                 statBlock(value: "\(gp.reviewsCount)", label: "Reviews", color: palette.ink)
-                statBlock(value: "\(streakDays)", label: "Streak", color: palette.ink)
-                statBlock(value: gp.retention, label: "Retention", color: palette.primary)
+                statBlock(value: "\(correctCount)", label: "Correct", color: palette.ink)
+                statBlock(value: "\(gp.score)%", label: "Score · \(gp.retention)", color: palette.primary)
             }
             .padding(.top, 12)
             .overlay(Rectangle().fill(palette.line).frame(height: 1), alignment: .top)
@@ -154,6 +188,8 @@ public struct GrammarPointView: View {
                 propertyRow("Structure", value: gp.pos)
                 DividerLine(palette: palette)
                 propertyRow("SRS Stage", value: gp.srsStage, valueColor: gp.status == .mastered ? palette.success : palette.primary)
+                DividerLine(palette: palette)
+                propertyRow("Next Review", value: dueDisplay)
                 DividerLine(palette: palette)
                 propertyRow("Nuance", value: gp.nuance)
                 DividerLine(palette: palette)

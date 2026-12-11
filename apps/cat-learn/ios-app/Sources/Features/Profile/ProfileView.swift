@@ -14,28 +14,53 @@ public struct ProfileView: View {
     @State private var editSheetOpen: Bool = false
     @State private var nameDraft: String = ""
 
+    @State private var newProfileSheetOpen: Bool = false
+    @State private var newProfileName: String = ""
+    @State private var newProfileTrack: TrackKey = .jlpt
+    @State private var newProfileGoal: Int = 20
+    @State private var newProfileFresh: Bool = true
+
     private var meta: TrackMeta { store.currentTrackMeta }
+    private var stats: TrackStatsSummary { store.trackStats }
     private var levelInfo: LearnerLevelInfo { SRSEngine.calculateLearnerLevel(xp: store.xpEarned) }
-    private var trackGrammar: [GrammarPointItem] {
-        store.grammarPoints.filter { $0.track == store.activeTrack }
+
+    private var weekDates: [String] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        let now = Date()
+        let startOfToday = cal.startOfDay(for: now)
+        let clampedTodayIdx = min(6, max(0, store.todayIndex))
+        let monday = cal.date(byAdding: .day, value: -clampedTodayIdx, to: startOfToday) ?? startOfToday
+        return (0..<7).map { offset in
+            let d = cal.date(byAdding: .day, value: offset, to: monday) ?? monday
+            let comps = cal.dateComponents([.year, .month, .day], from: d)
+            return String(format: "%04d-%02d-%02d", comps.year ?? 2026, comps.month ?? 1, comps.day ?? 1)
+        }
     }
-    private var breakdown: RetentionBreakdown {
-        SRSEngine.calculateRetentionBreakdown(trackGrammar)
+
+    private var checkinDateSet: Set<String> {
+        Set(store.dailyCheckins.map(\.dateIso))
     }
+
+    private var dayCheckedStates: [Bool] {
+        weekDates.enumerated().map { idx, iso in
+            checkinDateSet.contains(iso) || (store.weeklyCheckins.indices.contains(idx) && store.weeklyCheckins[idx])
+        }
+    }
+
     private var completedDays: Int {
-        store.weeklyCheckins.filter { $0 }.count
+        dayCheckedStates.filter { $0 }.count
     }
+
     private var recentHistory: [StudyHistoryEntry] {
         Array(store.studyHistory.prefix(5))
-    }
-    private var pendingCount: Int {
-        store.isFreshStart ? breakdown.pendingCount : meta.pendingCount
     }
 
     public var body: some View {
         ScrollView {
             VStack(spacing: 22) {
                 profileCard
+                learnerProfilesSection
                 studyLanguageSection
                 weeklyRoadmapSection
                 studyMetricsBar
@@ -54,28 +79,34 @@ public struct ProfileView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $newProfileSheetOpen) {
+            createProfileSheet
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private var profileCard: some View {
         VStack(spacing: 14) {
             HStack(spacing: 12) {
-                AsyncImage(url: TracksData.kenjiAvatarImageURL) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        Circle()
-                            .fill(palette.primarySoft)
-                            .overlay(
-                                Text(String(store.learnerName.prefix(1)).uppercased())
-                                    .font(CatFont.headlineMd)
-                                    .foregroundColor(palette.onPrimarySoft)
-                            )
+                if store.activeProfileId == "default" && store.learnerName == "Kenji" {
+                    AsyncImage(url: TracksData.kenjiAvatarImageURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().scaledToFill()
+                        default:
+                            initialAvatar
+                        }
                     }
+                    .frame(width: 64, height: 64)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(palette.primarySoft, lineWidth: 2))
+                } else {
+                    initialAvatar
+                        .frame(width: 64, height: 64)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(palette.primary, lineWidth: 2))
                 }
-                .frame(width: 64, height: 64)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(palette.primarySoft, lineWidth: 2))
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(store.learnerName)
@@ -132,14 +163,24 @@ public struct ProfileView: View {
             }
 
             HStack(spacing: 8) {
-                profileStat(value: "\(pendingCount)", label: "Reviews", color: palette.ink)
-                profileStat(value: "\(store.streakDays)", label: "Streak", color: palette.ink)
-                profileStat(value: String(format: "%.1f%%", breakdown.retentionPct), label: "Retention", color: palette.primary)
+                profileStat(value: "\(stats.dueCount)", label: "Due Reviews", color: palette.ink)
+                profileStat(value: "\(store.streakDays)d", label: "Streak", color: palette.ink)
+                profileStat(value: String(format: "%.1f%%", stats.retentionPct), label: "Retention", color: palette.primary)
             }
             .padding(.top, 12)
             .overlay(Rectangle().fill(palette.line).frame(height: 1), alignment: .top)
         }
         .catCard(palette: palette)
+    }
+
+    private var initialAvatar: some View {
+        Circle()
+            .fill(palette.primarySoft)
+            .overlay(
+                Text(String(store.learnerName.prefix(1)).uppercased())
+                    .font(CatFont.headlineMd)
+                    .foregroundColor(palette.onPrimarySoft)
+            )
     }
 
     private func profileStat(value: String, label: String, color: Color) -> some View {
@@ -153,6 +194,96 @@ public struct ProfileView: View {
                 .foregroundColor(palette.ink2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var learnerProfilesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Learner Profiles")
+                    .font(CatFont.headlineSm)
+                    .foregroundColor(palette.ink)
+                Spacer()
+                Button {
+                    newProfileName = ""
+                    newProfileTrack = store.activeTrack
+                    newProfileGoal = store.dailyGoalMinutes
+                    newProfileFresh = true
+                    newProfileSheetOpen = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "person.badge.plus")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("New Profile")
+                            .font(CatFont.labelSm)
+                    }
+                    .foregroundColor(palette.onPrimarySoft)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(palette.primarySoft))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+            }
+
+            VStack(spacing: 0) {
+                if store.profiles.isEmpty {
+                    Text("Active profile: \(store.learnerName) (\(store.activeProfileId))")
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                } else {
+                    ForEach(Array(store.profiles.enumerated()), id: \.element.id) { idx, p in
+                        if idx > 0 { rowDivider }
+                        let isActive = p.id == store.activeProfileId
+                        let pLevel = SRSEngine.calculateLearnerLevel(xp: p.xpEarned)
+                        Button {
+                            guard !isActive else { return }
+                            store.switchProfile(p.id)
+                            store.showToast("Switched to \(p.learnerName)")
+                        } label: {
+                            HStack(spacing: 12) {
+                                Circle()
+                                    .fill(isActive ? palette.primary : palette.surface2)
+                                    .frame(width: 36, height: 36)
+                                    .overlay(
+                                        Text(String(p.learnerName.prefix(1)).uppercased())
+                                            .font(CatFont.titleMd)
+                                            .foregroundColor(isActive ? palette.onPrimary : palette.ink2)
+                                    )
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.learnerName)
+                                        .font(CatFont.titleMd)
+                                        .foregroundColor(palette.ink)
+                                        .lineLimit(1)
+                                    Text("\(p.activeTrack.rawValue.uppercased()) · Lvl \(pLevel.level) · \(p.xpEarned) XP · \(p.streakDays)d streak")
+                                        .font(CatFont.bodySm)
+                                        .monospacedDigit()
+                                        .foregroundColor(palette.ink2)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Text(isActive ? "Active" : "Switch")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(isActive ? palette.onPrimary : palette.ink2)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(isActive ? palette.primary : palette.surface2))
+                            }
+                            .padding(14)
+                            .background(isActive ? palette.primarySoft.opacity(0.35) : Color.clear)
+                        }
+                        .disabled(isActive)
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
     }
 
     private var studyLanguageSection: some View {
@@ -214,7 +345,7 @@ public struct ProfileView: View {
                     .font(CatFont.headlineSm)
                     .foregroundColor(palette.ink)
                 Spacer()
-                Text("Day \(completedDays) / 7")
+                Text("\(completedDays) / 7 days")
                     .font(CatFont.labelSm)
                     .monospacedDigit()
                     .foregroundColor(palette.onSecondary)
@@ -223,7 +354,7 @@ public struct ProfileView: View {
                     .background(Capsule().fill(palette.secondary))
             }
 
-            VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("\(meta.levelBadge) · \(store.dailyGoalMinutes) min/day")
                         .font(CatFont.titleMd)
@@ -241,42 +372,48 @@ public struct ProfileView: View {
 
                 HStack(spacing: 5) {
                     ForEach(0..<7, id: \.self) { i in
-                        let done = store.weeklyCheckins.indices.contains(i) ? store.weeklyCheckins[i] : false
-                        let label = dayLabels[i]
-                        if i == 3 {
-                            Button {
-                                store.toggleTodayCheckin()
-                                store.showToast(done ? "Unchecked today" : "Today checked off!")
-                            } label: {
-                                Text(label)
+                        let iso = weekDates[i]
+                        let dayNum = Int(iso.suffix(2)) ?? (i + 1)
+                        let done = dayCheckedStates[i]
+                        let isToday = i == store.todayIndex
+                        Button {
+                            store.toggleTodayCheckin(dateIso: isToday ? nil : iso)
+                            store.showToast(
+                                done
+                                    ? "Unchecked \(isToday ? "today" : iso)"
+                                    : "Checked in \(isToday ? "today" : iso)!"
+                            )
+                        } label: {
+                            VStack(spacing: 2) {
+                                Text(dayLabels[i])
                                     .font(CatFont.labelSm)
-                                    .foregroundColor(done ? palette.onPrimary : palette.onPrimarySoft)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(done ? palette.primary : palette.primarySoft)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .stroke(palette.primary, lineWidth: done ? 0 : 1)
-                                            )
-                                    )
+                                Text("\(dayNum)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .monospacedDigit()
+                                    .opacity(0.8)
                             }
-                            .buttonStyle(PressScaleButtonStyle())
-                            .accessibilityLabel("Toggle today check-in")
-                        } else {
-                            Text(label)
-                                .font(CatFont.labelSm)
-                                .foregroundColor(done ? palette.onPrimary : palette.ink2)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(done ? palette.primary : palette.surface2)
-                                )
+                            .foregroundColor(
+                                done ? palette.onPrimary : (isToday ? palette.onPrimarySoft : palette.ink2)
+                            )
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(done ? palette.primary : (isToday ? palette.primarySoft : palette.surface2))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(isToday && !done ? palette.primary : Color.clear, lineWidth: 1)
+                                    )
+                            )
                         }
+                        .buttonStyle(PressScaleButtonStyle())
+                        .accessibilityLabel("Toggle check-in for \(iso)\(isToday ? " (Today)" : "")")
                     }
                 }
+
+                Text("Week of \(weekDates.first ?? "") to \(weekDates.last ?? "") · Tap any day to toggle")
+                    .font(CatFont.bodySm)
+                    .foregroundColor(palette.ink2)
             }
             .catCard(palette: palette)
         }
@@ -285,27 +422,27 @@ public struct ProfileView: View {
     private var studyMetricsBar: some View {
         HStack(spacing: 0) {
             metricCol(
-                label: "Reviews Due",
-                value: "\(pendingCount)",
-                delta: store.isFreshStart ? "\(store.reviewsCompletedToday) done today" : "+14 vs yesterday",
+                label: "Daily Goal",
+                value: "\(store.reviewsCompletedToday)/\(stats.dailyGoalReviewsTarget)",
+                delta: "\(stats.dailyGoalProgressPct)% done",
                 deltaColor: palette.primary,
-                sub: "of 150 daily"
+                sub: "\(store.dailyGoalMinutes) min/day"
             )
             Rectangle().fill(palette.line).frame(width: 1)
             metricCol(
                 label: "Study Streak",
                 value: "\(store.streakDays) \(store.streakDays == 1 ? "day" : "days")",
-                delta: store.isFreshStart ? (store.streakDays == 0 ? "Start today" : "Active streak") : "+1 vs last week",
+                delta: "\(completedDays)/7 this week",
                 deltaColor: palette.success,
-                sub: "of 30 days"
+                sub: store.streakDays == 0 ? "Start today" : "Keep going!"
             )
             Rectangle().fill(palette.line).frame(width: 1)
             metricCol(
                 label: "Retention Rate",
-                value: String(format: "%.1f%%", breakdown.retentionPct),
-                delta: store.isFreshStart ? "Fresh baseline" : "+2.1% vs last mo",
+                value: String(format: "%.1f%%", stats.retentionPct),
+                delta: "\(stats.totalReviews) reviews",
                 deltaColor: palette.success,
-                sub: "of 90.0%"
+                sub: "\(stats.dueCount) due now"
             )
         }
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
@@ -356,8 +493,8 @@ public struct ProfileView: View {
                     iconBg: palette.secondary,
                     iconFg: palette.onSecondary,
                     title: "\(meta.levelBadge) Grammar Mastery",
-                    sub: store.isFreshStart ? "\(breakdown.masteredCount) of \(trackGrammar.count) mastered" : "Completed core deck",
-                    badge: store.isFreshStart ? "\(breakdown.masteredPct)%" : "100%"
+                    sub: "\(stats.masteredCount) of \(stats.totalCount) mastered",
+                    badge: "\(stats.masteredPct)%"
                 )
                 rowDivider
                 milestoneRow(
@@ -369,7 +506,14 @@ public struct ProfileView: View {
                     badge: "\(store.streakDays)d"
                 )
                 rowDivider
-                milestoneRow(icon: "rosette", iconBg: palette.tertiary, iconFg: palette.onTertiary, title: "Bunpro Learner Rank", sub: "XP milestone badge", badge: "Lvl \(levelInfo.level)")
+                milestoneRow(
+                    icon: "rosette",
+                    iconBg: palette.tertiary,
+                    iconFg: palette.onTertiary,
+                    title: "Bunpro Learner Rank",
+                    sub: "\(store.xpEarned) total XP earned",
+                    badge: "Lvl \(levelInfo.level)"
+                )
                 if showAllMilestones {
                     rowDivider
                     milestoneRow(
@@ -377,8 +521,8 @@ public struct ProfileView: View {
                         iconBg: palette.surface2,
                         iconFg: palette.onSurface2,
                         title: "Daily News Reader",
-                        sub: store.isFreshStart ? "Graded articles read" : "10 graded articles finished",
-                        badge: store.isFreshStart ? "\(store.customNews.count)" : "10"
+                        sub: "Graded articles completed",
+                        badge: "\(store.readNewsIds.count)"
                     )
                 }
             }
@@ -482,11 +626,11 @@ public struct ProfileView: View {
                 .foregroundColor(palette.ink)
 
             VStack(spacing: 0) {
-                accountRow("Product", value: "Bunpro iOS")
+                accountRow("Profile ID", value: store.activeProfileId)
                 rowDivider
                 accountRow("Current Level", value: meta.levelBadge)
                 rowDivider
-                accountRow("SRS Interval", value: "Standard (\(store.srsMultiplier.rawValue))")
+                accountRow("SRS Interval", value: store.srsMultiplier.badgeLabel)
             }
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
@@ -584,6 +728,144 @@ public struct ProfileView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Close") {
                         editSheetOpen = false
+                    }
+                }
+            }
+        }
+    }
+
+    private var createProfileSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Each profile stores independent SRS progress, check-ins, and history in local SQLite.")
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Learner Name")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.ink2)
+                        TextField("e.g. Sakura", text: $newProfileName)
+                            .font(CatFont.bodyMd)
+                            .foregroundColor(palette.ink)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(palette.surface2)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(palette.line, lineWidth: 1)
+                                    )
+                            )
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Starting Track")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.ink2)
+                        HStack(spacing: 8) {
+                            ForEach(TrackKey.allCases) { tk in
+                                let active = newProfileTrack == tk
+                                Button {
+                                    newProfileTrack = tk
+                                } label: {
+                                    Text(tk.rawValue.uppercased())
+                                        .font(CatFont.labelSm)
+                                        .foregroundColor(active ? palette.onPrimary : palette.ink)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .fill(active ? palette.primary : palette.surface2)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                        .stroke(active ? palette.primary : palette.line, lineWidth: 1)
+                                                )
+                                        )
+                                }
+                                .buttonStyle(PressScaleButtonStyle())
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Daily Goal")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.ink2)
+                        HStack(spacing: 8) {
+                            ForEach(goalOptions, id: \.self) { mins in
+                                let active = newProfileGoal == mins
+                                Button {
+                                    newProfileGoal = mins
+                                } label: {
+                                    Text("\(mins)m")
+                                        .font(CatFont.labelSm)
+                                        .monospacedDigit()
+                                        .foregroundColor(active ? palette.onPrimary : palette.ink)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .fill(active ? palette.primary : palette.surface2)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                        .stroke(active ? palette.primary : palette.line, lineWidth: 1)
+                                                )
+                                        )
+                                }
+                                .buttonStyle(PressScaleButtonStyle())
+                            }
+                        }
+                    }
+
+                    Toggle(isOn: $newProfileFresh) {
+                        Text("Start fresh at 0 XP & Stage 1")
+                            .font(CatFont.bodySm)
+                            .foregroundColor(palette.ink)
+                    }
+                    .tint(palette.primary)
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
+
+                    Button {
+                        let trimmed = newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        if let created = store.createProfile(
+                            learnerName: trimmed,
+                            activeTrack: newProfileTrack,
+                            dailyGoalMinutes: newProfileGoal,
+                            translationLang: store.translationLang,
+                            freshStart: newProfileFresh
+                        ) {
+                            newProfileName = ""
+                            newProfileSheetOpen = false
+                            store.showToast("Created profile \"\(created.learnerName)\"")
+                        } else {
+                            store.showToast("Could not create profile")
+                        }
+                    } label: {
+                        Text("Create & Switch Profile")
+                            .font(CatFont.labelLg)
+                            .foregroundColor(palette.onPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Capsule().fill(palette.primary))
+                    }
+                    .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .opacity(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1.0)
+                    .buttonStyle(PressScaleButtonStyle())
+                }
+                .padding(16)
+            }
+            .background(palette.surface.ignoresSafeArea())
+            .navigationTitle("Create Learner Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Close") {
+                        newProfileSheetOpen = false
                     }
                 }
             }

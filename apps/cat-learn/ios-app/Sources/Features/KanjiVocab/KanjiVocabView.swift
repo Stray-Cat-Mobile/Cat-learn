@@ -8,15 +8,34 @@ private enum KVTab: String {
     case vocab
 }
 
+private enum PracticeFilter: String, CaseIterable, Identifiable {
+    case all
+    case practiced
+    case unpracticed
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .practiced: return "Practiced"
+        case .unpracticed: return "Unpracticed"
+        }
+    }
+}
+
 public struct KanjiVocabView: View {
     @ObservedObject var store: AppStore
     let palette: TrackPalette
 
     @State private var tab: KVTab = .writing
-    @State private var charIdx: Int = 0
+    @State private var selectedCharValue: String = ""
+    @State private var charSearch: String = ""
+    @State private var practiceFilter: PracticeFilter = .all
     @State private var showGuide: Bool = true
     @State private var strokes: [[CGPoint]] = []
     @State private var currentStroke: [CGPoint] = []
+    @State private var practicePrompt: String? = nil
     @State private var vocabSearch: String = ""
 
     private var meta: TrackMeta { store.currentTrackMeta }
@@ -25,9 +44,30 @@ public struct KanjiVocabView: View {
         TracksData.kanjiVocabByTrack[store.activeTrack] ?? TracksData.kanjiVocabByTrack[.jlpt]!
     }
 
+    private var practicedCountForTrack: Int {
+        trackData.chars.filter {
+            store.practicedChars.contains("\(store.activeTrack.rawValue):\($0.ch)")
+        }.count
+    }
+
+    private var filteredChars: [CharPracticeItem] {
+        let q = charSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trackData.chars.filter { c in
+            let key = "\(store.activeTrack.rawValue):\(c.ch)"
+            let done = store.practicedChars.contains(key)
+            if practiceFilter == .practiced && !done { return false }
+            if practiceFilter == .unpracticed && done { return false }
+            guard !q.isEmpty else { return true }
+            return c.ch.lowercased().contains(q)
+                || c.meaning.lowercased().contains(q)
+                || c.readings.lowercased().contains(q)
+        }
+    }
+
     private var selectedChar: CharPracticeItem {
-        let idx = min(charIdx, max(0, trackData.chars.count - 1))
-        return trackData.chars[idx]
+        filteredChars.first(where: { $0.ch == selectedCharValue })
+            ?? filteredChars.first
+            ?? trackData.chars[0]
     }
 
     private var charKey: String {
@@ -36,6 +76,10 @@ public struct KanjiVocabView: View {
 
     private var isPracticed: Bool {
         store.practicedChars.contains(charKey)
+    }
+
+    private var practicedDetail: PracticedCharEntry? {
+        store.practicedCharDetails.first(where: { $0.charKey == charKey })
     }
 
     private var strokeCount: Int {
@@ -49,6 +93,7 @@ public struct KanjiVocabView: View {
             v.word.lowercased().contains(q)
                 || v.sub.lowercased().contains(q)
                 || v.meaning.lowercased().contains(q)
+                || v.reading.lowercased().contains(q)
         }
     }
 
@@ -74,21 +119,34 @@ public struct KanjiVocabView: View {
                 store: store,
                 palette: palette
             ) {
-                Text(meta.kvBadge)
+                Text("\(meta.kvBadge) · \(practicedCountForTrack)/\(trackData.chars.count)")
                     .font(CatFont.labelMd)
+                    .monospacedDigit()
                     .foregroundColor(palette.onPrimarySoft)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(palette.primarySoft))
             }
         }
+        .onAppear {
+            if selectedCharValue.isEmpty {
+                selectedCharValue = trackData.chars.first?.ch ?? ""
+            }
+        }
         .onChange(of: store.activeTrack) { _ in
-            charIdx = 0
+            selectedCharValue = trackData.chars.first?.ch ?? ""
+            charSearch = ""
+            practiceFilter = .all
             vocabSearch = ""
+            practicePrompt = nil
             clearCanvas()
         }
-        .onChange(of: charIdx) { _ in
+        .onChange(of: selectedCharValue) { _ in
+            practicePrompt = nil
             clearCanvas()
+        }
+        .onDisappear {
+            SpeechSynthesizerService.shared.stop()
         }
     }
 
@@ -122,20 +180,87 @@ public struct KanjiVocabView: View {
 
     private var writingSection: some View {
         VStack(spacing: 14) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(Array(trackData.chars.enumerated()), id: \.element.id) { idx, item in
-                    let active = idx == charIdx
-                    let done = store.practicedChars.contains("\(store.activeTrack.rawValue):\(item.ch)")
-                    Button {
-                        store.haptic(.light)
-                        charIdx = idx
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Text(item.ch)
-                                .font(CatFont.headlineMd)
-                                .foregroundColor(active ? palette.onPrimarySoft : palette.ink)
+            // Search & Filter Pills
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15))
+                        .foregroundColor(palette.ink2)
+                    TextField("Search characters or meanings...", text: $charSearch)
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink)
+                    if !charSearch.isEmpty {
+                        Button {
+                            charSearch = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(palette.ink2)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(
+                    Capsule()
+                        .fill(palette.surface)
+                        .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+                )
+
+                HStack(spacing: 4) {
+                    ForEach(PracticeFilter.allCases) { filter in
+                        let active = practiceFilter == filter
+                        Button {
+                            practiceFilter = filter
+                        } label: {
+                            Text(filter.label)
+                                .font(CatFont.labelSm)
+                                .foregroundColor(active ? palette.onPrimary : palette.ink2)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(active ? palette.primary : Color.clear))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                    }
+                }
+                .padding(4)
+                .background(
+                    Capsule()
+                        .fill(palette.surface2)
+                        .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+                )
+            }
+
+            if filteredChars.isEmpty {
+                Text("No characters match your current filter.")
+                    .font(CatFont.bodySm)
+                    .foregroundColor(palette.ink2)
+                    .frame(maxWidth: .infinity)
+                    .catCard(palette: palette)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                    ForEach(filteredChars) { item in
+                        let active = item.ch == selectedChar.ch
+                        let key = "\(store.activeTrack.rawValue):\(item.ch)"
+                        let detail = store.practicedCharDetails.first(where: { $0.charKey == key })
+                        let done = store.practicedChars.contains(key)
+                        Button {
+                            store.haptic(.light)
+                            selectedCharValue = item.ch
+                        } label: {
+                            ZStack(alignment: .topTrailing) {
+                                VStack(spacing: 2) {
+                                    Text(item.ch)
+                                        .font(CatFont.headlineMd)
+                                        .foregroundColor(active ? palette.onPrimarySoft : palette.ink)
+                                    if done, let detail = detail {
+                                        Text("\(detail.strokeCount) str")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundColor(palette.ink2)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 54)
+                                .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                                         .fill(active ? palette.primarySoft : palette.surface)
@@ -145,17 +270,18 @@ public struct KanjiVocabView: View {
                                         )
                                 )
 
-                            if done {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundColor(palette.onSuccess)
-                                    .frame(width: 16, height: 16)
-                                    .background(Circle().fill(palette.success))
-                                    .offset(x: -5, y: 5)
+                                if done {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(palette.onSuccess)
+                                        .frame(width: 16, height: 16)
+                                        .background(Circle().fill(palette.success))
+                                        .offset(x: -5, y: 5)
+                                }
                             }
                         }
+                        .buttonStyle(PressScaleButtonStyle())
                     }
-                    .buttonStyle(PressScaleButtonStyle())
                 }
             }
 
@@ -167,16 +293,19 @@ public struct KanjiVocabView: View {
                                 .font(CatFont.headlineMd)
                                 .foregroundColor(palette.ink)
                             if isPracticed {
-                                Text("Practiced")
+                                let badgeText = practicedDetail.map { "Practiced · \($0.strokeCount) str" } ?? "Practiced"
+                                Text(badgeText)
                                     .font(CatFont.labelSm)
+                                    .monospacedDigit()
                                     .foregroundColor(palette.onSuccess)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 3)
                                     .background(Capsule().fill(palette.success))
                             }
                         }
-                        Text("\(selectedChar.readings) · \(strokeCount) strokes drawn")
+                        Text("\(selectedChar.readings) · \(strokeCount) \(strokeCount == 1 ? "stroke" : "strokes") drawn")
                             .font(CatFont.bodySm)
+                            .monospacedDigit()
                             .foregroundColor(palette.ink2)
                     }
 
@@ -267,6 +396,7 @@ public struct KanjiVocabView: View {
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
+                                practicePrompt = nil
                                 let clamped = CGPoint(
                                     x: min(260, max(0, value.location.x)),
                                     y: min(260, max(0, value.location.y))
@@ -277,11 +407,30 @@ public struct KanjiVocabView: View {
                                 if !currentStroke.isEmpty {
                                     strokes.append(currentStroke)
                                     currentStroke = []
+                                    practicePrompt = nil
                                 }
                             }
                     )
                 }
                 .frame(width: 260, height: 260)
+
+                if let prompt = practicePrompt {
+                    Text(prompt)
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(palette.warning.opacity(0.16))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(palette.warning.opacity(0.5), lineWidth: 1)
+                                )
+                        )
+                }
 
                 HStack(spacing: 6) {
                     Button {
@@ -303,6 +452,7 @@ public struct KanjiVocabView: View {
                     .buttonStyle(PressScaleButtonStyle())
 
                     Button {
+                        practicePrompt = nil
                         clearCanvas()
                     } label: {
                         Text("Clear")
@@ -321,10 +471,17 @@ public struct KanjiVocabView: View {
                     } label: {
                         Text(isPracticed ? "Practiced ✓" : "Mark Practiced")
                             .font(CatFont.labelSm)
-                            .foregroundColor(palette.onSecondary)
+                            .foregroundColor(strokeCount == 0 ? palette.ink2 : palette.onSecondary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 9)
-                            .background(Capsule().fill(palette.secondary))
+                            .background(
+                                Capsule()
+                                    .fill(strokeCount == 0 ? palette.surface2 : palette.secondary)
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(strokeCount == 0 ? palette.line : Color.clear, lineWidth: 1)
+                                    )
+                            )
                     }
                     .buttonStyle(PressScaleButtonStyle())
 
@@ -376,41 +533,52 @@ public struct KanjiVocabView: View {
             )
 
             VStack(spacing: 8) {
-                ForEach(filteredVocab) { v in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(v.word).font(CatFont.titleLg).foregroundColor(palette.ink)
-                            Text(v.sub).font(CatFont.bodySm).foregroundColor(palette.ink2)
-                        }
-                        Spacer()
-                        Button {
-                            SpeechSynthesizerService.shared.speak(
-                                v.speak,
-                                lang: meta.langCode,
-                                preset: store.voicePreset
-                            )
-                            store.showToast("Playing: \(v.speak)")
-                        } label: {
-                            Image(systemName: "speaker.wave.2.fill")
-                                .font(.system(size: 15))
-                                .foregroundColor(palette.onSurface2)
-                                .frame(width: 36, height: 36)
-                                .background(Circle().fill(palette.surface2))
-                        }
-                        .buttonStyle(PressScaleButtonStyle())
+                if filteredVocab.isEmpty {
+                    Text("No vocabulary items match \"\(vocabSearch)\".")
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink2)
+                        .frame(maxWidth: .infinity)
+                        .catCard(palette: palette)
+                } else {
+                    ForEach(filteredVocab) { v in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(v.word).font(CatFont.titleLg).foregroundColor(palette.ink)
+                                Text(v.sub).font(CatFont.bodySm).foregroundColor(palette.ink2)
+                            }
+                            Spacer()
+                            Button {
+                                store.haptic(.selection)
+                                SpeechSynthesizerService.shared.speak(
+                                    v.speak,
+                                    lang: meta.langCode,
+                                    preset: store.voicePreset
+                                )
+                                store.showToast("Playing: \(v.speak)")
+                            } label: {
+                                Image(systemName: "speaker.wave.2.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundColor(palette.onSurface2)
+                                    .frame(width: 36, height: 36)
+                                    .background(Circle().fill(palette.surface2))
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+                            .accessibilityLabel("Play pronunciation for \(v.raw)")
 
-                        Button {
-                            saveCard(pattern: v.raw, pos: v.reading, meaning: v.meaning)
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(palette.onPrimarySoft)
-                                .frame(width: 36, height: 36)
-                                .background(Circle().fill(palette.primarySoft))
+                            Button {
+                                saveCard(pattern: v.raw, pos: v.reading, meaning: v.meaning)
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(palette.onPrimarySoft)
+                                    .frame(width: 36, height: 36)
+                                    .background(Circle().fill(palette.primarySoft))
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+                            .accessibilityLabel("Add \(v.raw) to flashcards")
                         }
-                        .buttonStyle(PressScaleButtonStyle())
+                        .catCard(palette: palette)
                     }
-                    .catCard(palette: palette)
                 }
             }
         }
@@ -437,18 +605,24 @@ public struct KanjiVocabView: View {
     }
 
     private func handleMarkPracticed() {
-        let already = isPracticed
-        store.markCharPracticed(charKey)
-        if !already {
-            store.addXP(15)
-            store.addStudyHistory(
-                track: store.activeTrack,
-                title: "\(selectedChar.ch) · \(selectedChar.meaning)",
-                subtitle: "Writing practice (\(max(1, strokeCount)) strokes)",
-                xp: 15,
-                kind: .writing
-            )
+        guard strokeCount >= 1 else {
+            store.haptic(.error)
+            practicePrompt = "Draw at least 1 stroke on the canvas before marking practiced."
+            store.showToast("Draw at least 1 stroke first")
+            return
         }
-        store.showToast("Practiced \"\(selectedChar.ch)\" · +15 XP")
+        practicePrompt = nil
+        let already = isPracticed
+        store.markCharPracticed(
+            charKey,
+            strokeCount: strokeCount,
+            track: store.activeTrack,
+            label: "\(selectedChar.ch) · \(selectedChar.meaning)"
+        )
+        if already {
+            store.showToast("Updated \"\(selectedChar.ch)\" (\(strokeCount) strokes)")
+        } else {
+            store.showToast("Practiced \"\(selectedChar.ch)\" (\(strokeCount) strokes) · +15 XP")
+        }
     }
 }

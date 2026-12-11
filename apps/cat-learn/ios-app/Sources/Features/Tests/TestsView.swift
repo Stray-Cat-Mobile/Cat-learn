@@ -5,12 +5,14 @@ import SwiftUI
 import Combine
 
 private struct ActiveQuiz {
+    let quizKey: String
     let title: String
     let isMock: Bool
     let questions: [QuizQuestion]
+    let startedAt: Date
 }
 
-private enum QuizKind {
+private enum QuizKind: String {
     case daily, mini, mock, verbs, particles, nuance, ai
 }
 
@@ -23,20 +25,31 @@ public struct TestsView: View {
     @State private var score: Int = 0
     @State private var selectedOpt: Int? = nil
     @State private var secsLeft: Int = 180
+    @State private var recordedAttempt: Bool = false
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var meta: TrackMeta { store.currentTrackMeta }
-    private var streakDays: Int {
-        store.streakDays
-    }
+    private var streakDays: Int { store.streakDays }
 
     private var baseQuizzes: TrackQuizzes {
         TracksData.quizzesByTrack[store.activeTrack] ?? TracksData.quizzesByTrack[.jlpt]!
     }
 
+    private var trackCustomSets: [CustomQuizSet] {
+        store.customQuizSets.filter { $0.track == store.activeTrack }
+    }
+
     private var aiQuestions: [QuizQuestion] {
         store.customQuizzes[store.activeTrack] ?? []
+    }
+
+    private var trackAttempts: [QuizAttempt] {
+        store.quizAttempts.filter { $0.track == store.activeTrack }
+    }
+
+    private func bestScore(for quizKey: String) -> QuizBestScore? {
+        store.quizBestScores["\(store.activeTrack.rawValue):\(quizKey)"]
     }
 
     public var body: some View {
@@ -73,6 +86,7 @@ public struct TestsView: View {
             guard let quiz = activeQuiz, quiz.isMock, qIdx < quiz.questions.count else { return }
             if secsLeft <= 1 {
                 secsLeft = 0
+                finishAndRecordQuiz(quiz, finalScore: score)
                 qIdx = quiz.questions.count
             } else {
                 secsLeft -= 1
@@ -81,7 +95,11 @@ public struct TestsView: View {
     }
 
     private var landingView: some View {
-        VStack(spacing: 20) {
+        let dailyBest = bestScore(for: "daily")
+        let miniBest = bestScore(for: "mini")
+        let mockBest = bestScore(for: "mock")
+
+        return VStack(spacing: 20) {
             TrackSwitcherView(store: store, palette: palette)
 
             // 1. Daily Test Featured Card
@@ -114,7 +132,7 @@ public struct TestsView: View {
 
                 HStack(spacing: 8) {
                     heroTile(label: "Questions", value: "\(baseQuizzes.daily.count)", valueColor: palette.ink)
-                    heroTile(label: "Best Score", value: "90%", valueColor: palette.success)
+                    heroTile(label: "Best Score", value: dailyBest != nil ? "\(dailyBest!.bestPct)%" : "—", valueColor: palette.success)
                     heroTile(label: "Bonus", value: "+50 XP", valueColor: palette.primary)
                 }
 
@@ -133,7 +151,7 @@ public struct TestsView: View {
             .padding(20)
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.inverse))
 
-            // 2. Mini & Mock Tests
+            // 2. Mini, Custom & Mock Tests
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("Mini & Mock Tests")
@@ -145,7 +163,12 @@ public struct TestsView: View {
                         .foregroundColor(palette.ink2)
                 }
 
-                if !aiQuestions.isEmpty {
+                if !trackCustomSets.isEmpty {
+                    ForEach(trackCustomSets) { set in
+                        let customBest = bestScore(for: "custom:\(set.id)")
+                        customQuizRow(set: set, best: customBest)
+                    }
+                } else if !aiQuestions.isEmpty {
                     quizActionRow(
                         icon: "sparkles",
                         iconBg: palette.primary,
@@ -166,7 +189,7 @@ public struct TestsView: View {
                     iconBg: palette.primarySoft,
                     iconFg: palette.onPrimarySoft,
                     title: "Rapid Mini Test",
-                    subtitle: "Quick weak points · Instant check",
+                    subtitle: "\(baseQuizzes.mini.count) questions · \(miniBest != nil ? "Best \(miniBest!.bestPct)%" : "Quick weak points")",
                     cta: "Start",
                     ctaBg: palette.primarySoft,
                     ctaFg: palette.onPrimarySoft
@@ -179,7 +202,7 @@ public struct TestsView: View {
                     iconBg: palette.secondary,
                     iconFg: palette.onSecondary,
                     title: "Timed Mock Exam",
-                    subtitle: "3-minute countdown · Exam mode",
+                    subtitle: "3-minute countdown · \(mockBest != nil ? "Best \(mockBest!.bestPct)%" : "Exam mode")",
                     cta: "Exam",
                     ctaBg: palette.primary,
                     ctaFg: palette.onPrimary
@@ -207,8 +230,8 @@ public struct TestsView: View {
                     icon: "arrow.left.arrow.right",
                     iconBg: palette.secondary,
                     iconFg: palette.onSecondary,
-                    title: "Part 1 · Verb Conjugation",
-                    subtitle: "Core structures · 88% avg"
+                    title: "Part 1 · Core Structures",
+                    subtitle: sectionSummary(key: "verbs", questionCount: baseQuizzes.sectionQuizzes.verbs.count)
                 ) {
                     startQuiz(.verbs)
                 }
@@ -218,7 +241,7 @@ public struct TestsView: View {
                     iconBg: palette.tertiary,
                     iconFg: palette.onTertiary,
                     title: "Part 2 · Connectors & Clauses",
-                    subtitle: "Linking & contrast · 82% avg"
+                    subtitle: sectionSummary(key: "particles", questionCount: baseQuizzes.sectionQuizzes.particles.count)
                 ) {
                     startQuiz(.particles)
                 }
@@ -228,12 +251,158 @@ public struct TestsView: View {
                     iconBg: palette.primarySoft,
                     iconFg: palette.onPrimarySoft,
                     title: "Part 3 · Nuance & Usage",
-                    subtitle: "Context & flow · 79% avg"
+                    subtitle: sectionSummary(key: "nuance", questionCount: baseQuizzes.sectionQuizzes.nuance.count)
                 ) {
                     startQuiz(.nuance)
                 }
             }
+
+            // 4. Score History
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("\(meta.shortName) Score History")
+                        .font(CatFont.headlineSm)
+                        .foregroundColor(palette.ink)
+                    Spacer()
+                    Text("\(trackAttempts.count) \(trackAttempts.count == 1 ? "attempt" : "attempts")")
+                        .font(CatFont.labelSm)
+                        .monospacedDigit()
+                        .foregroundColor(palette.ink2)
+                }
+
+                if trackAttempts.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "doc.text.magnifyingglass")
+                            .font(.system(size: 24))
+                            .foregroundColor(palette.ink2)
+                        Text("No attempts recorded yet for \(meta.levelBadge). Complete any quiz to save your score history.")
+                            .font(CatFont.bodySm)
+                            .foregroundColor(palette.ink2)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .catCard(palette: palette, padding: 20)
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(trackAttempts.prefix(6)) { attempt in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(attempt.title)
+                                        .font(CatFont.titleMd)
+                                        .foregroundColor(palette.ink)
+                                        .lineLimit(1)
+                                    Text("\(attempt.score)/\(attempt.total) correct · \(formatDuration(attempt.durationSec)) · \(formatAttemptDate(attempt.completedAt))")
+                                        .font(CatFont.bodySm)
+                                        .foregroundColor(palette.ink2)
+                                }
+                                Spacer()
+                                Text("\(attempt.pct)%")
+                                    .font(CatFont.labelMd)
+                                    .monospacedDigit()
+                                    .foregroundColor(attemptBadgeFg(attempt.pct))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(attemptBadgeBg(attempt.pct)))
+                            }
+                            .catCard(palette: palette, cornerRadius: 18, padding: 14)
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func customQuizRow(set: CustomQuizSet, best: QuizBestScore?) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(palette.primary).frame(width: 44, height: 44)
+                Image(systemName: "sparkles").font(.system(size: 18, weight: .semibold)).foregroundColor(palette.onPrimary)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(set.title)
+                    .font(CatFont.titleLg)
+                    .foregroundColor(palette.ink)
+                    .lineLimit(1)
+                Text("\(set.questions.count) custom questions\(best != nil ? " · Best \(best!.bestPct)%" : "")")
+                    .font(CatFont.bodySm)
+                    .foregroundColor(palette.ink2)
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                Button {
+                    store.deleteCustomQuiz(set.id)
+                    store.showToast("Deleted custom quiz")
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 15))
+                        .foregroundColor(palette.danger)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(palette.surface2))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel("Delete custom quiz \(set.title)")
+
+                Button {
+                    startQuiz(.ai, customSet: set)
+                } label: {
+                    Text("Start")
+                        .font(CatFont.labelMd)
+                        .foregroundColor(palette.onPrimary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(palette.primary))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+            }
+        }
+        .catCard(palette: palette, borderColor: palette.primary)
+    }
+
+    private func sectionSummary(key: String, questionCount: Int) -> String {
+        let best = bestScore(for: key)
+        let matching = trackAttempts.filter { $0.quizKey == key }
+        if !matching.isEmpty {
+            let sum = matching.reduce(0) { $0 + $1.pct }
+            let avgPct = Int((Double(sum) / Double(matching.count)).rounded())
+            return "\(questionCount) questions · Best \(best?.bestPct ?? avgPct)% · Avg \(avgPct)%"
+        }
+        if let best = best, best.attempts > 0 {
+            return "\(questionCount) questions · Best \(best.bestPct)%"
+        }
+        return "\(questionCount) questions · Not taken yet"
+    }
+
+    private func attemptBadgeBg(_ pct: Int) -> Color {
+        if pct >= 80 { return palette.success }
+        if pct >= 50 { return palette.primarySoft }
+        return palette.surface2
+    }
+
+    private func attemptBadgeFg(_ pct: Int) -> Color {
+        if pct >= 80 { return palette.onSuccess }
+        if pct >= 50 { return palette.onPrimarySoft }
+        return palette.ink
+    }
+
+    private func formatDuration(_ sec: Int) -> String {
+        let safe = max(0, sec)
+        if safe < 60 { return "\(safe)s" }
+        let mins = safe / 60
+        let rem = safe % 60
+        return rem == 0 ? "\(mins)m" : "\(mins)m \(rem)s"
+    }
+
+    private func formatAttemptDate(_ iso: String) -> String {
+        guard let date = SRSEngine.parseISO8601(iso) else { return "Recent" }
+        let cal = Calendar.current
+        let fmt = DateFormatter()
+        if cal.isDateInToday(date) {
+            fmt.timeStyle = .short
+            fmt.dateStyle = .none
+        } else {
+            fmt.dateFormat = "MMM d"
+        }
+        return fmt.string(from: date)
     }
 
     private func heroTile(label: String, value: String, valueColor: Color) -> some View {
@@ -477,7 +646,8 @@ public struct TestsView: View {
         }
     }
 
-    private func startQuiz(_ kind: QuizKind) {
+    private func startQuiz(_ kind: QuizKind, customSet: CustomQuizSet? = nil) {
+        var quizKey = kind.rawValue
         var title = "\(meta.shortName) Daily Test"
         var questions = baseQuizzes.daily
         var isMock = false
@@ -494,21 +664,40 @@ public struct TestsView: View {
             isMock = true
         case .verbs:
             title = "Part 1 · Core Structures"
-            questions = baseQuizzes.daily
+            questions = baseQuizzes.sectionQuizzes.verbs
         case .particles:
             title = "Part 2 · Connectors & Clauses"
-            questions = baseQuizzes.mini
+            questions = baseQuizzes.sectionQuizzes.particles
         case .nuance:
             title = "Part 3 · Nuance & Usage"
-            questions = baseQuizzes.daily
+            questions = baseQuizzes.sectionQuizzes.nuance
         case .ai:
-            if !aiQuestions.isEmpty {
+            if let set = customSet {
+                quizKey = "custom:\(set.id)"
+                title = set.title
+                questions = set.questions
+            } else if !aiQuestions.isEmpty {
+                quizKey = "ai"
                 title = "\(meta.shortName) AI Mini Test"
                 questions = aiQuestions
+            } else {
+                questions = []
             }
         }
 
-        activeQuiz = ActiveQuiz(title: title, isMock: isMock, questions: questions)
+        guard !questions.isEmpty else {
+            store.showToast("No questions available for this quiz yet")
+            return
+        }
+
+        recordedAttempt = false
+        activeQuiz = ActiveQuiz(
+            quizKey: quizKey,
+            title: title,
+            isMock: isMock,
+            questions: questions,
+            startedAt: Date()
+        )
         qIdx = 0
         score = 0
         selectedOpt = nil
@@ -532,20 +721,26 @@ public struct TestsView: View {
         }
     }
 
+    private func finishAndRecordQuiz(_ quiz: ActiveQuiz, finalScore: Int) {
+        guard !recordedAttempt else { return }
+        recordedAttempt = true
+        let durationSec = max(1, Int(Date().timeIntervalSince(quiz.startedAt).rounded()))
+        _ = store.recordQuizAttempt(
+            track: store.activeTrack,
+            quizKey: quiz.quizKey,
+            title: quiz.title,
+            score: finalScore,
+            total: quiz.questions.count,
+            durationSec: durationSec
+        )
+        store.haptic(.success)
+        store.showToast("Test complete! +50 XP")
+    }
+
     private func handleNext(quiz: ActiveQuiz) {
         let nextIdx = qIdx + 1
         if nextIdx >= quiz.questions.count {
-            let pct = Int(((Double(score) / Double(max(1, quiz.questions.count))) * 100.0).rounded())
-            store.addXP(50)
-            store.addStudyHistory(
-                track: store.activeTrack,
-                title: quiz.title,
-                subtitle: "Score \(score)/\(quiz.questions.count) (\(pct)%)",
-                xp: 50,
-                kind: .test
-            )
-            store.haptic(.success)
-            store.showToast("Test complete! +50 XP")
+            finishAndRecordQuiz(quiz, finalScore: score)
         } else {
             store.haptic(.selection)
         }

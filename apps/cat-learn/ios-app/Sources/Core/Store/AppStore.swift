@@ -1,12 +1,13 @@
 // Port of src/context/AppContext.tsx
-// Evidence: apps/Cat-learn/src/context/AppContext.tsx
+// Evidence: apps/Cat-learn/src/context/AppContext.tsx, apps/Cat-learn/src/db/database.ts
 
 import Foundation
 import Combine
 
 public final class AppStore: ObservableObject {
-    // Storage keys matching web localStorage keys verbatim (AppContext.tsx L201-270)
+    // Storage keys matching web localStorage keys verbatim (AppContext.tsx L388-513)
     public enum StorageKey {
+        public static let activeProfileId = "bunpro_active_profile_id"
         public static let activeTrack = "bunpro_active_track"
         public static let darkMode = "bunpro_dark_mode"
         public static let grammarProgress = "bunpro_grammar_progress_v1"
@@ -36,10 +37,20 @@ public final class AppStore: ObservableObject {
         public static let elevenLabsModel = "bunpro_elevenlabs_model"
         public static let isFreshStart = "bunpro_fresh_start_v1"
         public static let streakDays = "bunpro_streak_days"
+        fileprivate static let testSQLitePath = "catlearn_test_sqlite_path"
     }
 
+    private static let welcomeChatMessage = ChatMessage(
+        id: "welcome",
+        sender: "Bunpro AI",
+        text: "Ask me anything about grammar, nuance, or example sentences. Tap a prompt chip above or type your own question below.",
+        isUser: false
+    )
+
     private let defaults: UserDefaults
+    private let database: SQLiteDatabase
     private var toastWorkItem: DispatchWorkItem?
+    private var isHydrating = false
 
     // Navigation state
     @Published public private(set) var routeStack: [RouteId] = [.review]
@@ -61,36 +72,61 @@ public final class AppStore: ObservableObject {
         previousRoute.routeTitle
     }
 
-    // Domain & Persisted State
-    @Published public private(set) var activeTrack: TrackKey
-    @Published public private(set) var darkMode: Bool
-    @Published public var selectedGrammarId: String
-    @Published public private(set) var grammarProgress: [String: GrammarProgressEntry]
-    @Published public private(set) var savedGrammarIds: [String]
-    @Published public private(set) var customFlashcards: [FlashcardItem]
-    @Published public var flashcardSourceMode: FlashcardSourceMode = .deck
-    @Published public private(set) var customNews: [NewsArticle]
-    @Published public private(set) var customQuizzes: [TrackKey: [QuizQuestion]]
-    @Published public private(set) var practicedChars: [String]
-    @Published public private(set) var voicePreset: VoicePreset
-    @Published public private(set) var srsMultiplier: SRSMultiplier
-    @Published public private(set) var vacationMode: Bool
-    @Published public private(set) var hapticsEnabled: Bool
-    @Published public private(set) var translationLang: TranslationLang
-    @Published public private(set) var furiganaOn: Bool
-    @Published public private(set) var learnerName: String
-    @Published public private(set) var dailyGoalMinutes: Int
-    @Published public private(set) var weeklyCheckins: [Bool]
-    @Published public private(set) var studyHistory: [StudyHistoryEntry]
-    @Published public private(set) var notifications: [NotificationItem]
-    @Published public private(set) var xpEarned: Int
-    @Published public private(set) var reviewsCompletedToday: Int
-    @Published public var chatMessages: [ChatMessage]
-    @Published public private(set) var toastMessage: String?
-    @Published public private(set) var isFreshStart: Bool
-    @Published public private(set) var streakDays: Int
+    // Multi-profile & Sync State
+    @Published public private(set) var activeProfileId: String
+    @Published public private(set) var profiles: [ProfileSummary] = []
+    @Published public private(set) var syncStatus: SyncStatus = .offline
+    @Published public private(set) var lastSyncError: String?
+    @Published public private(set) var lastHealthResult: BackendHealthResult?
 
-    // Optional Gemini / ElevenLabs / Server settings
+    // Domain & Persisted State (SQLite-backed)
+    @Published public private(set) var activeTrack: TrackKey = .jlpt
+    @Published public private(set) var darkMode: Bool = false
+    @Published public var selectedGrammarId: String = "jlpt-wake"
+    @Published public private(set) var grammarProgress: [String: GrammarProgressEntry] = [:]
+    @Published public private(set) var dueGrammarIds: [String] = []
+    @Published public private(set) var savedGrammarIds: [String] = []
+    @Published public private(set) var customFlashcards: [FlashcardItem] = []
+    @Published public var flashcardSourceMode: FlashcardSourceMode = .deck
+    @Published public private(set) var customNews: [NewsArticle] = []
+    @Published public private(set) var readNewsIds: [String] = []
+    @Published public private(set) var customQuizzes: [TrackKey: [QuizQuestion]] = [:]
+    @Published public private(set) var customQuizSets: [CustomQuizSet] = []
+    @Published public private(set) var quizAttempts: [QuizAttempt] = []
+    @Published public private(set) var quizBestScores: [String: QuizBestScore] = [:]
+    @Published public private(set) var practicedChars: [String] = []
+    @Published public private(set) var practicedCharDetails: [PracticedCharEntry] = []
+    @Published public private(set) var listeningProgress: [ListeningProgress] = []
+    @Published public private(set) var voicePreset: VoicePreset = .keiko
+    @Published public private(set) var srsMultiplier: SRSMultiplier = .standard
+    @Published public private(set) var vacationMode: Bool = false
+    @Published public private(set) var hapticsEnabled: Bool = true
+    @Published public private(set) var translationLang: TranslationLang = .english
+    @Published public private(set) var furiganaOn: Bool = true
+    @Published public private(set) var learnerName: String = "Kenji"
+    @Published public private(set) var dailyGoalMinutes: Int = 20
+    @Published public private(set) var weeklyCheckins: [Bool] = Array(repeating: false, count: 7)
+    @Published public private(set) var dailyCheckins: [DailyCheckin] = []
+    @Published public private(set) var todayIndex: Int = 0
+    @Published public private(set) var studyHistory: [StudyHistoryEntry] = []
+    @Published public private(set) var notifications: [NotificationItem] = []
+    @Published public private(set) var xpEarned: Int = 0
+    @Published public private(set) var reviewsCompletedToday: Int = 0
+    @Published public var chatMessages: [ChatMessage] = [] {
+        didSet {
+            guard !isHydrating else { return }
+            try? database.replaceChatMessages(
+                profileId: activeProfileId,
+                defaultTrack: activeTrack,
+                messages: chatMessages
+            )
+        }
+    }
+    @Published public private(set) var toastMessage: String?
+    @Published public private(set) var isFreshStart: Bool = false
+    @Published public private(set) var streakDays: Int = 0
+
+    // Optional Gemini / ElevenLabs / Server settings (device-local UserDefaults)
     @Published public var geminiAPIKey: String {
         didSet { defaults.set(geminiAPIKey, forKey: StorageKey.aiGeminiKey) }
     }
@@ -98,7 +134,12 @@ public final class AppStore: ObservableObject {
         didSet { defaults.set(geminiModel, forKey: StorageKey.aiGeminiModel) }
     }
     @Published public var aiServerURL: String {
-        didSet { defaults.set(aiServerURL, forKey: StorageKey.aiServerURL) }
+        didSet {
+            defaults.set(aiServerURL, forKey: StorageKey.aiServerURL)
+            if aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                syncStatus = .offline
+            }
+        }
     }
     @Published public var elevenLabsAPIKey: String {
         didSet {
@@ -119,77 +160,46 @@ public final class AppStore: ObservableObject {
         }
     }
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard, database: SQLiteDatabase? = nil) {
         self.defaults = defaults
 
-        let savedTrackRaw = defaults.string(forKey: StorageKey.activeTrack) ?? TrackKey.jlpt.rawValue
-        let track = TrackKey(rawValue: savedTrackRaw) ?? .jlpt
-        self.activeTrack = track
-
-        self.darkMode = Self.readBool(defaults, key: StorageKey.darkMode, fallback: false)
-        self.selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == track })?.id ?? "jlpt-wake"
-        self.grammarProgress = Self.readJSON(defaults, key: StorageKey.grammarProgress, fallback: [:])
-        self.savedGrammarIds = Self.readJSON(defaults, key: StorageKey.savedGrammarIds, fallback: TracksData.defaultSavedIds)
-        self.customFlashcards = Self.readJSON(defaults, key: StorageKey.customFlashcards, fallback: [])
-        self.customNews = Self.readJSON(defaults, key: StorageKey.customNews, fallback: [])
-
-        let rawQuizzes = Self.readJSON(defaults, key: StorageKey.customQuizzes, fallback: [String: [QuizQuestion]]())
-        var decodedQuizzes: [TrackKey: [QuizQuestion]] = [:]
-        for (k, v) in rawQuizzes {
-            if let tk = TrackKey(rawValue: k) {
-                decodedQuizzes[tk] = v
+        if let providedDb = database {
+            self.database = providedDb
+        } else if defaults === UserDefaults.standard {
+            if let opened = try? SQLiteDatabase(path: nil, migrationDefaults: defaults) {
+                self.database = opened
+            } else {
+                self.database = try! SQLiteDatabase(path: ":memory:", migrationDefaults: defaults)
+            }
+        } else {
+            let suitePath: String
+            if let existingPath = defaults.string(forKey: StorageKey.testSQLitePath), !existingPath.isEmpty {
+                suitePath = existingPath
+            } else {
+                suitePath = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("catlearn-suite-\(UUID().uuidString).db").path
+                defaults.set(suitePath, forKey: StorageKey.testSQLitePath)
+            }
+            if let opened = try? SQLiteDatabase(path: suitePath, migrationDefaults: defaults) {
+                self.database = opened
+            } else {
+                self.database = try! SQLiteDatabase(path: ":memory:", migrationDefaults: defaults)
             }
         }
-        self.customQuizzes = decodedQuizzes
 
-        self.practicedChars = Self.readJSON(defaults, key: StorageKey.practicedChars, fallback: [])
-        self.voicePreset = VoicePreset(rawValue: defaults.string(forKey: StorageKey.voicePreset) ?? "") ?? .keiko
-        self.srsMultiplier = SRSMultiplier(rawValue: defaults.string(forKey: StorageKey.srsMultiplier) ?? "") ?? .standard
-        self.vacationMode = Self.readBool(defaults, key: StorageKey.vacationMode, fallback: false)
-        self.hapticsEnabled = Self.readBool(defaults, key: StorageKey.hapticsEnabled, fallback: true)
-        self.translationLang = TranslationLang(rawValue: defaults.string(forKey: StorageKey.translationLang) ?? "") ?? .english
-        self.furiganaOn = Self.readBool(defaults, key: StorageKey.furiganaOn, fallback: true)
-
-        let rawName = defaults.string(forKey: StorageKey.learnerName) ?? "Kenji"
-        self.learnerName = rawName.isEmpty ? "Kenji" : rawName
-
-        let goal = defaults.object(forKey: StorageKey.dailyGoalMinutes) as? Int ?? 20
-        self.dailyGoalMinutes = goal > 0 ? goal : 20
-
-        let checkins = Self.readJSON(defaults, key: StorageKey.weeklyCheckins, fallback: [true, true, true, false, false, false, false])
-        self.weeklyCheckins = checkins.count == 7 ? checkins : [true, true, true, false, false, false, false]
-
-        self.studyHistory = Self.readJSON(defaults, key: StorageKey.studyHistory, fallback: TracksData.initialStudyHistory)
-        self.notifications = Self.readJSON(defaults, key: StorageKey.notifications, fallback: TracksData.initialNotifications)
-        self.xpEarned = defaults.object(forKey: StorageKey.xpEarned) as? Int ?? 240
-        self.reviewsCompletedToday = defaults.object(forKey: StorageKey.reviewsToday) as? Int ?? 18
-
-        self.chatMessages = [
-            ChatMessage(
-                id: "welcome",
-                sender: "Bunpro AI",
-                text: "Ask me anything about grammar, nuance, or example sentences. Tap a prompt chip above or type your own question below.",
-                isUser: false
-            ),
-        ]
-
-        let freshStart = Self.readBool(defaults, key: StorageKey.isFreshStart, fallback: false)
-        self.isFreshStart = freshStart
-        if let savedStreak = defaults.object(forKey: StorageKey.streakDays) as? Int {
-            self.streakDays = max(0, savedStreak)
-        } else {
-            self.streakDays = freshStart ? 0 : 28
-        }
+        let savedProfileId = (defaults.string(forKey: StorageKey.activeProfileId) ?? "default")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.activeProfileId = savedProfileId.isEmpty ? "default" : savedProfileId
 
         self.geminiAPIKey = defaults.string(forKey: StorageKey.aiGeminiKey) ?? ""
         self.geminiModel = defaults.string(forKey: StorageKey.aiGeminiModel) ?? "gemini-2.5-flash"
         self.aiServerURL = defaults.string(forKey: StorageKey.aiServerURL) ?? ""
         self.elevenLabsAPIKey = defaults.string(forKey: StorageKey.elevenLabsAPIKey) ?? ""
-        let savedVoiceId = defaults.string(forKey: StorageKey.elevenLabsVoiceId) ?? ""
-        self.elevenLabsVoiceId = savedVoiceId
+        self.elevenLabsVoiceId = defaults.string(forKey: StorageKey.elevenLabsVoiceId) ?? ""
         let savedElevenModel = defaults.string(forKey: StorageKey.elevenLabsModel) ?? "eleven_multilingual_v2"
         self.elevenLabsModel = savedElevenModel.isEmpty ? "eleven_multilingual_v2" : savedElevenModel
 
+        reloadFromDB()
         syncElevenLabsConfig()
     }
 
@@ -199,6 +209,66 @@ public final class AppStore: ObservableObject {
             voiceId: elevenLabsVoiceId,
             model: elevenLabsModel
         )
+    }
+
+    private func reloadFromDB() {
+        let targetId: String
+        if (try? database.getProfile(activeProfileId)) != nil {
+            targetId = activeProfileId
+        } else {
+            targetId = "default"
+            activeProfileId = "default"
+            defaults.set("default", forKey: StorageKey.activeProfileId)
+        }
+        guard let snap = try? database.getBootstrap(profileId: targetId) else { return }
+        applySnapshot(snap)
+    }
+
+    private func applySnapshot(_ snap: DatabaseSnapshot) {
+        isHydrating = true
+        defer { isHydrating = false }
+
+        let p = snap.profile
+        profiles = snap.profiles
+        activeTrack = p.activeTrack
+        darkMode = p.darkMode
+        voicePreset = p.voicePreset
+        srsMultiplier = p.srsMultiplier
+        vacationMode = p.vacationMode
+        hapticsEnabled = p.hapticsEnabled
+        translationLang = p.translationLang
+        furiganaOn = p.furiganaOn
+        learnerName = p.learnerName
+        dailyGoalMinutes = p.dailyGoalMinutes
+        xpEarned = p.xpEarned
+        streakDays = p.streakDays
+        reviewsCompletedToday = p.reviewsCompletedToday
+        isFreshStart = p.isFreshStart
+
+        grammarProgress = snap.grammarProgress
+        dueGrammarIds = snap.dueGrammarIds
+        savedGrammarIds = snap.savedGrammarIds
+        customFlashcards = snap.customFlashcards
+        customNews = snap.customNews
+        readNewsIds = snap.readNewsIds
+        customQuizzes = snap.customQuizzes
+        customQuizSets = snap.customQuizSets
+        quizAttempts = snap.quizAttempts
+        quizBestScores = snap.quizBestScores
+        practicedChars = snap.practicedChars
+        practicedCharDetails = snap.practicedCharDetails
+        listeningProgress = snap.listeningProgress
+        studyHistory = snap.studyHistory
+        dailyCheckins = snap.dailyCheckins
+        weeklyCheckins = snap.weeklyCheckins.count == 7 ? snap.weeklyCheckins : Array(repeating: false, count: 7)
+        todayIndex = snap.todayIndex
+        notifications = snap.notifications
+        chatMessages = snap.chatMessages.isEmpty ? [Self.welcomeChatMessage] : snap.chatMessages
+
+        let currentTrackMatches = TracksData.grammarPoints.first(where: { $0.id == selectedGrammarId })?.track == activeTrack
+        if !currentTrackMatches {
+            selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == activeTrack })?.id ?? "jlpt-wake"
+        }
     }
 
     // MARK: - Computed Properties
@@ -219,6 +289,8 @@ public final class AppStore: ObservableObject {
                 fresh.score = 0
                 fresh.status = .pending
                 fresh.reviewsCount = 0
+                fresh.correctCount = 0
+                fresh.dueAt = nil
                 fresh.retention = "0.0%"
                 return fresh
             }
@@ -233,11 +305,97 @@ public final class AppStore: ObservableObject {
             ?? all[0]
     }
 
+    public var dueGrammarPoints: [GrammarPointItem] {
+        dueGrammarPoints(for: activeTrack)
+    }
+
+    public func dueGrammarPoints(for track: TrackKey) -> [GrammarPointItem] {
+        let trackItems = grammarPoints.filter { $0.track == track }
+        return SRSEngine.getDueGrammarItems(
+            trackItems,
+            progress: grammarProgress,
+            now: Date(),
+            vacationMode: vacationMode
+        )
+    }
+
+    public var trackStats: TrackStatsSummary {
+        stats(for: activeTrack)
+    }
+
+    // Port of trackStats memo (src/context/AppContext.tsx L796-831)
+    public func stats(for track: TrackKey) -> TrackStatsSummary {
+        let trackGrammar = grammarPoints.filter { $0.track == track }
+        let breakdown = SRSEngine.calculateRetentionBreakdown(trackGrammar)
+        let dueForTrack = dueGrammarPoints(for: track)
+        let learningCount = trackGrammar.filter {
+            $0.status != .mastered && $0.srsStageNum >= 2 && $0.srsStageNum < 6
+        }.count
+        let newCount = max(0, trackGrammar.count - breakdown.masteredCount - learningCount)
+        let dailyGoalReviewsTarget = max(10, Int((Double(dailyGoalMinutes) * 1.5).rounded()))
+        let dailyGoalProgressPct = min(
+            100,
+            Int(((Double(reviewsCompletedToday) / Double(dailyGoalReviewsTarget)) * 100.0).rounded())
+        )
+        return TrackStatsSummary(
+            totalCount: trackGrammar.count,
+            dueCount: dueForTrack.count,
+            pendingCount: breakdown.pendingCount,
+            masteredCount: breakdown.masteredCount,
+            learningCount: learningCount,
+            newCount: newCount,
+            retentionPct: breakdown.retentionPct,
+            masteredPct: breakdown.masteredPct,
+            learningPct: breakdown.learningPct,
+            newPct: breakdown.newPct,
+            totalReviews: breakdown.totalReviews,
+            dailyGoalReviewsTarget: dailyGoalReviewsTarget,
+            dailyGoalProgressPct: dailyGoalProgressPct,
+            weeklyActivityDays: weeklyCheckins.filter { $0 }.count
+        )
+    }
+
     public var unreadCount: Int {
         notifications.filter(\.unread).count
     }
 
-    // MARK: - Actions & Navigation (AppContext.tsx L280-685)
+    // MARK: - Multi-Profile Management
+
+    public func switchProfile(_ profileId: String) {
+        haptic(.selection)
+        let cleanId = profileId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty else { return }
+        guard (try? database.getProfile(cleanId)) != nil else { return }
+        activeProfileId = cleanId
+        defaults.set(cleanId, forKey: StorageKey.activeProfileId)
+        reloadFromDB()
+    }
+
+    @discardableResult
+    public func createProfile(
+        learnerName: String,
+        activeTrack: TrackKey = .jlpt,
+        dailyGoalMinutes: Int = 20,
+        translationLang: TranslationLang = .english,
+        freshStart: Bool = true
+    ) -> ProfileSummary? {
+        haptic(.success)
+        guard let created = try? database.createProfile(
+            learnerName: learnerName,
+            activeTrack: activeTrack,
+            dailyGoalMinutes: dailyGoalMinutes,
+            translationLang: translationLang,
+            freshStart: freshStart
+        ) else {
+            return nil
+        }
+        activeProfileId = created.id
+        defaults.set(created.id, forKey: StorageKey.activeProfileId)
+        reloadFromDB()
+        return created.summary
+    }
+
+    // MARK: - Actions & Navigation
 
     public func haptic(_ style: HapticStyle = .light) {
         HapticsService.trigger(style, enabled: hapticsEnabled)
@@ -283,24 +441,18 @@ public final class AppStore: ObservableObject {
 
     public func setActiveTrack(_ track: TrackKey) {
         haptic(.light)
+        _ = try? database.updateProfile(activeProfileId, activeTrack: track)
         activeTrack = track
-        defaults.set(track.rawValue, forKey: StorageKey.activeTrack)
         if let first = TracksData.grammarPoints.first(where: { $0.track == track }) {
             selectedGrammarId = first.id
         }
+        reloadFromDB()
     }
 
     public func setDarkMode(_ dark: Bool) {
         haptic(.light)
+        _ = try? database.updateProfile(activeProfileId, darkMode: dark)
         darkMode = dark
-        defaults.set(dark, forKey: StorageKey.darkMode)
-    }
-
-    private func bumpStreakIfZero() {
-        if streakDays == 0 {
-            streakDays = 1
-            defaults.set(1, forKey: StorageKey.streakDays)
-        }
     }
 
     public func addStudyHistory(
@@ -311,84 +463,42 @@ public final class AppStore: ObservableObject {
         xp: Int,
         kind: StudyHistoryKind
     ) {
-        let entry = StudyHistoryEntry(
-            id: "hist-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))",
+        try? database.addStudyHistory(
+            profileId: activeProfileId,
             grammarId: grammarId,
             track: track,
             title: title,
             subtitle: subtitle,
-            dateLabel: "Today",
             xp: xp,
             kind: kind
         )
-        let next = [entry] + studyHistory
-        studyHistory = Array(next.prefix(30))
-        Self.writeJSON(defaults, key: StorageKey.studyHistory, value: studyHistory)
-
-        if weeklyCheckins.count == 7 && !weeklyCheckins[3] {
-            var nextWeek = weeklyCheckins
-            nextWeek[3] = true
-            weeklyCheckins = nextWeek
-            Self.writeJSON(defaults, key: StorageKey.weeklyCheckins, value: nextWeek)
-        }
-        bumpStreakIfZero()
+        reloadFromDB()
     }
 
     @discardableResult
     public func recordSRSReview(grammarId: String, rating: SRSRating) -> GrammarProgressEntry? {
-        guard let base = TracksData.grammarPoints.first(where: { $0.id == grammarId }) else {
+        guard let updated = try? database.recordSRSReview(
+            profileId: activeProfileId,
+            grammarId: grammarId,
+            rating: rating
+        ) else {
             return nil
         }
-        let effectiveBase: GrammarPointItem
-        if isFreshStart && grammarProgress[grammarId] == nil {
-            var fresh = base
-            fresh.srsStage = "SRS Stage 1"
-            fresh.srsStageNum = 1
-            fresh.score = 0
-            fresh.status = .pending
-            fresh.reviewsCount = 0
-            fresh.retention = "0.0%"
-            effectiveBase = fresh
-        } else {
-            effectiveBase = base
-        }
-        let merged = SRSEngine.mergeGrammarWithProgress(effectiveBase, override: grammarProgress[grammarId])
-        let updated = SRSEngine.applySRSReview(
-            srsStageNum: merged.srsStageNum,
-            score: merged.score,
-            reviewsCount: merged.reviewsCount,
-            rating: rating,
-            multiplier: srsMultiplier
-        )
-        grammarProgress[grammarId] = updated
-        Self.writeJSON(defaults, key: StorageKey.grammarProgress, value: grammarProgress)
-
-        addStudyHistory(
-            grammarId: grammarId,
-            track: base.track,
-            title: base.title,
-            subtitle: "\(updated.srsStage) · Rated \(rating.rawValue) (\(updated.nextDueLabel))",
-            xp: rating == .again ? 5 : 15,
-            kind: .srs
-        )
-        bumpStreakIfZero()
+        reloadFromDB()
         return updated
     }
 
     @discardableResult
     public func toggleSavedGrammar(_ id: String) -> Bool {
         haptic(.medium)
-        let added: Bool
-        if let idx = savedGrammarIds.firstIndex(of: id) {
-            savedGrammarIds.remove(at: idx)
-            added = false
-        } else {
-            savedGrammarIds.insert(id, at: 0)
-            added = true
+        guard let result = try? database.toggleSavedGrammar(profileId: activeProfileId, grammarId: id) else {
+            return false
         }
-        Self.writeJSON(defaults, key: StorageKey.savedGrammarIds, value: savedGrammarIds)
-        return added
+        savedGrammarIds = result.ids
+        return result.added
     }
+
+    // MARK: - Flashcards
 
     public func addCustomFlashcard(
         track: TrackKey,
@@ -413,62 +523,206 @@ public final class AppStore: ObservableObject {
             nuance: nuance,
             jp: jp,
             en: en,
-            isCustom: true
+            isCustom: true,
+            srsStageNum: 1,
+            reviewsCount: 0,
+            correctCount: 0,
+            lastReviewedAt: nil,
+            dueAt: SRSEngine.formatISO8601(Date())
         )
-        customFlashcards = Array(([card] + customFlashcards).prefix(40))
-        Self.writeJSON(defaults, key: StorageKey.customFlashcards, value: customFlashcards)
+        _ = try? database.addCustomFlashcard(profileId: activeProfileId, card: card)
+        reloadFromDB()
+    }
+
+    @discardableResult
+    public func updateCustomFlashcard(
+        id: String,
+        track: TrackKey? = nil,
+        stage: String? = nil,
+        pattern: String? = nil,
+        pos: String? = nil,
+        meaning: String? = nil,
+        nuance: String? = nil,
+        jp: String? = nil,
+        en: String? = nil
+    ) -> FlashcardItem? {
+        haptic(.light)
+        let updated = try? database.updateCustomFlashcard(
+            profileId: activeProfileId,
+            id: id,
+            track: track,
+            stage: stage,
+            pattern: pattern,
+            pos: pos,
+            meaning: meaning,
+            nuance: nuance,
+            jp: jp,
+            en: en
+        )
+        reloadFromDB()
+        return updated
     }
 
     public func deleteCustomFlashcard(_ id: String) {
         haptic(.warning)
-        customFlashcards.removeAll { $0.id == id }
-        Self.writeJSON(defaults, key: StorageKey.customFlashcards, value: customFlashcards)
+        try? database.deleteCustomFlashcard(profileId: activeProfileId, id: id)
+        reloadFromDB()
     }
+
+    @discardableResult
+    public func reviewCustomFlashcard(id: String, rating: SRSRating) -> FlashcardItem? {
+        let updated = try? database.reviewCustomFlashcard(
+            profileId: activeProfileId,
+            id: id,
+            rating: rating
+        )
+        reloadFromDB()
+        return updated
+    }
+
+    // MARK: - News
 
     public func addCustomNews(_ article: NewsArticle) {
-        var copy = article
-        copy.isCustom = true
-        customNews = Array(([copy] + customNews).prefix(8))
-        Self.writeJSON(defaults, key: StorageKey.customNews, value: customNews)
+        try? database.addCustomNews(profileId: activeProfileId, article: article)
+        reloadFromDB()
     }
 
-    public func addCustomQuiz(track: TrackKey, questions: [QuizQuestion]) {
-        let existing = customQuizzes[track] ?? []
-        customQuizzes[track] = Array((questions + existing).prefix(12))
-        var rawDict: [String: [QuizQuestion]] = [:]
-        for (k, v) in customQuizzes {
-            rawDict[k.rawValue] = v
+    public func deleteCustomNews(_ id: String) {
+        haptic(.warning)
+        try? database.deleteCustomNews(profileId: activeProfileId, id: id)
+        reloadFromDB()
+    }
+
+    @discardableResult
+    public func markNewsRead(
+        _ articleId: String,
+        track: TrackKey? = nil,
+        title: String? = nil,
+        subtitle: String? = nil
+    ) -> (alreadyRead: Bool, xpDelta: Int) {
+        guard let res = try? database.markNewsRead(
+            profileId: activeProfileId,
+            articleId: articleId,
+            track: track ?? activeTrack,
+            title: title,
+            subtitle: subtitle
+        ) else {
+            return (false, 0)
         }
-        Self.writeJSON(defaults, key: StorageKey.customQuizzes, value: rawDict)
+        reloadFromDB()
+        return (res.alreadyRead, res.xpDelta)
     }
 
-    public func markCharPracticed(_ charKey: String) {
-        haptic(.success)
-        guard !practicedChars.contains(charKey) else { return }
-        practicedChars.append(charKey)
-        Self.writeJSON(defaults, key: StorageKey.practicedChars, value: practicedChars)
+    // MARK: - Quizzes
+
+    public func addCustomQuiz(track: TrackKey, questions: [QuizQuestion], title: String? = nil) {
+        _ = try? database.addCustomQuiz(
+            profileId: activeProfileId,
+            track: track,
+            questions: questions,
+            title: title
+        )
+        reloadFromDB()
     }
+
+    public func deleteCustomQuiz(_ id: String) {
+        haptic(.warning)
+        try? database.deleteCustomQuiz(profileId: activeProfileId, id: id)
+        reloadFromDB()
+    }
+
+    @discardableResult
+    public func recordQuizAttempt(
+        track: TrackKey,
+        quizKey: String,
+        title: String,
+        score: Int,
+        total: Int,
+        durationSec: Int = 0
+    ) -> QuizAttempt? {
+        let attempt = try? database.recordQuizAttempt(
+            profileId: activeProfileId,
+            track: track,
+            quizKey: quizKey,
+            title: title,
+            score: score,
+            total: total,
+            durationSec: durationSec
+        )
+        reloadFromDB()
+        return attempt
+    }
+
+    // MARK: - Writing & Listening
+
+    public func markCharPracticed(
+        _ charKey: String,
+        strokeCount: Int = 1,
+        track: TrackKey? = nil,
+        label: String? = nil
+    ) {
+        guard strokeCount > 0 else { return }
+        haptic(.success)
+        let inferredTrack = track
+            ?? TrackKey(rawValue: String(charKey.split(separator: ":").first ?? ""))
+            ?? activeTrack
+        _ = try? database.recordWritingPractice(
+            profileId: activeProfileId,
+            track: inferredTrack,
+            charKey: charKey,
+            strokeCount: strokeCount,
+            label: label
+        )
+        reloadFromDB()
+    }
+
+    @discardableResult
+    public func recordListeningProgress(
+        track: TrackKey? = nil,
+        episodeId: String,
+        comprehensionPassed: Bool? = nil,
+        selectedAnswer: Int? = nil,
+        shadowScore: Int? = nil,
+        title: String? = nil
+    ) -> (progress: ListeningProgress, xpDelta: Int)? {
+        guard let res = try? database.recordListeningProgress(
+            profileId: activeProfileId,
+            track: track ?? activeTrack,
+            episodeId: episodeId,
+            comprehensionPassed: comprehensionPassed,
+            selectedAnswer: selectedAnswer,
+            shadowScore: shadowScore,
+            title: title
+        ) else {
+            return nil
+        }
+        reloadFromDB()
+        return res
+    }
+
+    // MARK: - Settings & Preferences
 
     public func setVoicePreset(_ preset: VoicePreset) {
+        _ = try? database.updateProfile(activeProfileId, voicePreset: preset)
         voicePreset = preset
-        defaults.set(preset.rawValue, forKey: StorageKey.voicePreset)
     }
 
     public func setSRSMultiplier(_ mult: SRSMultiplier) {
         haptic(.light)
+        _ = try? database.updateProfile(activeProfileId, srsMultiplier: mult)
         srsMultiplier = mult
-        defaults.set(mult.rawValue, forKey: StorageKey.srsMultiplier)
     }
 
     public func setVacationMode(_ on: Bool) {
         haptic(.medium)
+        _ = try? database.updateProfile(activeProfileId, vacationMode: on)
         vacationMode = on
-        defaults.set(on, forKey: StorageKey.vacationMode)
+        reloadFromDB()
     }
 
     public func setHapticsEnabled(_ on: Bool) {
+        _ = try? database.updateProfile(activeProfileId, hapticsEnabled: on)
         hapticsEnabled = on
-        defaults.set(on, forKey: StorageKey.hapticsEnabled)
         if on {
             HapticsService.trigger(.medium, enabled: true)
         }
@@ -476,92 +730,80 @@ public final class AppStore: ObservableObject {
 
     public func setTranslationLang(_ lang: TranslationLang) {
         haptic(.light)
+        _ = try? database.updateProfile(activeProfileId, translationLang: lang)
         translationLang = lang
-        defaults.set(lang.rawValue, forKey: StorageKey.translationLang)
     }
 
     public func setFuriganaOn(_ on: Bool) {
         haptic(.light)
+        _ = try? database.updateProfile(activeProfileId, furiganaOn: on)
         furiganaOn = on
-        defaults.set(on, forKey: StorageKey.furiganaOn)
     }
 
     public func setLearnerName(_ name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        learnerName = trimmed.isEmpty ? "Kenji" : trimmed
-        defaults.set(learnerName, forKey: StorageKey.learnerName)
+        let next = trimmed.isEmpty ? "Kenji" : trimmed
+        _ = try? database.updateProfile(activeProfileId, learnerName: next)
+        learnerName = next
+        reloadFromDB()
     }
 
     public func setDailyGoalMinutes(_ mins: Int) {
         haptic(.light)
-        dailyGoalMinutes = mins
-        defaults.set(mins, forKey: StorageKey.dailyGoalMinutes)
+        let clamped = min(240, max(5, mins))
+        _ = try? database.updateProfile(activeProfileId, dailyGoalMinutes: clamped)
+        dailyGoalMinutes = clamped
     }
 
-    public func toggleTodayCheckin() {
+    public func toggleTodayCheckin(dateIso: String? = nil) {
         haptic(.success)
-        guard weeklyCheckins.count == 7 else { return }
-        var next = weeklyCheckins
-        next[3].toggle()
-        weeklyCheckins = next
-        Self.writeJSON(defaults, key: StorageKey.weeklyCheckins, value: next)
-        if next[3] {
-            bumpStreakIfZero()
-        }
+        _ = try? database.toggleDailyCheckin(profileId: activeProfileId, dateIso: dateIso)
+        reloadFromDB()
     }
+
+    // MARK: - Notifications & Chat
 
     public func markAllNotificationsRead() {
         haptic(.light)
-        notifications = notifications.map { item in
-            var copy = item
-            copy.unread = false
-            return copy
-        }
-        Self.writeJSON(defaults, key: StorageKey.notifications, value: notifications)
+        try? database.markAllNotificationsRead(profileId: activeProfileId)
+        reloadFromDB()
     }
 
     public func markNotificationRead(_ id: String) {
-        notifications = notifications.map { item in
-            guard item.id == id else { return item }
-            var copy = item
-            copy.unread = false
-            return copy
-        }
-        Self.writeJSON(defaults, key: StorageKey.notifications, value: notifications)
+        try? database.markNotificationRead(profileId: activeProfileId, id: id)
+        reloadFromDB()
     }
 
     public func dismissNotification(_ id: String) {
         haptic(.light)
-        notifications.removeAll { $0.id == id }
-        Self.writeJSON(defaults, key: StorageKey.notifications, value: notifications)
+        try? database.dismissNotification(profileId: activeProfileId, id: id)
+        reloadFromDB()
     }
 
+    public func clearChatMessages(track: TrackKey? = nil) {
+        haptic(.light)
+        try? database.clearChatMessages(profileId: activeProfileId, track: track)
+        reloadFromDB()
+    }
+
+    // MARK: - XP & Reviews
+
     public func addXP(_ amount: Int) {
-        xpEarned += amount
-        defaults.set(xpEarned, forKey: StorageKey.xpEarned)
+        _ = try? database.addXP(profileId: activeProfileId, amount: amount)
+        reloadFromDB()
     }
 
     public func incrementReviewsCompleted() {
-        reviewsCompletedToday += 1
-        defaults.set(reviewsCompletedToday, forKey: StorageKey.reviewsToday)
-        bumpStreakIfZero()
+        try? database.incrementReviewsCompleted(profileId: activeProfileId)
+        reloadFromDB()
     }
 
+    // MARK: - Export, Import & Reset
+
     public func exportProgressJSON() -> String {
-        let payload = ProgressBackupPayload(
-            exportedAt: ISO8601DateFormatter().string(from: Date()),
-            learnerName: learnerName,
-            activeTrack: activeTrack,
-            xpEarned: xpEarned,
-            reviewsCompletedToday: reviewsCompletedToday,
-            srsMultiplier: srsMultiplier,
-            dailyGoalMinutes: dailyGoalMinutes,
-            savedGrammarIds: savedGrammarIds,
-            grammarProgress: grammarProgress,
-            customFlashcards: customFlashcards,
-            practicedChars: practicedChars,
-            studyHistory: studyHistory
-        )
+        guard let payload = try? database.exportBackup(profileId: activeProfileId) else {
+            return "{}"
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(payload),
@@ -586,98 +828,104 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    @discardableResult
+    public func importProgressJSON(_ rawJson: String) -> (ok: Bool, error: String?) {
+        let trimmed = rawJson.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else {
+            return (false, "Backup JSON is empty.")
+        }
+        do {
+            let payload = try JSONDecoder().decode(ProgressBackupPayload.self, from: data)
+            let snap = try database.importBackup(profileId: activeProfileId, payload: payload)
+            applySnapshot(snap)
+            haptic(.success)
+            return (true, nil)
+        } catch {
+            return (false, error.localizedDescription)
+        }
+    }
+
     public func resetAllProgress() {
         haptic(.warning)
-        let emptyWeek = Array(repeating: false, count: 7)
-        let emptyProgress: [String: GrammarProgressEntry] = [:]
-        let emptyStringArray: [String] = []
-        let emptyFlashcards: [FlashcardItem] = []
-        let emptyNews: [NewsArticle] = []
-        let emptyQuizzes: [String: [QuizQuestion]] = [:]
-        let emptyHistory: [StudyHistoryEntry] = []
-        let emptyNotifications: [NotificationItem] = []
-
-        defaults.set(true, forKey: StorageKey.isFreshStart)
-        Self.writeJSON(defaults, key: StorageKey.grammarProgress, value: emptyProgress)
-        Self.writeJSON(defaults, key: StorageKey.savedGrammarIds, value: emptyStringArray)
-        Self.writeJSON(defaults, key: StorageKey.customFlashcards, value: emptyFlashcards)
-        Self.writeJSON(defaults, key: StorageKey.customNews, value: emptyNews)
-        Self.writeJSON(defaults, key: StorageKey.customQuizzes, value: emptyQuizzes)
-        Self.writeJSON(defaults, key: StorageKey.practicedChars, value: emptyStringArray)
-        Self.writeJSON(defaults, key: StorageKey.weeklyCheckins, value: emptyWeek)
-        Self.writeJSON(defaults, key: StorageKey.studyHistory, value: emptyHistory)
-        Self.writeJSON(defaults, key: StorageKey.notifications, value: emptyNotifications)
-        defaults.set(0, forKey: StorageKey.xpEarned)
-        defaults.set(0, forKey: StorageKey.reviewsToday)
-        defaults.set(0, forKey: StorageKey.streakDays)
-
-        let preferenceKeys = [
-            StorageKey.activeTrack,
-            StorageKey.darkMode,
-            StorageKey.voicePreset,
-            StorageKey.srsMultiplier,
-            StorageKey.vacationMode,
-            StorageKey.hapticsEnabled,
-            StorageKey.translationLang,
-            StorageKey.furiganaOn,
-            StorageKey.learnerName,
-            StorageKey.dailyGoalMinutes,
-        ]
-        for k in preferenceKeys {
-            defaults.removeObject(forKey: k)
+        if let snap = try? database.resetProfile(activeProfileId) {
+            applySnapshot(snap)
         }
-
-        isFreshStart = true
-        grammarProgress = [:]
-        savedGrammarIds = []
-        customFlashcards = []
-        customNews = []
-        customQuizzes = [:]
-        practicedChars = []
-        weeklyCheckins = emptyWeek
-        studyHistory = []
-        notifications = []
-        xpEarned = 0
-        reviewsCompletedToday = 0
-        streakDays = 0
-
-        activeTrack = .jlpt
         selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == .jlpt })?.id ?? "jlpt-wake"
         flashcardSourceMode = .deck
-        darkMode = false
-        voicePreset = .keiko
-        srsMultiplier = .standard
-        vacationMode = false
-        hapticsEnabled = true
-        translationLang = .english
-        furiganaOn = true
-        learnerName = "Kenji"
-        dailyGoalMinutes = 20
-        chatMessages = [
-            ChatMessage(
-                id: "welcome",
-                sender: "Bunpro AI",
-                text: "Ask me anything about grammar, nuance, or example sentences. Tap a prompt chip above or type your own question below.",
-                isUser: false
-            ),
-        ]
     }
 
-    // MARK: - Persistence Helpers
+    // MARK: - Optional Server Sync (SyncService)
 
-    private static func readBool(_ defaults: UserDefaults, key: String, fallback: Bool) -> Bool {
-        guard defaults.object(forKey: key) != nil else { return fallback }
-        return defaults.bool(forKey: key)
-    }
-
-    private static func readJSON<T: Decodable>(_ defaults: UserDefaults, key: String, fallback: T) -> T {
-        guard let data = defaults.data(forKey: key) else { return fallback }
-        return (try? JSONDecoder().decode(T.self, from: data)) ?? fallback
-    }
-
-    private static func writeJSON<T: Encodable>(_ defaults: UserDefaults, key: String, value: T) {
-        if let data = try? JSONEncoder().encode(value) {
-            defaults.set(data, forKey: key)
+    @MainActor
+    @discardableResult
+    public func checkBackendHealth() async -> Bool {
+        let result = await SyncService.checkHealth(serverURL: aiServerURL)
+        lastHealthResult = result
+        if result.ok {
+            syncStatus = .synced
+            lastSyncError = nil
+        } else {
+            syncStatus = .offline
+            lastSyncError = result.errorMessage
         }
+        return result.ok
+    }
+
+    @MainActor
+    @discardableResult
+    public func pushToServer() async -> Bool {
+        let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            syncStatus = .offline
+            lastSyncError = "Server URL not configured."
+            return false
+        }
+        guard let payload = try? database.exportBackup(profileId: activeProfileId) else {
+            syncStatus = .offline
+            return false
+        }
+        syncStatus = .syncing
+        let res = await SyncService.pushBackup(serverURL: trimmed, profileId: activeProfileId, payload: payload)
+        if res.ok {
+            syncStatus = .synced
+            lastSyncError = nil
+            return true
+        } else {
+            syncStatus = .offline
+            lastSyncError = res.errorMessage
+            return false
+        }
+    }
+
+    @MainActor
+    @discardableResult
+    public func pullFromServer() async -> Bool {
+        let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            syncStatus = .offline
+            lastSyncError = "Server URL not configured."
+            return false
+        }
+        syncStatus = .syncing
+        let res = await SyncService.pullBootstrap(serverURL: trimmed, profileId: activeProfileId)
+        if res.ok, let payload = res.payload,
+           let snap = try? database.importBackup(profileId: activeProfileId, payload: payload) {
+            applySnapshot(snap)
+            syncStatus = .synced
+            lastSyncError = nil
+            return true
+        } else {
+            syncStatus = .offline
+            lastSyncError = res.errorMessage
+            return false
+        }
+    }
+
+    @MainActor
+    @discardableResult
+    public func syncWithServer() async -> Bool {
+        let healthy = await checkBackendHealth()
+        guard healthy else { return false }
+        return await pushToServer()
     }
 }

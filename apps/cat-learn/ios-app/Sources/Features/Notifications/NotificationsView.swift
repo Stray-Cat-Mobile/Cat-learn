@@ -12,7 +12,7 @@ public struct NotificationsView: View {
     }
 
     private var earlierItems: [NotificationItem] {
-        store.notifications.filter { $0.section == .earlier }
+        store.notifications.filter { $0.section != .today }
     }
 
     public var body: some View {
@@ -35,6 +35,9 @@ public struct NotificationsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             SubPageHeaderView(
                 title: "Notifications",
+                subtitle: store.unreadCount > 0
+                    ? "\(store.unreadCount) unread \(store.unreadCount == 1 ? "reminder" : "reminders")"
+                    : "All caught up",
                 store: store,
                 palette: palette
             ) {
@@ -180,8 +183,10 @@ public struct NotificationsView: View {
 
     private func handleOpenNotification(_ item: NotificationItem) {
         store.haptic(.selection)
-        store.markNotificationRead(item.id)
-        let target = TracksData.notificationTargets[item.id] ?? .review
-        store.navigate(to: target)
+        if item.unread {
+            store.markNotificationRead(item.id)
+        }
+        let target = item.targetRoute ?? TracksData.notificationTargets[item.id] ?? .review
+        store.navigate(to: target, grammarId: item.targetGrammarId)
     }
 }

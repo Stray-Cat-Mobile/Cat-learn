@@ -14,6 +14,10 @@ public struct AppShellView: View {
         (.settings, "Settings", "gearshape", "gearshape.fill"),
     ]
 
+    private var hasConfiguredServer: Bool {
+        !store.aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     public var body: some View {
         let palette = TrackPalette.palette(for: store.activeTrack, darkMode: store.darkMode)
 
@@ -46,10 +50,14 @@ public struct AppShellView: View {
                 }
         )
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 if let toast = store.toastMessage {
                     ToastPillView(message: toast, palette: palette)
                         .padding(.horizontal, 16)
+                }
+
+                if networkMonitor.isOnline {
+                    syncStatusPill(palette: palette)
                 }
 
                 if store.route.showsBottomNav {
@@ -58,6 +66,48 @@ public struct AppShellView: View {
             }
         }
         .tint(palette.primary)
+    }
+
+    @ViewBuilder
+    private func syncStatusPill(palette: TrackPalette) -> some View {
+        if store.syncStatus == .syncing || store.syncStatus == .loading {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(palette.primary)
+                    .frame(width: 7, height: 7)
+                Text(store.syncStatus == .loading ? "Loading…" : "Syncing…")
+                    .font(CatFont.labelSm)
+                    .foregroundColor(palette.ink2)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(palette.surface.opacity(0.92)))
+            .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 2)
+        } else if store.syncStatus == .offline && hasConfiguredServer {
+            Button {
+                Task {
+                    let ok = await store.checkBackendHealth()
+                    store.showToast(ok ? "Server connected" : (store.lastSyncError ?? "Server offline"))
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(palette.onWarning)
+                        .frame(width: 7, height: 7)
+                    Text("Server offline · Local SQLite · Retry")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(palette.onWarning)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(palette.warning))
+                .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 2)
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .padding(.bottom, store.route.showsBottomNav ? 2 : 8)
+        }
     }
 
     private var routeTransition: AnyTransition {

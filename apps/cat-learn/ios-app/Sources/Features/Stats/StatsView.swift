@@ -8,6 +8,7 @@ public struct StatsView: View {
     let palette: TrackPalette
 
     private var meta: TrackMeta { store.currentTrackMeta }
+    private var stats: TrackStatsSummary { store.trackStats }
 
     private var trackGrammar: [GrammarPointItem] {
         store.grammarPoints.filter { $0.track == store.activeTrack }
@@ -17,22 +18,43 @@ public struct StatsView: View {
         SRSEngine.calculateRetentionBreakdown(trackGrammar)
     }
 
-    private var pendingNum: Int {
-        if store.isFreshStart {
-            return breakdown.pendingCount
-        }
-        let basePending = Int(meta.statsPending) ?? meta.pendingCount
-        return max(0, basePending - max(0, store.reviewsCompletedToday - 18))
+    private var totalTrackChars: Int {
+        TracksData.kanjiVocabByTrack[store.activeTrack]?.chars.count ?? 0
     }
 
-    private var learnedLabel: String {
-        store.isFreshStart
-            ? "\(breakdown.masteredCount) of \(trackGrammar.count) grammar points learned"
-            : meta.statsLearned
+    private var trackPracticedCount: Int {
+        let prefix = "\(store.activeTrack.rawValue):"
+        return store.practicedChars.filter { $0.hasPrefix(prefix) }.count
     }
 
-    private var passedLabel: String {
-        store.isFreshStart ? "\(breakdown.masteredCount)" : meta.statsPassed
+    private var trackQuizAttempts: [QuizAttempt] {
+        store.quizAttempts.filter { $0.track == store.activeTrack }
+    }
+
+    private var avgQuizPct: Int? {
+        guard !trackQuizAttempts.isEmpty else { return nil }
+        let sum = trackQuizAttempts.reduce(0) { $0 + $1.pct }
+        return Int((Double(sum) / Double(trackQuizAttempts.count)).rounded())
+    }
+
+    private var trackListening: [ListeningProgress] {
+        store.listeningProgress.filter { $0.track == store.activeTrack }
+    }
+
+    private var listeningPassedCount: Int {
+        trackListening.filter(\.comprehensionPassed).count
+    }
+
+    private var bestShadowScore: Int {
+        trackListening.reduce(0) { max($0, $1.bestShadowScore) }
+    }
+
+    private var activeWeekDays: Int {
+        store.weeklyCheckins.filter { $0 }.count
+    }
+
+    private var trackHistoryCount: Int {
+        store.studyHistory.filter { $0.track == store.activeTrack }.count
     }
 
     public var body: some View {
@@ -41,6 +63,7 @@ public struct StatsView: View {
                 TrackSwitcherView(store: store, palette: palette)
                 pathMasteryCard
                 statTilesRow
+                activityBreakdownSection
                 donutSection
             }
             .padding(16)
@@ -79,17 +102,27 @@ public struct StatsView: View {
                 .buttonStyle(PressScaleButtonStyle())
             }
 
-            Text(learnedLabel)
-                .font(CatFont.titleLg)
-                .monospacedDigit()
-                .foregroundColor(palette.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
+            HStack(spacing: 8) {
+                Text("\(stats.masteredCount) of \(stats.totalCount) grammar points mastered")
+                    .font(CatFont.titleMd)
+                    .monospacedDigit()
+                    .foregroundColor(palette.ink)
+                Spacer()
+                Text("\(stats.masteredPct)%")
+                    .font(CatFont.labelSm)
+                    .monospacedDigit()
+                    .foregroundColor(palette.onPrimarySoft)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(palette.primarySoft))
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
 
             HStack(spacing: 8) {
-                tilePair(label: "Passed", value: passedLabel, valueColor: palette.ink)
-                tilePair(label: "Pending", value: "\(pendingNum)", valueColor: palette.onSurface2)
+                tilePair(label: "Mastered", value: "\(stats.masteredCount)", valueColor: palette.ink)
+                tilePair(label: "Due Now", value: "\(stats.dueCount)", valueColor: palette.primary)
+                tilePair(label: "Pending", value: "\(stats.pendingCount)", valueColor: palette.onSurface2)
             }
         }
         .catCard(palette: palette)
@@ -108,25 +141,25 @@ public struct StatsView: View {
     private var statTilesRow: some View {
         HStack(alignment: .top, spacing: 8) {
             metricTile(
-                title: "Reviews Due",
-                value: "\(pendingNum)",
-                delta: "\(store.reviewsCompletedToday) done today",
+                title: "Daily Goal",
+                value: "\(store.reviewsCompletedToday)/\(stats.dailyGoalReviewsTarget)",
+                delta: "\(stats.dailyGoalProgressPct)% complete",
                 deltaColor: palette.primary,
-                cap: "of 250 daily cap"
+                cap: "\(store.dailyGoalMinutes)m/day target"
             )
             metricTile(
                 title: "Streak",
                 value: "\(store.streakDays)d",
-                delta: store.isFreshStart ? (store.streakDays == 0 ? "Start today!" : "Active streak") : "+1d vs last streak",
+                delta: "\(activeWeekDays)/7 this week",
                 deltaColor: palette.success,
-                cap: "of 30d goal"
+                cap: store.streakDays == 0 ? "Check in today" : "Active streak"
             )
             metricTile(
-                title: "Retention Rate",
-                value: String(format: "%.1f%%", breakdown.retentionPct),
-                delta: store.isFreshStart ? "Fresh baseline" : "+2.1% vs last week",
+                title: "Retention",
+                value: String(format: "%.1f%%", stats.retentionPct),
+                delta: "\(stats.totalReviews) reviews",
                 deltaColor: palette.success,
-                cap: "of 85.0% target"
+                cap: stats.totalReviews == 0 ? "No reviews yet" : "85.0% target"
             )
         }
     }
@@ -161,6 +194,75 @@ public struct StatsView: View {
         .catCard(palette: palette, cornerRadius: 18, padding: 12)
     }
 
+    private var activityBreakdownSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Activity Breakdown")
+                    .font(CatFont.headlineSm)
+                    .foregroundColor(palette.ink)
+                Spacer()
+                Text("\(trackHistoryCount) \(meta.shortName) logs")
+                    .font(CatFont.labelSm)
+                    .monospacedDigit()
+                    .foregroundColor(palette.ink2)
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                activityCard(
+                    title: "Quizzes",
+                    value: "\(trackQuizAttempts.count) \(trackQuizAttempts.count == 1 ? "attempt" : "attempts")",
+                    subtitle: avgQuizPct.map { "Avg score \($0)%" } ?? "No attempts yet",
+                    target: .tests
+                )
+                activityCard(
+                    title: "Daily News",
+                    value: "\(store.readNewsIds.count) \(store.readNewsIds.count == 1 ? "article" : "articles") read",
+                    subtitle: "Graded reading",
+                    target: .dailyNews
+                )
+                activityCard(
+                    title: "Listening",
+                    value: "\(listeningPassedCount) passed",
+                    subtitle: bestShadowScore > 0 ? "Best shadow \(bestShadowScore)%" : "No shadowing yet",
+                    target: .listening
+                )
+                activityCard(
+                    title: "Writing",
+                    value: "\(trackPracticedCount)/\(totalTrackChars) practiced",
+                    subtitle: "\(meta.kvBadge) stroke pad",
+                    target: .kanjiVocab
+                )
+            }
+        }
+        .catCard(palette: palette)
+    }
+
+    private func activityCard(title: String, value: String, subtitle: String, target: RouteId) -> some View {
+        Button {
+            store.navigate(to: target)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(CatFont.labelSm)
+                    .foregroundColor(palette.ink2)
+                Text(value)
+                    .font(CatFont.titleMd)
+                    .monospacedDigit()
+                    .foregroundColor(palette.ink)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(CatFont.bodySm)
+                    .monospacedDigit()
+                    .foregroundColor(palette.ink2)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
+        }
+        .buttonStyle(PressScaleButtonStyle())
+    }
+
     private var donutSection: some View {
         VStack(spacing: 16) {
             HStack {
@@ -173,7 +275,7 @@ public struct StatsView: View {
                         .foregroundColor(palette.ink2)
                 }
                 Spacer()
-                Text(store.isFreshStart ? "\(breakdown.masteredPct)%" : "+2.1%")
+                Text("\(stats.masteredPct)% mastered")
                     .font(CatFont.labelSm)
                     .monospacedDigit()
                     .foregroundColor(palette.onSecondary)
@@ -185,14 +287,14 @@ public struct StatsView: View {
             DonutChartView(breakdown: breakdown, palette: palette)
                 .padding(.vertical, 6)
 
-            Text("\(breakdown.totalReviews) total deck reviews logged")
+            Text("\(stats.totalReviews) total deck reviews logged")
                 .font(CatFont.bodySm)
                 .foregroundColor(palette.success)
 
             VStack(spacing: 10) {
-                legendRow(color: palette.primary, label: "Mastered Stages 6–10", pct: breakdown.masteredPct)
-                legendRow(color: palette.secondary, label: "Learning Stages 2–5", pct: breakdown.learningPct)
-                legendRow(color: palette.tertiary, label: "New Stage 1", pct: breakdown.newPct)
+                legendRow(color: palette.primary, label: "Mastered Stages 6–10", pct: stats.masteredPct)
+                legendRow(color: palette.secondary, label: "Learning Stages 2–5", pct: stats.learningPct)
+                legendRow(color: palette.tertiary, label: "New Stage 1", pct: stats.newPct)
             }
             .padding(.top, 10)
             .overlay(Rectangle().fill(palette.line).frame(height: 1), alignment: .top)

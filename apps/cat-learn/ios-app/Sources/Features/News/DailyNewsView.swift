@@ -17,7 +17,6 @@ public struct DailyNewsView: View {
 
     @State private var selectedArticleId: String = ""
     @State private var showTranslation: Bool = false
-    @State private var readIds: [String] = []
     @State private var dictWord: NewsDictWord? = nil
 
     private var meta: TrackMeta { store.currentTrackMeta }
@@ -40,7 +39,7 @@ public struct DailyNewsView: View {
     }
 
     private var isArticleRead: Bool {
-        readIds.contains(activeArticle.id)
+        store.readNewsIds.contains(activeArticle.id)
     }
 
     public var body: some View {
@@ -88,9 +87,20 @@ public struct DailyNewsView: View {
             }
         }
         .onChange(of: store.activeTrack) { _ in
+            SpeechSynthesizerService.shared.stop()
             selectedArticleId = articles.first?.id ?? ""
             showTranslation = false
             dictWord = nil
+        }
+        .onChange(of: store.customNews) { _ in
+            if !articles.contains(where: { $0.id == selectedArticleId }) {
+                selectedArticleId = articles.first?.id ?? ""
+                showTranslation = false
+                dictWord = nil
+            }
+        }
+        .onDisappear {
+            SpeechSynthesizerService.shared.stop()
         }
         .sheet(item: Binding(
             get: { dictWord.map { DictSheetWrapper(word: $0) } },
@@ -127,6 +137,16 @@ public struct DailyNewsView: View {
                         .padding(.vertical, 5)
                         .background(Capsule().fill(palette.secondary))
                         .lineLimit(1)
+
+                    if isArticleRead {
+                        Text("Read ✓")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.onSuccess)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(palette.success))
+                            .lineLimit(1)
+                    }
 
                     Spacer(minLength: 4)
 
@@ -174,6 +194,20 @@ public struct DailyNewsView: View {
                         .background(Capsule().fill(palette.surface2))
                     }
                     .buttonStyle(PressScaleButtonStyle())
+
+                    if activeArticle.isCustom == true {
+                        Button {
+                            handleDeleteCustomArticle(activeArticle.id)
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(palette.danger)
+                                .frame(width: 30, height: 30)
+                                .background(Circle().fill(palette.surface2))
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                        .accessibilityLabel("Delete custom article")
+                    }
                 }
 
                 segmentFlow(activeArticle.titleSegments, isHeadline: true)
@@ -189,9 +223,13 @@ public struct DailyNewsView: View {
                         showTranslation.toggle()
                     } label: {
                         HStack {
-                            Text(showTranslation ? "Hide English Translation" : "Show English Translation")
-                                .font(CatFont.labelMd)
-                                .foregroundColor(palette.ink2)
+                            Text(
+                                showTranslation
+                                    ? "Hide \(store.translationLang.rawValue) Translation"
+                                    : "Show \(store.translationLang.rawValue) Translation"
+                            )
+                            .font(CatFont.labelMd)
+                            .foregroundColor(palette.ink2)
                             Spacer()
                             Image(systemName: showTranslation ? "chevron.up" : "chevron.down")
                                 .font(.system(size: 14, weight: .semibold))
@@ -423,29 +461,54 @@ public struct DailyNewsView: View {
                         if idx > 0 {
                             Rectangle().fill(palette.line).frame(height: 1)
                         }
-                        Button {
-                            selectedArticleId = art.id
-                            showTranslation = false
-                            dictWord = nil
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(art.titleSegments.map(\.text).joined())
-                                        .font(CatFont.titleMd)
-                                        .foregroundColor(palette.ink)
-                                        .lineLimit(1)
-                                    Text("\(art.badge) · \(art.readTime)")
-                                        .font(CatFont.bodySm)
+                        HStack(spacing: 10) {
+                            Button {
+                                SpeechSynthesizerService.shared.stop()
+                                selectedArticleId = art.id
+                                showTranslation = false
+                                dictWord = nil
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(art.titleSegments.map(\.text).joined())
+                                            .font(CatFont.titleMd)
+                                            .foregroundColor(palette.ink)
+                                            .lineLimit(1)
+                                        HStack(spacing: 6) {
+                                            Text("\(art.badge) · \(art.readTime)")
+                                                .font(CatFont.bodySm)
+                                                .foregroundColor(palette.ink2)
+                                            if store.readNewsIds.contains(art.id) {
+                                                Text("Read ✓")
+                                                    .font(CatFont.labelSm)
+                                                    .foregroundColor(palette.success)
+                                            }
+                                        }
+                                    }
+                                    Spacer()
+                                    Image(systemName: art.isCustom == true ? "sparkles" : "chevron.right")
+                                        .font(.system(size: 14, weight: .semibold))
                                         .foregroundColor(palette.ink2)
                                 }
-                                Spacer()
-                                Image(systemName: art.isCustom == true ? "sparkles" : "chevron.right")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(palette.ink2)
+                                .contentShape(Rectangle())
                             }
-                            .padding(16)
+                            .buttonStyle(.plain)
+
+                            if art.isCustom == true {
+                                Button {
+                                    handleDeleteCustomArticle(art.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundColor(palette.danger)
+                                        .frame(width: 34, height: 34)
+                                        .background(Circle().fill(palette.surface2))
+                                }
+                                .buttonStyle(PressScaleButtonStyle())
+                                .accessibilityLabel("Delete custom article")
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .padding(16)
                     }
                 }
             }
@@ -533,16 +596,28 @@ public struct DailyNewsView: View {
     private func handleMarkRead() {
         guard !isArticleRead else { return }
         store.haptic(.success)
-        readIds.append(activeArticle.id)
-        store.addXP(15)
-        store.addStudyHistory(
+        let titleText = activeArticle.titleSegments.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        let res = store.markNewsRead(
+            activeArticle.id,
             track: store.activeTrack,
-            title: "Daily News · \(meta.shortName)",
-            subtitle: "\(activeArticle.badge) · \(activeArticle.readTime)",
-            xp: 15,
-            kind: .news
+            title: titleText.isEmpty ? "Daily News · \(meta.shortName)" : titleText,
+            subtitle: "\(activeArticle.badge) · \(activeArticle.readTime)"
         )
-        store.showToast("Article completed! +15 XP")
+        if res.alreadyRead {
+            store.showToast("Article already completed")
+        } else {
+            store.showToast("Article completed! +\(res.xpDelta) XP")
+        }
+    }
+
+    private func handleDeleteCustomArticle(_ id: String) {
+        store.deleteCustomNews(id)
+        if selectedArticleId == id {
+            selectedArticleId = articles.first(where: { $0.id != id })?.id ?? ""
+            showTranslation = false
+            dictWord = nil
+        }
+        store.showToast("Custom article deleted")
     }
 }
 

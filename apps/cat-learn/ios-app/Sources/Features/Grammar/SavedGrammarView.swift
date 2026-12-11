@@ -3,17 +3,44 @@
 
 import SwiftUI
 
+private enum SavedFilter: Hashable {
+    case all
+    case track(TrackKey)
+}
+
 public struct SavedGrammarView: View {
     @ObservedObject var store: AppStore
     let palette: TrackPalette
 
-    private var savedItems: [GrammarPointItem] {
+    @State private var trackFilter: SavedFilter = .all
+
+    private var dueSet: Set<String> {
+        var ids = Set<String>()
+        for tk in TrackKey.allCases {
+            for item in store.dueGrammarPoints(for: tk) {
+                ids.insert(item.id)
+            }
+        }
+        return ids
+    }
+
+    private var savedAll: [GrammarPointItem] {
         store.grammarPoints.filter { store.savedGrammarIds.contains($0.id) }
+    }
+
+    private var savedItems: [GrammarPointItem] {
+        switch trackFilter {
+        case .all:
+            return savedAll
+        case .track(let tk):
+            return savedAll.filter { $0.track == tk }
+        }
     }
 
     public var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                trackFilterPills
                 summaryBanner
 
                 if savedItems.isEmpty {
@@ -21,23 +48,48 @@ public struct SavedGrammarView: View {
                 } else {
                     VStack(spacing: 10) {
                         ForEach(savedItems) { gp in
-                            HStack(alignment: .top, spacing: 12) {
+                            let isDue = dueSet.contains(gp.id)
+                            let progressEntry = store.grammarProgress[gp.id]
+                            let dueLabel = formatDueBadge(
+                                isDue: isDue,
+                                dueAt: progressEntry?.dueAt ?? gp.dueAt,
+                                nextDueLabel: progressEntry?.nextDueLabel
+                            )
+                            let levelBadge = TracksData.trackMeta[gp.track]?.levelBadge ?? gp.track.rawValue.uppercased()
+
+                            HStack(alignment: .top, spacing: 10) {
                                 Button {
                                     store.haptic(.selection)
                                     store.navigate(to: .grammarPoint, grammarId: gp.id)
                                 } label: {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        HStack(spacing: 8) {
-                                            Text(gp.title)
-                                                .font(CatFont.titleLg)
-                                                .foregroundColor(palette.ink)
-                                            Text(gp.srsStage)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(gp.title)
+                                            .font(CatFont.titleLg)
+                                            .foregroundColor(palette.ink)
+
+                                        HStack(spacing: 6) {
+                                            Text(levelBadge)
+                                                .font(CatFont.labelSm)
+                                                .foregroundColor(palette.ink2)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(Capsule().fill(palette.surface2))
+
+                                            Text("\(gp.srsStage) · \(gp.score)%")
                                                 .font(CatFont.labelSm)
                                                 .foregroundColor(stageFg(gp))
                                                 .padding(.horizontal, 9)
                                                 .padding(.vertical, 3)
                                                 .background(Capsule().fill(stageBg(gp)))
+
+                                            Text(dueLabel)
+                                                .font(CatFont.labelSm)
+                                                .foregroundColor(isDue ? palette.onPrimary : palette.ink2)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(Capsule().fill(isDue ? palette.primary : palette.surface2))
                                         }
+
                                         Text(gp.meaningShort)
                                             .font(CatFont.bodySm)
                                             .foregroundColor(palette.ink2)
@@ -47,18 +99,38 @@ public struct SavedGrammarView: View {
                                 }
                                 .buttonStyle(PressScaleButtonStyle())
 
-                                Button {
-                                    store.haptic(.light)
-                                    store.toggleSavedGrammar(gp.id)
-                                    store.showToast("Removed from Saved")
-                                } label: {
-                                    Image(systemName: "bookmark.fill")
-                                        .font(.system(size: 18))
-                                        .foregroundColor(palette.primary)
-                                        .padding(6)
+                                VStack(spacing: 6) {
+                                    Button {
+                                        store.haptic(.medium)
+                                        store.navigate(to: .srsSession, grammarId: gp.id)
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Image(systemName: "play.fill")
+                                                .font(.system(size: 11))
+                                            Text("Practice")
+                                                .font(CatFont.labelSm)
+                                        }
+                                        .foregroundColor(palette.onPrimarySoft)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Capsule().fill(palette.primarySoft))
+                                    }
+                                    .buttonStyle(PressScaleButtonStyle())
+                                    .accessibilityLabel("Practice \(gp.title)")
+
+                                    Button {
+                                        store.haptic(.light)
+                                        store.toggleSavedGrammar(gp.id)
+                                        store.showToast("Removed from Saved")
+                                    } label: {
+                                        Image(systemName: "bookmark.fill")
+                                            .font(.system(size: 17))
+                                            .foregroundColor(palette.primary)
+                                            .padding(6)
+                                    }
+                                    .buttonStyle(PressScaleButtonStyle())
+                                    .accessibilityLabel("Remove \(gp.title) from saved grammar")
                                 }
-                                .buttonStyle(PressScaleButtonStyle())
-                                .accessibilityLabel("Remove \(gp.title) from saved grammar")
                             }
                             .catCard(palette: palette)
                         }
@@ -92,13 +164,67 @@ public struct SavedGrammarView: View {
         }
     }
 
+    private var trackFilterPills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                let allActive = trackFilter == .all
+                Button {
+                    store.haptic(.selection)
+                    trackFilter = .all
+                } label: {
+                    Text("All (\(savedAll.count))")
+                        .font(CatFont.labelMd)
+                        .monospacedDigit()
+                        .foregroundColor(allActive ? palette.onPrimary : palette.ink2)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(
+                            Capsule()
+                                .fill(allActive ? palette.primary : palette.surface)
+                                .overlay(
+                                    Capsule()
+                                        .stroke(allActive ? palette.primary : palette.line, lineWidth: 1)
+                                )
+                        )
+                }
+                .buttonStyle(PressScaleButtonStyle())
+
+                ForEach(TrackKey.allCases) { tk in
+                    let count = savedAll.filter { $0.track == tk }.count
+                    let active = trackFilter == .track(tk)
+                    let label = TracksData.trackMeta[tk]?.shortName ?? tk.rawValue.uppercased()
+                    Button {
+                        store.haptic(.selection)
+                        trackFilter = .track(tk)
+                    } label: {
+                        Text("\(label) (\(count))")
+                            .font(CatFont.labelMd)
+                            .monospacedDigit()
+                            .foregroundColor(active ? palette.onPrimary : palette.ink2)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule()
+                                    .fill(active ? palette.primary : palette.surface)
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(active ? palette.primary : palette.line, lineWidth: 1)
+                                    )
+                            )
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                }
+            }
+        }
+    }
+
     private var summaryBanner: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Bookmarked for Quick Review")
                     .font(CatFont.titleMd)
                     .foregroundColor(palette.ink)
-                Text("Tap any grammar point to inspect nuance, or hit Cram to drill them as flashcards.")
+                Text("Tap any grammar point to inspect nuance, hit Practice for SRS, or Cram as flashcards.")
                     .font(CatFont.bodySm)
                     .foregroundColor(palette.ink2)
             }
@@ -118,14 +244,18 @@ public struct SavedGrammarView: View {
             Image(systemName: "bookmark")
                 .font(.system(size: 28))
                 .foregroundColor(palette.ink2)
-            Text("No saved grammar points yet. Bookmark any point from the Grammar Deck!")
+            Text(emptyMessage)
                 .font(CatFont.bodyMd)
                 .foregroundColor(palette.ink2)
                 .multilineTextAlignment(.center)
             Button {
-                store.navigate(to: .grammarList)
+                if case .track = trackFilter {
+                    trackFilter = .all
+                } else {
+                    store.navigate(to: .grammarList)
+                }
             } label: {
-                Text("Browse Grammar Deck")
+                Text(trackFilter == .all ? "Browse Grammar Deck" : "Show All Tracks")
                     .font(CatFont.labelMd)
                     .foregroundColor(palette.onPrimary)
                     .padding(.horizontal, 18)
@@ -138,15 +268,45 @@ public struct SavedGrammarView: View {
         .catCard(palette: palette, padding: 24)
     }
 
+    private var emptyMessage: String {
+        switch trackFilter {
+        case .all:
+            return "No saved grammar points yet. Bookmark any point from the Grammar Deck!"
+        case .track(let tk):
+            let badge = TracksData.trackMeta[tk]?.levelBadge ?? tk.rawValue.uppercased()
+            return "No saved grammar points in \(badge)."
+        }
+    }
+
+    private func formatDueBadge(isDue: Bool, dueAt: String?, nextDueLabel: String?) -> String {
+        if isDue { return "Due now" }
+        if let nextDueLabel = nextDueLabel, !nextDueLabel.isEmpty {
+            return "Due in \(nextDueLabel)"
+        }
+        guard let dueDate = SRSEngine.parseISO8601(dueAt) else { return "Scheduled" }
+        let now = Date()
+        if dueDate <= now { return "Due now" }
+        let diffSec = dueDate.timeIntervalSince(now)
+        let mins = max(1, Int((diffSec / 60.0).rounded()))
+        if mins < 60 { return "Due in \(mins)m" }
+        let hours = Int((diffSec / 3600.0).rounded())
+        if hours < 24 { return "Due in \(hours)h" }
+        let days = ((diffSec / 86400.0) * 10.0).rounded() / 10.0
+        if days.truncatingRemainder(dividingBy: 1.0) == 0.0 {
+            return "Due in \(Int(days))d"
+        }
+        return String(format: "Due in %.1fd", days)
+    }
+
     private func stageBg(_ gp: GrammarPointItem) -> Color {
         if gp.status == .mastered { return palette.success }
-        if gp.srsStageNum >= 7 { return palette.secondary }
+        if gp.srsStageNum >= 5 { return palette.secondary }
         return palette.primarySoft
     }
 
     private func stageFg(_ gp: GrammarPointItem) -> Color {
         if gp.status == .mastered { return palette.onSuccess }
-        if gp.srsStageNum >= 7 { return palette.onSecondary }
+        if gp.srsStageNum >= 5 { return palette.onSecondary }
         return palette.onPrimarySoft
     }
 
@@ -155,6 +315,11 @@ public struct SavedGrammarView: View {
         guard !savedItems.isEmpty else {
             store.showToast("Bookmark at least one grammar point to cram")
             return
+        }
+        if case .track(let tk) = trackFilter, tk != store.activeTrack {
+            store.setActiveTrack(tk)
+        } else if trackFilter == .all, !savedAll.contains(where: { $0.track == store.activeTrack }), let first = savedAll.first {
+            store.setActiveTrack(first.track)
         }
         store.flashcardSourceMode = .saved
         store.navigate(to: .flashcards)

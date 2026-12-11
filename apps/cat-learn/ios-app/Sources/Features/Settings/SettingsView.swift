@@ -2,6 +2,7 @@
 // Evidence: apps/Cat-learn/src/views/SettingsView.tsx
 
 import SwiftUI
+import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -13,6 +14,11 @@ private let elevenLabsModels: [(id: String, label: String)] = [
     ("eleven_turbo_v2_5", "Turbo v2.5 (Balanced)"),
 ]
 
+private struct BackupImportFeedback {
+    let ok: Bool
+    let message: String
+}
+
 public struct SettingsView: View {
     @ObservedObject var store: AppStore
     let palette: TrackPalette
@@ -20,6 +26,12 @@ public struct SettingsView: View {
     @State private var resetSheetOpen: Bool = false
     @State private var deviceInfoSheetOpen: Bool = false
     @State private var backupURL: URL? = nil
+    @State private var importerOpen: Bool = false
+    @State private var importingBackup: Bool = false
+    @State private var importFeedback: BackupImportFeedback? = nil
+
+    @State private var checkingHealth: Bool = false
+    @State private var syncingServer: Bool = false
 
     @State private var showGeminiKey: Bool = false
     @State private var showElevenKey: Bool = false
@@ -31,6 +43,34 @@ public struct SettingsView: View {
     }
     private var hasElevenKey: Bool {
         !store.elevenLabsAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    private var hasServerURL: Bool {
+        !store.aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var syncBadgeLabel: String {
+        switch store.syncStatus {
+        case .synced: return "Synced (SQLite)"
+        case .syncing: return "Syncing…"
+        case .loading: return "Loading…"
+        case .offline: return hasServerURL ? "Server Offline" : "Local SQLite"
+        }
+    }
+
+    private var syncBadgeBg: Color {
+        switch store.syncStatus {
+        case .synced: return palette.success
+        case .syncing, .loading: return palette.primarySoft
+        case .offline: return hasServerURL ? palette.warning : palette.surface2
+        }
+    }
+
+    private var syncBadgeFg: Color {
+        switch store.syncStatus {
+        case .synced: return palette.onSuccess
+        case .syncing, .loading: return palette.onPrimarySoft
+        case .offline: return hasServerURL ? palette.onWarning : palette.onSurface2
+        }
     }
 
     public var body: some View {
@@ -67,6 +107,13 @@ public struct SettingsView: View {
             #else
             Text(item.url.lastPathComponent)
             #endif
+        }
+        .fileImporter(
+            isPresented: $importerOpen,
+            allowedContentTypes: [.json],
+            allowsMultipleSelection: false
+        ) { result in
+            handleFileImportResult(result)
         }
     }
 
@@ -528,9 +575,7 @@ public struct SettingsView: View {
                         }
                         Spacer()
                         Button {
-                            let sample = store.activeTrack == .jlpt
-                                ? "明日テストがあるので、今夜は寝るわけにはいかない。"
-                                : "Welcome to Bunpro audio preview."
+                            let sample = SpeechSynthesizerService.previewSampleText(for: store.activeTrack)
                             SpeechSynthesizerService.shared.speak(
                                 sample,
                                 lang: meta.langCode,
@@ -738,11 +783,93 @@ public struct SettingsView: View {
 
     private var appAndDataGroup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("iOS App & Data")
+            Text("Database, Sync & Backup")
                 .font(CatFont.headlineSm)
                 .foregroundColor(palette.ink)
 
             VStack(spacing: 0) {
+                // SQLite Sync & Server Health
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .top, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("SQLite Sync Status")
+                                .font(CatFont.titleMd)
+                                .foregroundColor(palette.ink)
+                            Text("Active profile: \(store.learnerName) (\(store.activeProfileId))")
+                                .font(CatFont.bodySm)
+                                .foregroundColor(palette.ink2)
+                        }
+                        Spacer()
+                        Text(syncBadgeLabel)
+                            .font(CatFont.labelSm)
+                            .foregroundColor(syncBadgeFg)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(syncBadgeBg))
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await handleCheckHealth() }
+                        } label: {
+                            Text(checkingHealth ? "Checking…" : "Check Health")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.ink)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .background(Capsule().fill(palette.surface2))
+                                .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+                        }
+                        .disabled(checkingHealth || syncingServer)
+                        .opacity((checkingHealth || syncingServer) ? 0.6 : 1.0)
+                        .buttonStyle(PressScaleButtonStyle())
+
+                        Button {
+                            Task { await handleSyncNow() }
+                        } label: {
+                            Text(syncingServer ? "Syncing…" : "Sync Now")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.onPrimarySoft)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .background(Capsule().fill(palette.primarySoft))
+                        }
+                        .disabled(checkingHealth || syncingServer)
+                        .opacity((checkingHealth || syncingServer) ? 0.6 : 1.0)
+                        .buttonStyle(PressScaleButtonStyle())
+                    }
+
+                    if let health = store.lastHealthResult {
+                        let statusText = health.ok
+                            ? "Healthy (\(health.db ?? "sqlite") · \(health.profileCount ?? store.profiles.count) profiles)"
+                            : (health.errorMessage ?? "Server unreachable")
+                        Text(statusText)
+                            .font(CatFont.bodySm)
+                            .foregroundColor(health.ok ? palette.ink : palette.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(health.ok ? palette.success.opacity(0.15) : palette.danger.opacity(0.12))
+                            )
+                    } else if let syncErr = store.lastSyncError, !syncErr.isEmpty {
+                        Text(syncErr)
+                            .font(CatFont.bodySm)
+                            .foregroundColor(palette.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(palette.danger.opacity(0.12))
+                            )
+                    }
+                }
+                .padding(16)
+
+                rowDivider
+
                 Button {
                     deviceInfoSheetOpen = true
                 } label: {
@@ -755,7 +882,7 @@ public struct SettingsView: View {
                             Text("iPhone XS Max · iOS 16.1.1")
                                 .font(CatFont.titleMd)
                                 .foregroundColor(palette.ink)
-                            Text("Native SwiftUI build with offline SRS & audio")
+                            Text("Native SwiftUI build with offline SQLite & audio")
                                 .font(CatFont.bodySm)
                                 .foregroundColor(palette.ink2)
                         }
@@ -790,6 +917,45 @@ public struct SettingsView: View {
                     .padding(16)
                 }
                 .buttonStyle(.plain)
+
+                rowDivider
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Button {
+                        importerOpen = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(importingBackup ? "Importing Backup…" : "Import Study Backup")
+                                    .font(CatFont.titleMd)
+                                    .foregroundColor(palette.ink)
+                                Text("Restore SRS progress, custom decks, and history from a JSON file")
+                                    .font(CatFont.bodySm)
+                                    .foregroundColor(palette.ink2)
+                            }
+                            Spacer()
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 17))
+                                .foregroundColor(palette.ink2)
+                        }
+                    }
+                    .disabled(importingBackup)
+                    .buttonStyle(.plain)
+
+                    if let feedback = importFeedback {
+                        Text(feedback.message)
+                            .font(CatFont.bodySm)
+                            .foregroundColor(feedback.ok ? palette.ink : palette.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(feedback.ok ? palette.success.opacity(0.15) : palette.danger.opacity(0.12))
+                            )
+                    }
+                }
+                .padding(16)
 
                 rowDivider
 
@@ -874,7 +1040,7 @@ public struct SettingsView: View {
                 Text("Cat Learn Native iOS")
                     .font(CatFont.headlineSm)
                     .foregroundColor(palette.ink)
-                Text("Built natively with SwiftUI for iPhone XS Max (414×896 pt @3x, arm64) on iOS 16.1.1, supporting offline SRS persistence, native AVSpeechSynthesizer audio, ElevenLabs neural voices, Gemini AI Tutor, SFSpeechRecognizer shadowing, and Apple Pencil/touch Kanji drawing.")
+                Text("Built natively with SwiftUI for iPhone XS Max (414×896 pt @3x, arm64) on iOS 16.1.1, supporting offline SQLite SRS persistence, native AVSpeechSynthesizer audio, ElevenLabs neural voices, Gemini AI Tutor, SFSpeechRecognizer shadowing, and Apple Pencil/touch Kanji drawing.")
                     .font(CatFont.bodyMd)
                     .foregroundColor(palette.ink2)
                 Spacer()
@@ -901,9 +1067,7 @@ public struct SettingsView: View {
             return
         }
         testingEleven = true
-        let sample = store.activeTrack == .jlpt
-            ? "明日テストがあるので、今夜は寝るわけにはいかない。"
-            : "Welcome to Bunpro voice preview powered by ElevenLabs."
+        let sample = SpeechSynthesizerService.previewSampleText(for: store.activeTrack)
         let result = await SpeechSynthesizerService.shared.testElevenLabs(
             text: sample,
             preset: store.voicePreset,
@@ -917,6 +1081,30 @@ public struct SettingsView: View {
             store.showToast("Playing ElevenLabs voice preview")
         case .failure(let err):
             store.showToast("11Labs error: \(err.localizedDescription)")
+        }
+    }
+
+    @MainActor
+    private func handleCheckHealth() async {
+        checkingHealth = true
+        let ok = await store.checkBackendHealth()
+        checkingHealth = false
+        if ok {
+            store.showToast("Backend & SQLite healthy")
+        } else {
+            store.showToast(store.lastSyncError ?? "Backend unreachable")
+        }
+    }
+
+    @MainActor
+    private func handleSyncNow() async {
+        syncingServer = true
+        let ok = await store.syncWithServer()
+        syncingServer = false
+        if ok {
+            store.showToast("Synced profile to server")
+        } else {
+            store.showToast(store.lastSyncError ?? "Server sync failed")
         }
     }
 
@@ -942,6 +1130,47 @@ public struct SettingsView: View {
             store.showToast("Study progress exported (JSON)")
         } else {
             store.showToast("Could not export backup")
+        }
+    }
+
+    private func handleFileImportResult(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let err):
+            importFeedback = BackupImportFeedback(ok: false, message: err.localizedDescription)
+            store.showToast("Import canceled or failed")
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            importingBackup = true
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+                importingBackup = false
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                guard let raw = String(data: data, encoding: .utf8) else {
+                    importFeedback = BackupImportFeedback(ok: false, message: "Could not decode file as UTF-8 JSON.")
+                    store.showToast("Invalid JSON file")
+                    return
+                }
+                let res = store.importProgressJSON(raw)
+                if res.ok {
+                    importFeedback = BackupImportFeedback(
+                        ok: true,
+                        message: "Imported \"\(url.lastPathComponent)\" into SQLite successfully."
+                    )
+                    store.showToast("Study progress imported")
+                } else {
+                    let msg = res.error ?? "Failed to import backup."
+                    importFeedback = BackupImportFeedback(ok: false, message: msg)
+                    store.showToast(msg)
+                }
+            } catch {
+                importFeedback = BackupImportFeedback(ok: false, message: error.localizedDescription)
+                store.showToast("Could not read JSON file")
+            }
         }
     }
 }

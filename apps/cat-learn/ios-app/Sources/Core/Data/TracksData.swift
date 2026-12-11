@@ -25,11 +25,11 @@ public enum TracksData {
             langCode: "ja-JP",
             reviewSubtitle: "Kenji · JLPT N3 Level (日本語)",
             pendingHeading: "Pending JLPT N3 Reviews",
-            pendingCount: 142,
-            masteredCount: 28,
+            pendingCount: 0,
+            masteredCount: 0,
             deckTitle: "JLPT N3 Deck",
-            deckLearnedSummary: "1,420 of 1,680 learned",
-            deckPct: "84.5%",
+            deckLearnedSummary: "",
+            deckPct: "0.0%",
             newsCardSub: "N3 graded reading",
             kvTitle: "Kanji & Vocab",
             kvSub: "Stroke pad & N3 words",
@@ -38,9 +38,9 @@ public enum TracksData {
             listenCardSub: "Choukai & shadowing",
             statsPathLabel: "N3 Path",
             statsPathTitle: "JLPT N3 Mastery",
-            statsLearned: "1,420 of 1,680 grammar points learned",
-            statsPassed: "1,278",
-            statsPending: "142",
+            statsLearned: "",
+            statsPassed: "0",
+            statsPending: "0",
             dailyTestTitle: "JLPT N3 Daily Test",
             dailyTestDesc: "Mixed grammar, particles, and nuance · 5 min",
             srsSessionTitle: "JLPT N3 Session",
@@ -64,11 +64,11 @@ public enum TracksData {
             langCode: "en-US",
             reviewSubtitle: "Kenji · TOEIC 750 Target (English)",
             pendingHeading: "Pending TOEIC Reviews",
-            pendingCount: 86,
-            masteredCount: 24,
+            pendingCount: 0,
+            masteredCount: 0,
             deckTitle: "TOEIC 750 Deck",
-            deckLearnedSummary: "640 of 850 learned",
-            deckPct: "75.3%",
+            deckLearnedSummary: "",
+            deckPct: "0.0%",
             newsCardSub: "Business & tech news",
             kvTitle: "Roots & Vocab",
             kvSub: "Business collocations",
@@ -77,9 +77,9 @@ public enum TracksData {
             listenCardSub: "Part 1–4 & shadowing",
             statsPathLabel: "750 Target",
             statsPathTitle: "TOEIC 750 Mastery",
-            statsLearned: "640 of 850 business terms learned",
-            statsPassed: "554",
-            statsPending: "86",
+            statsLearned: "",
+            statsPassed: "0",
+            statsPending: "0",
             dailyTestTitle: "TOEIC 750 Daily Test",
             dailyTestDesc: "Part 5 grammar, business vocab & reading · 5 min",
             srsSessionTitle: "TOEIC 750 Session",
@@ -103,11 +103,11 @@ public enum TracksData {
             langCode: "zh-CN",
             reviewSubtitle: "Kenji · HSK 4 Level (中文)",
             pendingHeading: "Pending HSK 4 Reviews",
-            pendingCount: 64,
-            masteredCount: 19,
+            pendingCount: 0,
+            masteredCount: 0,
             deckTitle: "HSK 4 Deck",
-            deckLearnedSummary: "920 of 1,200 learned",
-            deckPct: "76.7%",
+            deckLearnedSummary: "",
+            deckPct: "0.0%",
             newsCardSub: "HSK 4 graded reading",
             kvTitle: "Hanzi & Vocab",
             kvSub: "Stroke pad & HSK 4",
@@ -116,9 +116,9 @@ public enum TracksData {
             listenCardSub: "HSK 4 & shadowing",
             statsPathLabel: "HSK 4 Path",
             statsPathTitle: "HSK 4 Mastery",
-            statsLearned: "920 of 1,200 words & patterns learned",
-            statsPassed: "856",
-            statsPending: "64",
+            statsLearned: "",
+            statsPassed: "0",
+            statsPending: "0",
             dailyTestTitle: "HSK 4 Daily Test",
             dailyTestDesc: "Conjunctions, 把-sentences & vocabulary · 5 min",
             srsSessionTitle: "HSK 4 Session",
@@ -142,11 +142,11 @@ public enum TracksData {
             langCode: "ko-KR",
             reviewSubtitle: "Kenji · TOPIK II Level (한국어)",
             pendingHeading: "Pending TOPIK II Reviews",
-            pendingCount: 53,
-            masteredCount: 16,
+            pendingCount: 0,
+            masteredCount: 0,
             deckTitle: "TOPIK II Deck",
-            deckLearnedSummary: "510 of 780 learned",
-            deckPct: "65.4%",
+            deckLearnedSummary: "",
+            deckPct: "0.0%",
             newsCardSub: "TOPIK II reading",
             kvTitle: "Hangul & Vocab",
             kvSub: "Stroke pad & TOPIK II",
@@ -155,9 +155,9 @@ public enum TracksData {
             listenCardSub: "TOPIK & shadowing",
             statsPathLabel: "TOPIK II Path",
             statsPathTitle: "TOPIK II Mastery",
-            statsLearned: "510 of 780 grammar & vocab learned",
-            statsPassed: "457",
-            statsPending: "53",
+            statsLearned: "",
+            statsPassed: "0",
+            statsPending: "0",
             dailyTestTitle: "TOPIK II Daily Test",
             dailyTestDesc: "Connectors, cause/effect & formal writing · 5 min",
             srsSessionTitle: "TOPIK II Session",
@@ -583,28 +583,35 @@ public enum TracksData {
         ],
     ]
 
-    // Evidence: src/data/tracksData.ts SRS_ITEMS_BY_TRACK (L625-643)
+    // Evidence: src/data/tracksData.ts SRS_ITEMS_BY_TRACK (L632-650) + full 16-grammar-point coverage
     public static let srsItemsByTrack: [TrackKey: [SRSPromptItem]] = [
         .jlpt: [
             SRSPromptItem(id: "srs-j1", grammarId: "jlpt-wake", stage: "SRS Stage 4 · Verb", before: "明日テストがあるので、今夜は寝る", blank: "わけにはいかない", after: "。", en: "I have a test tomorrow, so I cannot afford to sleep tonight.", hint: "Moral obligation or social pressure prevents the action.", speech: "明日テストがあるので、今夜は寝るわけにはいかない。"),
             SRSPromptItem(id: "srs-j2", grammarId: "jlpt-zaru", stage: "SRS Stage 5 · Verb", before: "雨がひどいので、試合は中止せ", blank: "ざるを得ない", after: "。", en: "Because the rain is heavy, we have no choice but to cancel.", hint: "Forced by circumstances.", speech: "雨がひどいので、試合は中止せざるを得ない。"),
-            SRSPromptItem(id: "srs-j3", grammarId: "jlpt-okagede", stage: "SRS Stage 6 · Conjunction", before: "先生の", blank: "おかげで", after: "、JLPT N3に合格できました。", en: "Thanks to my teacher, I was able to pass JLPT N3.", hint: "Attribute a positive result with gratitude.", speech: "先生のおかげで、JLPT N3に合格できました。"),
+            SRSPromptItem(id: "srs-j3", grammarId: "jlpt-kakatte", stage: "SRS Stage 3 · Noun", before: "チームの勝利は、次の試合", blank: "にかかっている", after: "。", en: "The team’s victory hinges on the next game.", hint: "Outcome depends critically on a specific factor.", speech: "チームの勝利は、次の試合にかかっている。"),
+            SRSPromptItem(id: "srs-j4", grammarId: "jlpt-kkonai", stage: "SRS Stage 5 · Verb", before: "こんな難しい漢字、一日で覚えられ", blank: "っこない", after: "。", en: "There is no chance I can memorize such difficult kanji in one day.", hint: "Strong casual denial of possibility (ます-stem + っこない).", speech: "こんな難しい漢字、一日で覚えられっこない。"),
+            SRSPromptItem(id: "srs-j5", grammarId: "jlpt-okagede", stage: "SRS Stage 6 · Conjunction", before: "先生の", blank: "おかげで", after: "、JLPT N3に合格できました。", en: "Thanks to my teacher, I was able to pass JLPT N3.", hint: "Attribute a positive result with gratitude.", speech: "先生のおかげで、JLPT N3に合格できました。"),
+            SRSPromptItem(id: "srs-j6", grammarId: "jlpt-kawakarana", stage: "SRS Stage 7 · Embedded", before: "彼がいつ来る", blank: "かわからない", after: "。", en: "I do not know when he will arrive.", hint: "Embed an uncertain question (plain form + かわからない).", speech: "彼がいつ来るかわからない。"),
+            SRSPromptItem(id: "srs-j7", grammarId: "jlpt-kuseni", stage: "SRS Stage 7 · Particle", before: "約束した", blank: "くせに", after: "、来なかった。", en: "Even though they promised, they did not come.", hint: "Expresses disapproval or criticism ('even though').", speech: "約束したくせに、来なかった。"),
         ],
         .toeic: [
             SRSPromptItem(id: "srs-t1", grammarId: "toeic-inspite", stage: "SRS Stage 4 · Connector", before: "", blank: "In spite of", after: " the delay, the meeting started on time.", en: "Despite the delay, the meeting started on time.", hint: "Followed by a noun phrase.", speech: "In spite of the delay, the meeting started on time."),
             SRSPromptItem(id: "srs-t2", grammarId: "toeic-supposed", stage: "SRS Stage 5 · Modal", before: "All staff are ", blank: "supposed to", after: " submit reports by Friday.", en: "All staff are expected to submit reports by Friday.", hint: "Expected schedule or duty.", speech: "All staff are supposed to submit reports by Friday."),
+            SRSPromptItem(id: "srs-t3", grammarId: "toeic-hadbetter", stage: "SRS Stage 7 · Advisory", before: "We ", blank: "had better", after: " double-check the quarterly figures before the board meeting.", en: "We should strongly double-check the quarterly figures before the board meeting.", hint: "Strong recommendation or warning (+ base verb).", speech: "We had better double-check the quarterly figures before the board meeting."),
         ],
         .hsk: [
             SRSPromptItem(id: "srs-h1", grammarId: "hsk-budan", stage: "SRS Stage 4 · Conjunction", before: "她", blank: "不但", after: "会说中文，而且写得很好。", en: "She not only speaks Chinese, but also writes very well.", hint: "Paired with 而且 (not only... but also...).", speech: "她不但会说中文，而且写得很好。"),
-            SRSPromptItem(id: "srs-h2", grammarId: "hsk-yuelaiyue", stage: "SRS Stage 5 · Adverb", before: "天气", blank: "越来越", after: "冷了，多穿点衣服。", en: "The weather is getting colder and colder.", hint: "Gradual change over time.", speech: "天气越来越冷了，多穿点衣服。"),
+            SRSPromptItem(id: "srs-h2", grammarId: "hsk-ba", stage: "SRS Stage 4 · Structure", before: "请", blank: "把", after: "门关上，外面风很大。", en: "Please close the door; it is very windy outside.", hint: "Disposal construction placing the definite object before the verb.", speech: "请把门关上，外面风很大。"),
+            SRSPromptItem(id: "srs-h3", grammarId: "hsk-yuelaiyue", stage: "SRS Stage 5 · Adverb", before: "天气", blank: "越来越", after: "冷了，多穿点衣服。", en: "The weather is getting colder and colder.", hint: "Gradual change over time.", speech: "天气越来越冷了，多穿点衣服。"),
         ],
         .topik: [
-            SRSPromptItem(id: "srs-k1", grammarId: "topik-barame", stage: "SRS Stage 4 · Cause", before: "비가 오는 ", blank: "바람에", after: " 소풍을 못 갔어요.", en: "Because it rained, we could not go on the picnic.", hint: "Unintended negative result.", speech: "비가 오는 바람에 소풍을 못 갔어요."),
-            SRSPromptItem(id: "srs-k2", grammarId: "topik-ppunman", stage: "SRS Stage 5 · Connector", before: "이 식당은 맛있을 ", blank: "뿐만 아니라", after: " 가격도 싸요.", en: "This restaurant is not only delicious but also affordable.", hint: "Not only... but also...", speech: "이 식당은 맛있을 뿐만 아니라 가격도 싸요."),
+            SRSPromptItem(id: "srs-k1", grammarId: "topik-ppunman", stage: "SRS Stage 5 · Connector", before: "이 식당은 맛있을 ", blank: "뿐만 아니라", after: " 가격도 싸요.", en: "This restaurant is not only delicious but also affordable.", hint: "Not only... but also...", speech: "이 식당은 맛있을 뿐만 아니라 가격도 싸요."),
+            SRSPromptItem(id: "srs-k2", grammarId: "topik-barame", stage: "SRS Stage 4 · Cause", before: "비가 오는 ", blank: "바람에", after: " 소풍을 못 갔어요.", en: "Because it rained, we could not go on the picnic.", hint: "Unintended negative result.", speech: "비가 오는 바람에 소풍을 못 갔어요."),
+            SRSPromptItem(id: "srs-k3", grammarId: "topik-myeondoeda", stage: "SRS Stage 7 · Expression", before: "여기에 이름만 쓰", blank: "면 됩니다", after: ".", en: "All you need to do is write your name here.", hint: "Sufficient condition: 'All you need to do is...' (-(으)면 되다).", speech: "여기에 이름만 쓰면 됩니다."),
         ],
     ]
 
-    // Evidence: src/data/tracksData.ts QUIZZES_BY_TRACK (L645-684)
+    // Evidence: src/data/tracksData.ts QUIZZES_BY_TRACK (L662-769)
     public static let quizzesByTrack: [TrackKey: TrackQuizzes] = [
         .jlpt: TrackQuizzes(
             daily: [
@@ -615,7 +622,24 @@ public enum TracksData {
             mini: [
                 QuizQuestion(cat: "Rapid Check", prompt: "雨がひどいので、試合は中止せ（　　）。", en: "Because the rain is heavy, we have no choice but to cancel.", options: ["ざるを得ない", "っこない", "おかげで", "くせに"], answer: 0),
                 QuizQuestion(cat: "Rapid Check", prompt: "チームの勝利は、次の試合に（　　）。", en: "The team’s victory hinges on the next game.", options: ["わけにはいかない", "かかっている", "かわからない", "ざるを得ない"], answer: 1),
-            ]
+            ],
+            sectionQuizzes: SectionQuizzes(
+                verbs: [
+                    QuizQuestion(cat: "Part 1 · Verb Conjugation", prompt: "予算が足りないため、計画を変更（　　）を得なかった。", en: "Because the budget was insufficient, we had no choice but to change the plan.", options: ["せざる", "するざる", "しざる", "したざる"], answer: 0),
+                    QuizQuestion(cat: "Part 1 · Verb Conjugation", prompt: "秘密を他の人に話す（　　）。", en: "I cannot afford to tell this secret to anyone else.", options: ["わけにはいかない", "わけがある", "はずがない", "つもりだ"], answer: 0),
+                    QuizQuestion(cat: "Part 1 · Verb Conjugation", prompt: "あの人は時間通りに（　　）よ。", en: "There is no way that person will wake up on time.", options: ["起きられっこない", "起きるっこない", "起きっこないだ", "起きたっこない"], answer: 0),
+                ],
+                particles: [
+                    QuizQuestion(cat: "Part 2 · Connectors & Clauses", prompt: "合格できるかどうかは、毎日の努力（　　）。", en: "Whether you pass depends on daily effort.", options: ["にかかっている", "にとって", "について", "にくらべて"], answer: 0),
+                    QuizQuestion(cat: "Part 2 · Connectors & Clauses", prompt: "彼がいつ来る（　　）わからない。", en: "I do not know when he is coming.", options: ["かまだ", "かのに", "かのを", "からに"], answer: 0),
+                    QuizQuestion(cat: "Part 2 · Connectors & Clauses", prompt: "毎日練習した（　　）、日本語が上手になった。", en: "Thanks to practicing every day, my Japanese improved.", options: ["おかげで", "くせに", "せいで", "ために"], answer: 0),
+                ],
+                nuance: [
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "自分は何も知らない（　　）、文句ばかり言う。", en: "Even though he knows nothing himself, he just complains.", options: ["くせに", "おかげで", "ばかりに", "ように"], answer: 0),
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "上司の頼みだから、断る（　　）。", en: "Since it is my boss’s request, I cannot refuse.", options: ["わけにはいかない", "っこない", "かわからない", "おかげだ"], answer: 0),
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "終電を逃したので、タクシーで帰ら（　　）。", en: "I missed the last train, so I had no choice but to take a taxi home.", options: ["ざるを得ない", "わけにいく", "っこない", "くせに"], answer: 0),
+                ]
+            )
         ),
         .toeic: TrackQuizzes(
             daily: [
@@ -624,7 +648,24 @@ public enum TracksData {
             ],
             mini: [
                 QuizQuestion(cat: "Business Vocab", prompt: "The committee reached a _______ agreement on the budget.", en: "Provisional / not final yet.", options: ["tentative", "tentatively", "tentation", "tent"], answer: 0),
-            ]
+            ],
+            sectionQuizzes: SectionQuizzes(
+                verbs: [
+                    QuizQuestion(cat: "Part 1 · Verb Forms & Modals", prompt: "The courier is _______ to arrive before noon with the contracts.", en: "Expected schedule using modal expression.", options: ["supposed", "suppose", "supposing", "supposedly"], answer: 0),
+                    QuizQuestion(cat: "Part 1 · Verb Forms & Modals", prompt: "We had better _______ the quarterly figures before the board meeting.", en: "Use bare infinitive after \"had better\".", options: ["double-check", "to double-check", "double-checked", "double-checking"], answer: 0),
+                    QuizQuestion(cat: "Part 1 · Verb Forms & Modals", prompt: "You had better _______ miss the morning shuttle to the airport.", en: "Negative form of \"had better\".", options: ["not", "do not", "not to", "never to"], answer: 0),
+                ],
+                particles: [
+                    QuizQuestion(cat: "Part 2 · Prepositions & Clauses", prompt: "In spite of _______ costs, our regional branch stayed profitable.", en: "Connector followed by noun phrase.", options: ["rising", "rose", "they rose", "rise of"], answer: 0),
+                    QuizQuestion(cat: "Part 2 · Prepositions & Clauses", prompt: "_______ the quarterly review was postponed, the team kept preparing.", en: "Full clause requires a subordinating conjunction.", options: ["Although", "In spite of", "Despite", "During"], answer: 0),
+                    QuizQuestion(cat: "Part 2 · Prepositions & Clauses", prompt: "All receipts must be submitted _______ Friday at 5:00 PM.", en: "Deadline preposition.", options: ["by", "until", "since", "between"], answer: 0),
+                ],
+                nuance: [
+                    QuizQuestion(cat: "Part 3 · Business Nuance", prompt: "Please send me your travel _______ so I can arrange the hotel pickup.", en: "Planned route and schedule for a trip.", options: ["itinerary", "inventory", "invoice", "initiative"], answer: 0),
+                    QuizQuestion(cat: "Part 3 · Business Nuance", prompt: "The company will _______ employees for approved conference travel.", en: "Repay out-of-pocket expenses.", options: ["reimburse", "require", "reserve", "resign"], answer: 0),
+                    QuizQuestion(cat: "Part 3 · Business Nuance", prompt: "Our marketing team tracks conversion rate as a primary _______.", en: "Measurable performance indicator.", options: ["KPI", "ETA", "NDA", "FAQ"], answer: 0),
+                ]
+            )
         ),
         .hsk: TrackQuizzes(
             daily: [
@@ -633,7 +674,24 @@ public enum TracksData {
             ],
             mini: [
                 QuizQuestion(cat: "Rapid Check", prompt: "天气_______冷了，多穿点衣服。", en: "The weather is getting colder and colder.", options: ["越来越", "一边", "还是", "虽然"], answer: 0),
-            ]
+            ],
+            sectionQuizzes: SectionQuizzes(
+                verbs: [
+                    QuizQuestion(cat: "Part 1 · Verb & 把-Structures", prompt: "我把今天的作业都_______了。", en: "I finished all of today’s homework (requires result complement).", options: ["做完", "做", "很做", "做了做"], answer: 0),
+                    QuizQuestion(cat: "Part 1 · Verb & 把-Structures", prompt: "请把窗户_______，屋里太闷了。", en: "Please open the window; it is stuffy inside.", options: ["打开", "打", "开很", "开在"], answer: 0),
+                    QuizQuestion(cat: "Part 1 · Verb & 把-Structures", prompt: "我们_______下个月去上海出差。", en: "We plan to go on a business trip to Shanghai next month.", options: ["打算", "越来越", "不但", "而且"], answer: 0),
+                ],
+                particles: [
+                    QuizQuestion(cat: "Part 2 · Conjunctions & Pairs", prompt: "这家店不但便宜，_______服务也很好。", en: "This shop is not only cheap, but the service is also good.", options: ["而且", "但是", "所以", "或者"], answer: 0),
+                    QuizQuestion(cat: "Part 2 · Conjunctions & Pairs", prompt: "虽然外面下雨了，_______他还是去跑步了。", en: "Although it rained outside, he still went jogging.", options: ["但是", "而且", "因为", "所以"], answer: 0),
+                    QuizQuestion(cat: "Part 2 · Conjunctions & Pairs", prompt: "_______坐地铁很快，所以我们每天都坐地铁上班。", en: "Because taking the subway is fast, we take it to work every day.", options: ["因为", "虽然", "不但", "即使"], answer: 0),
+                ],
+                nuance: [
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "现在城市里的公园_______多了。", en: "There are more and more parks in the city now (never add 很).", options: ["越来越", "越很", "非常越", "更加越"], answer: 0),
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "他终于做出了一个重要的_______。", en: "He finally made an important decision.", options: ["决定", "打算", "散步", "变化"], answer: 0),
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "晚饭后很多人在公园里_______。", en: "Many people take a walk in the park after dinner.", options: ["散步", "决定", "关上", "不但"], answer: 0),
+                ]
+            )
         ),
         .topik: TrackQuizzes(
             daily: [
@@ -642,7 +700,24 @@ public enum TracksData {
             ],
             mini: [
                 QuizQuestion(cat: "Rapid Check", prompt: "여기에 이름만 쓰면 _______.", en: "All you need to do is write your name here.", options: ["됩니다", "바람입니다", "뿐입니다", "안 됩니다"], answer: 0),
-            ]
+            ],
+            sectionQuizzes: SectionQuizzes(
+                verbs: [
+                    QuizQuestion(cat: "Part 1 · Verb Endings", prompt: "여기에 서명만 _______ 신청이 끝납니다.", en: "All you need to do is sign here to finish the application.", options: ["하면", "하는 바람에", "할 뿐만 아니라", "하느라고"], answer: 0),
+                    QuizQuestion(cat: "Part 1 · Verb Endings", prompt: "지하철은 빠를 _______ 시간도 정확합니다.", en: "Attach -(으)ㄹ 뿐만 아니라 to a vowel/ㄹ-stem.", options: ["뿐만 아니라", "을 뿐만 아니라", "는 바람에", "면 되다"], answer: 0),
+                    QuizQuestion(cat: "Part 1 · Verb Endings", prompt: "궁금한 점이 있으면 언제든지 _______ 돼요.", en: "If you have questions, you can just ask anytime.", options: ["물어보면", "물어보는 바람에", "물어볼 뿐만 아니라", "물어봤으면"], answer: 0),
+                ],
+                particles: [
+                    QuizQuestion(cat: "Part 2 · Connectors & Cause", prompt: "늦잠을 자는 _______ 아침 버스를 놓쳤어요.", en: "Because I overslept, I missed the morning bus.", options: ["바람에", "덕분에", "뿐만 아니라", "면"], answer: 0),
+                    QuizQuestion(cat: "Part 2 · Connectors & Cause", prompt: "그는 한국어_______ 영어도 아주 잘해요.", en: "Noun + 뿐만 아니라 (not only Korean, but also English).", options: ["뿐만 아니라", "는 바람에", "으면 되다", "기 위해"], answer: 0),
+                    QuizQuestion(cat: "Part 2 · Connectors & Cause", prompt: "친구의 도움 _______ 시험을 잘 볼 수 있었어요.", en: "Thanks to my friend’s help (positive cause), I did well on the test.", options: ["덕분에", "바람에", "탓에", "때문에 못"], answer: 0),
+                ],
+                nuance: [
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "갑자기 정전이 되는 _______ 작업을 저장하지 못했어요.", en: "Unintended negative result from a sudden power outage.", options: ["바람에", "덕분에", "면 되다", "뿐만 아니라"], answer: 0),
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "오늘 친구와 중요한 _______이 있어서 일찍 가야 해요.", en: "I have an important appointment with a friend today.", options: ["약속", "결정", "환경", "지하철"], answer: 0),
+                    QuizQuestion(cat: "Part 3 · Nuance & Usage", prompt: "모두와 상의한 끝에 어려운 _______을 내렸습니다.", en: "After consulting everyone, we made a difficult decision.", options: ["결정", "약속", "소풍", "바람"], answer: 0),
+                ]
+            )
         ),
     ]
 

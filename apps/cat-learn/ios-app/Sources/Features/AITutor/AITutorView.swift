@@ -11,6 +11,7 @@ private enum AITab: String {
 private struct GenPreviewData {
     let badge: String
     let targetRoute: RouteId
+    let openLabel: String
     let body: String
 }
 
@@ -21,11 +22,13 @@ public struct AITutorView: View {
     @State private var tab: AITab = .ask
     @State private var chatInput: String = ""
     @State private var chatLoading: Bool = false
+    @State private var chatError: String? = nil
 
     @State private var genType: AIGenType = .flashcards
     @State private var genLevel: String = ""
     @State private var genTopic: String = "Daily Life & Work"
     @State private var genLoading: Bool = false
+    @State private var genError: String? = nil
     @State private var genPreview: GenPreviewData? = nil
 
     @State private var configSheetOpen: Bool = false
@@ -37,8 +40,20 @@ public struct AITutorView: View {
         AIConfig(
             geminiAPIKey: store.geminiAPIKey,
             geminiModel: store.geminiModel,
-            customServerURL: store.aiServerURL
+            customServerURL: store.aiServerURL,
+            profileId: store.activeProfileId
         )
+    }
+
+    private var visibleChatMessages: [ChatMessage] {
+        let filtered = store.chatMessages.filter { msg in
+            msg.id == "welcome" || msg.track == nil || msg.track == store.activeTrack
+        }
+        return filtered.isEmpty ? store.chatMessages : filtered
+    }
+
+    private var hasCustomChatHistory: Bool {
+        visibleChatMessages.contains { $0.id != "welcome" }
     }
 
     public var body: some View {
@@ -94,6 +109,8 @@ public struct AITutorView: View {
         }
         .onChange(of: store.activeTrack) { _ in
             genLevel = meta.aiDefaultLevel
+            chatError = nil
+            genError = nil
         }
         .sheet(isPresented: $configSheetOpen) {
             aiSettingsSheet
@@ -132,30 +149,66 @@ public struct AITutorView: View {
 
     private var askAISection: some View {
         VStack(spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(meta.aiPromptChips, id: \.self) { chip in
-                        Button {
-                            Task { await sendChat(chip) }
-                        } label: {
-                            Text(chip)
-                                .font(CatFont.labelSm)
-                                .foregroundColor(palette.ink)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(Capsule().fill(palette.surface))
-                                .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(meta.aiPromptChips, id: \.self) { chip in
+                            Button {
+                                Task { await sendChat(chip) }
+                            } label: {
+                                Text(chip)
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.ink)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(Capsule().fill(palette.surface))
+                                    .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+                            }
+                            .disabled(chatLoading)
+                            .buttonStyle(PressScaleButtonStyle())
                         }
-                        .buttonStyle(PressScaleButtonStyle())
                     }
                 }
-                .padding(.horizontal, 16)
+
+                Button {
+                    handleClearChat()
+                } label: {
+                    Text("Clear Chat")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(hasCustomChatHistory ? palette.danger : palette.ink2)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(palette.surface2))
+                        .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+                }
+                .disabled(!hasCustomChatHistory || chatLoading)
+                .opacity((!hasCustomChatHistory || chatLoading) ? 0.45 : 1.0)
+                .buttonStyle(PressScaleButtonStyle())
+            }
+            .padding(.horizontal, 16)
+
+            if let err = chatError, !err.isEmpty {
+                Text(err)
+                    .font(CatFont.bodySm)
+                    .foregroundColor(palette.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(palette.danger.opacity(0.1))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(palette.danger.opacity(0.3), lineWidth: 1)
+                            )
+                    )
+                    .padding(.horizontal, 16)
             }
 
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(store.chatMessages) { msg in
+                        ForEach(visibleChatMessages) { msg in
                             HStack {
                                 if msg.isUser { Spacer(minLength: 32) }
                                 VStack(alignment: .leading, spacing: 4) {
@@ -197,7 +250,7 @@ public struct AITutorView: View {
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.line, lineWidth: 1))
                 .padding(.horizontal, 16)
                 .onChange(of: store.chatMessages.count) { _ in
-                    if let last = store.chatMessages.last {
+                    if let last = visibleChatMessages.last {
                         withAnimation {
                             proxy.scrollTo(last.id, anchor: .bottom)
                         }
@@ -342,28 +395,47 @@ public struct AITutorView: View {
                     .disabled(genLoading)
                     .opacity(genLoading ? 0.6 : 1.0)
                     .buttonStyle(PressScaleButtonStyle())
+
+                    if let err = genError, !err.isEmpty {
+                        Text("Could not generate lesson: \(err)")
+                            .font(CatFont.bodySm)
+                            .foregroundColor(palette.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(palette.danger.opacity(0.1))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(palette.danger.opacity(0.3), lineWidth: 1)
+                                    )
+                            )
+                    }
                 }
                 .catCard(palette: palette)
 
                 if let preview = genPreview {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
+                        HStack(spacing: 8) {
                             Text(preview.badge)
                                 .font(CatFont.labelSm)
-                                .foregroundColor(palette.onSecondary)
+                                .foregroundColor(palette.onSuccess)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(Capsule().fill(palette.secondary))
+                                .background(Capsule().fill(palette.success))
                             Spacer()
                             if preview.targetRoute != .aiStudio {
                                 Button {
                                     store.navigate(to: preview.targetRoute)
                                 } label: {
-                                    Text("Open in Study Mode")
+                                    Text("\(preview.openLabel) →")
                                         .font(CatFont.labelSm)
-                                        .underline()
-                                        .foregroundColor(palette.primary)
+                                        .foregroundColor(palette.onPrimarySoft)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(palette.primarySoft))
                                 }
+                                .buttonStyle(PressScaleButtonStyle())
                             }
                         }
 
@@ -514,18 +586,29 @@ public struct AITutorView: View {
         }
     }
 
+    private func handleClearChat() {
+        guard !chatLoading, hasCustomChatHistory else { return }
+        store.clearChatMessages(track: store.activeTrack)
+        chatError = nil
+        store.showToast("Chat history cleared")
+    }
+
     @MainActor
     private func sendChat(_ raw: String) async {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !chatLoading else { return }
 
         store.haptic(.light)
+        chatError = nil
+        let nowIso = SRSEngine.formatISO8601(Date())
         let firstWord = store.learnerName.split(separator: " ").first.map(String.init) ?? "You"
         let userMsg = ChatMessage(
-            id: "u-\(Int(Date().timeIntervalSince1970 * 1000))",
+            id: "u-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))",
             sender: firstWord,
             text: text,
-            isUser: true
+            isUser: true,
+            track: store.activeTrack,
+            createdAt: nowIso
         )
         store.chatMessages.append(userMsg)
         chatInput = ""
@@ -534,17 +617,24 @@ public struct AITutorView: View {
         let res = await AITutorService.sendChat(
             track: store.activeTrack,
             message: text,
-            history: store.chatMessages,
+            history: visibleChatMessages,
             translationLang: store.translationLang,
-            config: aiConfig
+            config: aiConfig,
+            profileId: store.activeProfileId
         )
+
+        if let err = res.errorMessage, !err.isEmpty {
+            chatError = err
+        }
 
         store.chatMessages.append(
             ChatMessage(
-                id: "ai-\(Int(Date().timeIntervalSince1970 * 1000))",
+                id: "ai-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))",
                 sender: "Bunpro AI",
                 text: res.reply,
-                isUser: false
+                isUser: false,
+                track: store.activeTrack,
+                createdAt: SRSEngine.formatISO8601(Date())
             )
         )
         store.addXP(10)
@@ -555,8 +645,11 @@ public struct AITutorView: View {
     private func handleGenerate() async {
         guard !genLoading else { return }
         let level = genLevel.isEmpty ? meta.aiDefaultLevel : genLevel
-        let topic = genTopic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Daily Life & Work" : genTopic
+        let topic = genTopic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Daily Life & Work"
+            : genTopic.trimmingCharacters(in: .whitespacesAndNewlines)
         genLoading = true
+        genError = nil
         genPreview = nil
 
         let res = await AITutorService.generateLesson(
@@ -565,41 +658,62 @@ public struct AITutorView: View {
             level: level,
             topic: topic,
             translationLang: store.translationLang,
-            config: aiConfig
+            config: aiConfig,
+            profileId: store.activeProfileId
         )
 
         switch res.payload {
         case .flashcards(let cards):
-            for c in cards.reversed() {
+            let validCards = cards.filter {
+                !$0.pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && !$0.meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            guard !validCards.isEmpty else {
+                genError = res.errorMessage ?? "AI returned no valid flashcards. Try refining your topic."
+                genLoading = false
+                return
+            }
+            for c in validCards.reversed() {
                 store.addCustomFlashcard(
                     track: store.activeTrack,
                     lang: meta.langCode,
                     stage: "\(level) · AI Generated",
-                    pattern: c.pattern,
-                    pos: c.pos,
-                    meaning: c.meaning,
-                    nuance: c.nuance,
-                    jp: c.example,
-                    en: c.exampleTranslation
+                    pattern: c.pattern.trimmingCharacters(in: .whitespacesAndNewlines),
+                    pos: c.pos.trimmingCharacters(in: .whitespacesAndNewlines),
+                    meaning: c.meaning.trimmingCharacters(in: .whitespacesAndNewlines),
+                    nuance: c.nuance.trimmingCharacters(in: .whitespacesAndNewlines),
+                    jp: c.example.trimmingCharacters(in: .whitespacesAndNewlines),
+                    en: c.exampleTranslation.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
             }
-            let bodyText = cards.enumerated().map { idx, c in
+            let bodyText = validCards.enumerated().map { idx, c in
                 "\(idx + 1). \(c.pattern) — \(c.meaning)\n   \(c.example)\n   (\(c.exampleTranslation))"
             }.joined(separator: "\n\n")
 
             genPreview = GenPreviewData(
-                badge: "\(level) · \(cards.count) Flashcards Saved",
+                badge: "\(level) · \(validCards.count) Flashcards Saved to SQLite",
                 targetRoute: .flashcards,
-                body: bodyText.isEmpty ? "Flashcards generated and added to your deck." : bodyText
+                openLabel: "Open in Flashcards",
+                body: bodyText
             )
             store.addXP(25)
-            store.showToast("Added \(cards.count) AI flashcards!")
+            store.showToast("Saved \(validCards.count) AI flashcards!")
 
         case .quiz(let questions):
-            if !questions.isEmpty {
-                store.addCustomQuiz(track: store.activeTrack, questions: questions)
+            let validQuestions = questions.filter {
+                !$0.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.options.count >= 2
             }
-            let bodyText = questions.enumerated().map { idx, q in
+            guard !validQuestions.isEmpty else {
+                genError = res.errorMessage ?? "AI returned no valid quiz questions. Try refining your topic."
+                genLoading = false
+                return
+            }
+            store.addCustomQuiz(
+                track: store.activeTrack,
+                questions: validQuestions,
+                title: "\(level) · \(topic)"
+            )
+            let bodyText = validQuestions.enumerated().map { idx, q in
                 let opts = q.options.enumerated().map { i, opt in
                     let prefix = UnicodeScalar(65 + i).map(String.init) ?? "A"
                     return "\(prefix)) \(opt)"
@@ -609,43 +723,58 @@ public struct AITutorView: View {
             }.joined(separator: "\n\n")
 
             genPreview = GenPreviewData(
-                badge: "\(level) · \(questions.count) Quiz Questions Saved",
+                badge: "\(level) · \(validQuestions.count) Quiz Questions Saved to SQLite",
                 targetRoute: .tests,
-                body: bodyText.isEmpty ? "Mini test generated and ready in Daily & Mini Tests." : bodyText
+                openLabel: "Open in Mini Tests",
+                body: bodyText
             )
             store.addXP(25)
-            store.showToast("Saved \(questions.count) AI quiz questions!")
+            store.showToast("Saved \(validQuestions.count) AI quiz questions!")
 
         case .news(let article):
-            let title = article.title.isEmpty ? "\(topic) (\(level))" : article.title
-            let builtParagraphs = article.paragraphs.map { p in
+            let paras = article.paragraphs
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            guard !paras.isEmpty else {
+                genError = res.errorMessage ?? "AI returned an empty article. Try again."
+                genLoading = false
+                return
+            }
+            let rawTitle = article.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = rawTitle.isEmpty ? "\(topic) (\(level))" : rawTitle
+            let titleSegs = AITutorService.buildSegmentsWithHighlights(text: title, highlights: article.highlights)
+            let builtParagraphs = paras.map { p in
                 AITutorService.buildSegmentsWithHighlights(text: p, highlights: article.highlights)
             }
             store.addCustomNews(
                 NewsArticle(
-                    id: "custom-news-\(Int(Date().timeIntervalSince1970 * 1000))",
+                    id: "custom-news-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))",
                     track: store.activeTrack,
                     lang: meta.langCode,
                     badge: "AI Read · \(level)",
                     date: "Just now",
                     readTime: "2 min",
-                    titleSegments: [NewsSegment(text: title)],
+                    titleSegments: titleSegs,
                     paragraphs: builtParagraphs,
                     translation: article.translation,
-                    speech: "\(title)。\(article.paragraphs.joined(separator: " "))",
+                    speech: "\(title)。\(paras.joined(separator: " "))",
                     grammarIds: [],
                     isCustom: true
                 )
             )
             genPreview = GenPreviewData(
-                badge: "\(level) · Daily News Saved",
+                badge: "\(level) · Daily News Saved to SQLite",
                 targetRoute: .dailyNews,
-                body: "\(title)\n\n\(article.paragraphs.joined(separator: "\n\n"))\n\n\(article.translation)"
+                openLabel: "Open in Daily News",
+                body: "\(title)\n\n\(paras.joined(separator: "\n\n"))\n\n\(article.translation)"
             )
             store.addXP(25)
             store.showToast("Saved AI article to Daily News!")
         }
 
+        if let err = res.errorMessage, !err.isEmpty {
+            genError = "Offline generator used (\(err))"
+        }
         genLoading = false
     }
 }
