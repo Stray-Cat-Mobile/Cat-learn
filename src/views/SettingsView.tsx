@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MainAppBar } from '../components/AppBar';
 import { IosSheet } from '../components/IosSheet';
 import { PWAInstallButton } from '../components/PWAInstallButton';
@@ -7,7 +7,6 @@ import {
   type SrsMultiplier,
   type TranslationLang,
 } from '../context/AppContext';
-import { TRACK_META } from '../data/tracksData';
 import type { VoicePreset } from '../types';
 import { speakUtterance, testElevenLabsSpeech } from '../utils/speech';
 
@@ -28,6 +27,8 @@ const ELEVENLABS_MODELS = [
 export function SettingsView() {
   const {
     activeTrack,
+    curriculum,
+    curriculumSource,
     darkMode,
     setDarkMode,
     voicePreset,
@@ -43,7 +44,15 @@ export function SettingsView() {
     furiganaOn,
     setFuriganaOn,
     exportProgressJson,
+    importProgressJson,
     resetAllProgress,
+    syncStatus,
+    lastSyncedAt,
+    lastSyncError,
+    cloudHealth,
+    syncNow,
+    pullFromCloud,
+    pushToCloud,
     navigate,
     showToast,
     geminiApiKey,
@@ -59,8 +68,9 @@ export function SettingsView() {
     streakDays,
   } = useApp();
 
-  const meta = TRACK_META[activeTrack];
+  const meta = curriculum.trackMeta[activeTrack];
   const [resetSheetOpen, setResetSheetOpen] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const [geminiKeyDraft, setGeminiKeyDraft] = useState(geminiApiKey);
   const [geminiModelDraft, setGeminiModelDraft] = useState(geminiModel);
@@ -176,14 +186,180 @@ export function SettingsView() {
     }
   };
 
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const raw = await file.text();
+      const result = await importProgressJson(raw);
+      if (result.ok) {
+        showToast('Backup imported and synced');
+      } else {
+        showToast(result.error || 'Invalid backup JSON');
+      }
+    } catch {
+      showToast('Could not read backup file');
+    }
+  };
+
+  const handleSyncNow = async () => {
+    const ok = await syncNow();
+    showToast(ok ? 'Synced with MongoDB' : 'Sync unavailable — kept offline cache');
+  };
+
+  const handlePullFromCloud = async () => {
+    const ok = await pullFromCloud();
+    showToast(ok ? 'Pulled latest state from MongoDB' : 'Pull failed — MongoDB unavailable');
+  };
+
+  const handlePushToCloud = async () => {
+    const ok = await pushToCloud();
+    showToast(ok ? 'Pushed progress to MongoDB' : 'Push failed — saved in offline cache');
+  };
+
   const hasGeminiKey = Boolean(geminiApiKey.trim());
   const hasElevenKey = Boolean(elevenLabsApiKey.trim());
+  const isSyncing = syncStatus === 'syncing';
+  const dbConnected = cloudHealth?.db === 'mongodb';
+
+  const statusBadge = (() => {
+    if (syncStatus === 'synced') {
+      return { label: 'Synced', cls: 'bg-success text-on-success', icon: 'cloud_done' };
+    }
+    if (syncStatus === 'syncing') {
+      return { label: 'Syncing…', cls: 'bg-primary-soft text-on-primary-soft', icon: 'cloud_sync' };
+    }
+    if (syncStatus === 'error') {
+      return { label: 'Sync Error', cls: 'bg-danger/15 text-danger', icon: 'cloud_alert' };
+    }
+    return { label: 'Offline Cache', cls: 'bg-surface-2 text-on-surface-2', icon: 'cloud_off' };
+  })();
+
+  const formattedLastSync = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : 'Not synced yet';
 
   return (
     <div className="flex flex-col">
       <MainAppBar title="Settings" />
 
+      <input
+        ref={importInputRef}
+        type="file"
+        accept="application/json,.json"
+        onChange={(e) => void handleImportFile(e)}
+        className="hidden"
+        aria-label="Import backup JSON file"
+      />
+
       <main className="px-4 md:px-6 pt-4 flex flex-col gap-6">
+        {/* Cloud Sync (MongoDB) Card */}
+        <section aria-label="Cloud Sync (MongoDB)" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="font-headline text-headline-sm text-ink">Cloud Sync (MongoDB)</h2>
+            <span className="font-label text-label-sm bg-surface-2 text-on-surface-2 px-2.5 py-0.5 rounded-full">
+              Profile: default · {curriculumSource === 'mongodb' ? 'MongoDB Curriculum' : curriculumSource === 'cache' ? 'Cached Curriculum' : 'Local Fallback'}
+            </span>
+          </div>
+
+          <article className="bg-surface border border-line rounded-3xl p-4 md:p-5 shadow-sm flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    {statusBadge.icon}
+                  </span>
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="font-title text-title-md text-ink">
+                    {dbConnected ? 'MongoDB Connected' : 'MongoDB Disconnected'}
+                  </span>
+                  <span className="font-body text-body-sm text-ink-2">
+                    Last sync: {formattedLastSync}
+                    {dbConnected && cloudHealth
+                      ? ` · ${cloudHealth.curriculumCount} grammar points · ${cloudHealth.profileCount} profile${cloudHealth.profileCount === 1 ? '' : 's'}`
+                      : ''}
+                  </span>
+                </div>
+              </div>
+
+              <span className={`font-label text-label-sm px-3 py-1 rounded-full shrink-0 ${statusBadge.cls}`}>
+                {statusBadge.label}
+              </span>
+            </div>
+
+            {lastSyncError && (
+              <p className="font-body text-body-sm text-ink-2 bg-surface-2 border border-line rounded-2xl px-3 py-2 text-pretty">
+                {lastSyncError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={() => void handleSyncNow()}
+                className="px-4 py-2.5 rounded-full bg-primary text-on-primary font-label text-label-md hover:opacity-95 disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer ios-press"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  sync
+                </span>
+                <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={() => void handlePullFromCloud()}
+                className="px-4 py-2.5 rounded-full bg-surface-2 border border-line text-ink font-label text-label-md hover:bg-primary-soft disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer ios-press"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  cloud_download
+                </span>
+                <span>Pull from Cloud</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={() => void handlePushToCloud()}
+                className="px-4 py-2.5 rounded-full bg-surface-2 border border-line text-ink font-label text-label-md hover:bg-primary-soft disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer ios-press"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  cloud_upload
+                </span>
+                <span>Push to Cloud</span>
+              </button>
+              <div className="flex items-center gap-2 ml-auto flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleExportProgress}
+                  className="px-3.5 py-2.5 rounded-full bg-surface-2 border border-line text-ink font-label text-label-sm hover:bg-primary-soft inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    download
+                  </span>
+                  <span>Export JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="px-3.5 py-2.5 rounded-full bg-surface-2 border border-line text-ink font-label text-label-sm hover:bg-primary-soft inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    upload_file
+                  </span>
+                  <span>Import JSON</span>
+                </button>
+              </div>
+            </div>
+          </article>
+        </section>
+
         {/* Prominent Group 0: API Keys (Gemini & ElevenLabs) */}
         <section aria-label="API Keys (Gemini and ElevenLabs)" className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -515,6 +691,23 @@ export function SettingsView() {
                     </div>
                     <span className="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">
                       download
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => importInputRef.current?.click()}
+                    className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-surface-2 transition-colors cursor-pointer ios-press"
+                  >
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="font-title text-title-md text-ink">Import Study Backup</span>
+                      <span className="font-body text-body-sm text-ink-2">
+                        Restore progress &amp; settings from a JSON backup and sync to MongoDB
+                      </span>
+                    </div>
+                    <span className="material-symbols-outlined text-ink-2 text-[20px] shrink-0" aria-hidden="true">
+                      upload_file
                     </span>
                   </button>
                 </li>

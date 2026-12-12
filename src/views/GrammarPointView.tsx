@@ -1,10 +1,10 @@
 import { MainAppBar } from '../components/AppBar';
 import { useApp } from '../context/AppContext';
-import { TRACK_META } from '../data/tracksData';
 import { speakUtterance } from '../utils/speech';
 
 export function GrammarPointView() {
   const {
+    curriculum,
     selectedGrammar,
     savedGrammarIds,
     toggleSavedGrammar,
@@ -15,7 +15,7 @@ export function GrammarPointView() {
     showToast,
   } = useApp();
 
-  const meta = TRACK_META[selectedGrammar.track];
+  const meta = curriculum.trackMeta[selectedGrammar.track];
   const isSaved = savedGrammarIds.includes(selectedGrammar.id);
 
   const handleFavorite = () => {

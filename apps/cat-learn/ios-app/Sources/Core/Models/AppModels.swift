@@ -169,7 +169,7 @@ public enum GrammarStatus: String, Codable, Equatable, Sendable {
     case mastered
 }
 
-public struct TrackMeta: Equatable, Sendable {
+public struct TrackMeta: Codable, Equatable, Sendable {
     public let key: TrackKey
     public let shortName: String
     public let nativeLabel: String
@@ -204,6 +204,18 @@ public struct TrackMeta: Equatable, Sendable {
     public let aiLevels: [String]
     public let aiDefaultLevel: String
     public let aiPromptChips: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case key, shortName, nativeLabel, levelBadge, themeName
+        case swatchHex
+        case swatchColor
+        case langCode, reviewSubtitle, pendingHeading
+        case pendingCount, masteredCount, deckTitle, deckLearnedSummary, deckPct
+        case newsCardSub, kvTitle, kvSub, kvBadge, kvTabLabel, listenCardSub
+        case statsPathLabel, statsPathTitle, statsLearned, statsPassed, statsPending
+        case dailyTestTitle, dailyTestDesc, srsSessionTitle, srsInputLabel
+        case aiTrackName, aiLevels, aiDefaultLevel, aiPromptChips
+    }
 
     public init(
         key: TrackKey,
@@ -273,6 +285,82 @@ public struct TrackMeta: Equatable, Sendable {
         self.aiLevels = aiLevels
         self.aiDefaultLevel = aiDefaultLevel
         self.aiPromptChips = aiPromptChips
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = (try? c.decode(TrackKey.self, forKey: .key)) ?? .jlpt
+        shortName = (try? c.decode(String.self, forKey: .shortName)) ?? key.rawValue.uppercased()
+        nativeLabel = (try? c.decode(String.self, forKey: .nativeLabel)) ?? shortName
+        levelBadge = (try? c.decode(String.self, forKey: .levelBadge)) ?? shortName
+        themeName = (try? c.decode(String.self, forKey: .themeName)) ?? ""
+        swatchHex = (try? c.decodeIfPresent(String.self, forKey: .swatchColor))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .swatchHex))
+            ?? "#D70070"
+        langCode = (try? c.decode(String.self, forKey: .langCode)) ?? "ja-JP"
+        reviewSubtitle = (try? c.decode(String.self, forKey: .reviewSubtitle)) ?? ""
+        pendingHeading = (try? c.decode(String.self, forKey: .pendingHeading)) ?? ""
+        pendingCount = (try? c.decode(Int.self, forKey: .pendingCount)) ?? 0
+        masteredCount = (try? c.decode(Int.self, forKey: .masteredCount)) ?? 0
+        deckTitle = (try? c.decode(String.self, forKey: .deckTitle)) ?? ""
+        deckLearnedSummary = (try? c.decode(String.self, forKey: .deckLearnedSummary)) ?? ""
+        deckPct = (try? c.decode(String.self, forKey: .deckPct)) ?? "0.0%"
+        newsCardSub = (try? c.decode(String.self, forKey: .newsCardSub)) ?? ""
+        kvTitle = (try? c.decode(String.self, forKey: .kvTitle)) ?? ""
+        kvSub = (try? c.decode(String.self, forKey: .kvSub)) ?? ""
+        kvBadge = (try? c.decode(String.self, forKey: .kvBadge)) ?? ""
+        kvTabLabel = (try? c.decode(String.self, forKey: .kvTabLabel)) ?? ""
+        listenCardSub = (try? c.decode(String.self, forKey: .listenCardSub)) ?? ""
+        statsPathLabel = (try? c.decode(String.self, forKey: .statsPathLabel)) ?? ""
+        statsPathTitle = (try? c.decode(String.self, forKey: .statsPathTitle)) ?? ""
+        statsLearned = (try? c.decode(String.self, forKey: .statsLearned)) ?? ""
+        statsPassed = (try? c.decode(String.self, forKey: .statsPassed)) ?? "0"
+        statsPending = (try? c.decode(String.self, forKey: .statsPending)) ?? "0"
+        dailyTestTitle = (try? c.decode(String.self, forKey: .dailyTestTitle)) ?? ""
+        dailyTestDesc = (try? c.decode(String.self, forKey: .dailyTestDesc)) ?? ""
+        srsSessionTitle = (try? c.decode(String.self, forKey: .srsSessionTitle)) ?? ""
+        srsInputLabel = (try? c.decode(String.self, forKey: .srsInputLabel)) ?? ""
+        aiTrackName = (try? c.decode(String.self, forKey: .aiTrackName)) ?? shortName
+        aiLevels = (try? c.decode([String].self, forKey: .aiLevels)) ?? []
+        aiDefaultLevel = (try? c.decode(String.self, forKey: .aiDefaultLevel)) ?? ""
+        aiPromptChips = (try? c.decode([String].self, forKey: .aiPromptChips)) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(key, forKey: .key)
+        try c.encode(shortName, forKey: .shortName)
+        try c.encode(nativeLabel, forKey: .nativeLabel)
+        try c.encode(levelBadge, forKey: .levelBadge)
+        try c.encode(themeName, forKey: .themeName)
+        try c.encode(swatchHex, forKey: .swatchColor)
+        try c.encode(langCode, forKey: .langCode)
+        try c.encode(reviewSubtitle, forKey: .reviewSubtitle)
+        try c.encode(pendingHeading, forKey: .pendingHeading)
+        try c.encode(pendingCount, forKey: .pendingCount)
+        try c.encode(masteredCount, forKey: .masteredCount)
+        try c.encode(deckTitle, forKey: .deckTitle)
+        try c.encode(deckLearnedSummary, forKey: .deckLearnedSummary)
+        try c.encode(deckPct, forKey: .deckPct)
+        try c.encode(newsCardSub, forKey: .newsCardSub)
+        try c.encode(kvTitle, forKey: .kvTitle)
+        try c.encode(kvSub, forKey: .kvSub)
+        try c.encode(kvBadge, forKey: .kvBadge)
+        try c.encode(kvTabLabel, forKey: .kvTabLabel)
+        try c.encode(listenCardSub, forKey: .listenCardSub)
+        try c.encode(statsPathLabel, forKey: .statsPathLabel)
+        try c.encode(statsPathTitle, forKey: .statsPathTitle)
+        try c.encode(statsLearned, forKey: .statsLearned)
+        try c.encode(statsPassed, forKey: .statsPassed)
+        try c.encode(statsPending, forKey: .statsPending)
+        try c.encode(dailyTestTitle, forKey: .dailyTestTitle)
+        try c.encode(dailyTestDesc, forKey: .dailyTestDesc)
+        try c.encode(srsSessionTitle, forKey: .srsSessionTitle)
+        try c.encode(srsInputLabel, forKey: .srsInputLabel)
+        try c.encode(aiTrackName, forKey: .aiTrackName)
+        try c.encode(aiLevels, forKey: .aiLevels)
+        try c.encode(aiDefaultLevel, forKey: .aiDefaultLevel)
+        try c.encode(aiPromptChips, forKey: .aiPromptChips)
     }
 }
 
@@ -478,10 +566,14 @@ public struct QuizQuestion: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public struct SectionQuizzes: Equatable, Sendable {
+public struct SectionQuizzes: Codable, Equatable, Sendable {
     public let verbs: [QuizQuestion]
     public let particles: [QuizQuestion]
     public let nuance: [QuizQuestion]
+
+    enum CodingKeys: String, CodingKey {
+        case verbs, particles, nuance
+    }
 
     public init(
         verbs: [QuizQuestion] = [],
@@ -492,12 +584,23 @@ public struct SectionQuizzes: Equatable, Sendable {
         self.particles = particles
         self.nuance = nuance
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        verbs = (try? c.decodeIfPresent([QuizQuestion].self, forKey: .verbs)) ?? []
+        particles = (try? c.decodeIfPresent([QuizQuestion].self, forKey: .particles)) ?? []
+        nuance = (try? c.decodeIfPresent([QuizQuestion].self, forKey: .nuance)) ?? []
+    }
 }
 
-public struct TrackQuizzes: Equatable, Sendable {
+public struct TrackQuizzes: Codable, Equatable, Sendable {
     public let daily: [QuizQuestion]
     public let mini: [QuizQuestion]
     public let sectionQuizzes: SectionQuizzes
+
+    enum CodingKeys: String, CodingKey {
+        case daily, mini, sectionQuizzes
+    }
 
     public init(
         daily: [QuizQuestion],
@@ -507,6 +610,13 @@ public struct TrackQuizzes: Equatable, Sendable {
         self.daily = daily
         self.mini = mini
         self.sectionQuizzes = sectionQuizzes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        daily = (try? c.decodeIfPresent([QuizQuestion].self, forKey: .daily)) ?? []
+        mini = (try? c.decodeIfPresent([QuizQuestion].self, forKey: .mini)) ?? []
+        sectionQuizzes = (try? c.decodeIfPresent(SectionQuizzes.self, forKey: .sectionQuizzes)) ?? SectionQuizzes()
     }
 }
 
@@ -705,9 +815,24 @@ public struct VocabItem: Identifiable, Codable, Equatable, Sendable {
     public let meaning: String
 }
 
-public struct TrackKanjiVocab: Equatable, Sendable {
+public struct TrackKanjiVocab: Codable, Equatable, Sendable {
     public let chars: [CharPracticeItem]
     public let vocab: [VocabItem]
+
+    enum CodingKeys: String, CodingKey {
+        case chars, vocab
+    }
+
+    public init(chars: [CharPracticeItem] = [], vocab: [VocabItem] = []) {
+        self.chars = chars
+        self.vocab = vocab
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        chars = (try? c.decodeIfPresent([CharPracticeItem].self, forKey: .chars)) ?? []
+        vocab = (try? c.decodeIfPresent([VocabItem].self, forKey: .vocab)) ?? []
+    }
 }
 
 public struct ListeningOption: Identifiable, Codable, Equatable, Sendable {
@@ -1169,6 +1294,7 @@ public struct LearnerLevelInfo: Equatable, Sendable {
 public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public let version: Int?
     public let exportedAt: String
+    public let updatedAt: String?
     public let learnerName: String
     public let activeTrack: TrackKey
     public let xpEarned: Int
@@ -1202,7 +1328,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public let profile: ProfileRecord?
 
     enum CodingKeys: String, CodingKey {
-        case version, exportedAt, learnerName, activeTrack, xpEarned, reviewsCompletedToday
+        case version, exportedAt, updatedAt, learnerName, activeTrack, xpEarned, reviewsCompletedToday
         case srsMultiplier, dailyGoalMinutes, savedGrammarIds, grammarProgress, customFlashcards
         case customNews, customQuizzes, customQuizSets, readNewsIds, quizAttempts, listeningProgress
         case practicedChars, practicedCharDetails, studyHistory, dailyCheckins, weeklyCheckins
@@ -1213,6 +1339,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public init(
         version: Int? = 2,
         exportedAt: String,
+        updatedAt: String? = nil,
         learnerName: String,
         activeTrack: TrackKey,
         xpEarned: Int,
@@ -1247,6 +1374,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     ) {
         self.version = version
         self.exportedAt = exportedAt
+        self.updatedAt = updatedAt
         self.learnerName = learnerName
         self.activeTrack = activeTrack
         self.xpEarned = xpEarned
@@ -1287,6 +1415,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
 
         version = try? c.decodeIfPresent(Int.self, forKey: .version)
         exportedAt = (try? c.decodeIfPresent(String.self, forKey: .exportedAt)) ?? ""
+        updatedAt = (try? c.decodeIfPresent(String.self, forKey: .updatedAt)) ?? nestedProfile?.updatedAt
         learnerName = (try? c.decodeIfPresent(String.self, forKey: .learnerName))
             ?? nestedProfile?.learnerName ?? "Kenji"
         activeTrack = (try? c.decodeIfPresent(TrackKey.self, forKey: .activeTrack))
@@ -1304,9 +1433,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         customFlashcards = (try? c.decodeIfPresent([FlashcardItem].self, forKey: .customFlashcards)) ?? []
         customNews = (try? c.decodeIfPresent([NewsArticle].self, forKey: .customNews)) ?? []
 
-        if let typedQuizzes = try? c.decodeIfPresent([TrackKey: [QuizQuestion]].self, forKey: .customQuizzes) {
-            customQuizzes = typedQuizzes
-        } else if let strQuizzes = try? c.decodeIfPresent([String: [QuizQuestion]].self, forKey: .customQuizzes) {
+        if let strQuizzes = try? c.decodeIfPresent([String: [QuizQuestion]].self, forKey: .customQuizzes) {
             var mapped: [TrackKey: [QuizQuestion]] = [:]
             for (k, v) in strQuizzes {
                 if let tk = TrackKey(rawValue: k) {
@@ -1314,6 +1441,8 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
                 }
             }
             customQuizzes = mapped
+        } else if let typedQuizzes = try? c.decodeIfPresent([TrackKey: [QuizQuestion]].self, forKey: .customQuizzes) {
+            customQuizzes = typedQuizzes
         } else {
             customQuizzes = [:]
         }
@@ -1339,5 +1468,191 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         hapticsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)) ?? nestedProfile?.hapticsEnabled
         translationLang = (try? c.decodeIfPresent(TranslationLang.self, forKey: .translationLang)) ?? nestedProfile?.translationLang
         furiganaOn = (try? c.decodeIfPresent(Bool.self, forKey: .furiganaOn)) ?? nestedProfile?.furiganaOn
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(version, forKey: .version)
+        try c.encode(exportedAt, forKey: .exportedAt)
+        try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        try c.encode(learnerName, forKey: .learnerName)
+        try c.encode(activeTrack, forKey: .activeTrack)
+        try c.encode(xpEarned, forKey: .xpEarned)
+        try c.encode(reviewsCompletedToday, forKey: .reviewsCompletedToday)
+        try c.encode(srsMultiplier, forKey: .srsMultiplier)
+        try c.encode(dailyGoalMinutes, forKey: .dailyGoalMinutes)
+        try c.encode(savedGrammarIds, forKey: .savedGrammarIds)
+        try c.encode(grammarProgress, forKey: .grammarProgress)
+        try c.encode(customFlashcards, forKey: .customFlashcards)
+        try c.encode(customNews, forKey: .customNews)
+
+        let stringKeyedQuizzes = Dictionary(uniqueKeysWithValues: customQuizzes.map { ($0.key.rawValue, $0.value) })
+        try c.encode(stringKeyedQuizzes, forKey: .customQuizzes)
+
+        try c.encodeIfPresent(customQuizSets, forKey: .customQuizSets)
+        try c.encode(readNewsIds, forKey: .readNewsIds)
+        try c.encode(quizAttempts, forKey: .quizAttempts)
+        try c.encode(listeningProgress, forKey: .listeningProgress)
+        try c.encode(practicedChars, forKey: .practicedChars)
+        try c.encode(practicedCharDetails, forKey: .practicedCharDetails)
+        try c.encode(studyHistory, forKey: .studyHistory)
+        try c.encode(dailyCheckins, forKey: .dailyCheckins)
+        try c.encode(weeklyCheckins, forKey: .weeklyCheckins)
+        try c.encode(notifications, forKey: .notifications)
+        try c.encode(chatMessages, forKey: .chatMessages)
+        try c.encode(streakDays, forKey: .streakDays)
+        try c.encodeIfPresent(isFreshStart, forKey: .isFreshStart)
+        try c.encodeIfPresent(darkMode, forKey: .darkMode)
+        try c.encodeIfPresent(voicePreset, forKey: .voicePreset)
+        try c.encodeIfPresent(vacationMode, forKey: .vacationMode)
+        try c.encodeIfPresent(hapticsEnabled, forKey: .hapticsEnabled)
+        try c.encodeIfPresent(translationLang, forKey: .translationLang)
+        try c.encodeIfPresent(furiganaOn, forKey: .furiganaOn)
+        try c.encodeIfPresent(profile, forKey: .profile)
+    }
+}
+
+public struct CurriculumAssets: Codable, Equatable, Sendable {
+    public let heroNewsImage: String
+    public let kenjiAvatarImage: String
+
+    public init(heroNewsImage: String = "", kenjiAvatarImage: String = "") {
+        self.heroNewsImage = heroNewsImage
+        self.kenjiAvatarImage = kenjiAvatarImage
+    }
+}
+
+// Port of GET /api/curriculum contract (server/mongo.ts CurriculumBundle)
+public struct CurriculumBundle: Codable, Equatable, Sendable {
+    public let id: String
+    public let version: Int
+    public let updatedAt: String
+    public let source: String?
+    public let trackMeta: [TrackKey: TrackMeta]
+    public let grammarPoints: [GrammarPointItem]
+    public let flashcardsByTrack: [TrackKey: [FlashcardItem]]
+    public let srsItemsByTrack: [TrackKey: [SRSPromptItem]]
+    public let quizzesByTrack: [TrackKey: TrackQuizzes]
+    public let newsByTrack: [TrackKey: [NewsArticle]]
+    public let kanjiVocabByTrack: [TrackKey: TrackKanjiVocab]
+    public let listeningByTrack: [TrackKey: [ListeningExercise]]
+    public let defaultSavedIds: [String]
+    public let initialNotifications: [NotificationItem]
+    public let assets: CurriculumAssets?
+
+    enum CodingKeys: String, CodingKey {
+        case id, version, updatedAt, source
+        case trackMeta, grammarPoints, flashcardsByTrack, srsItemsByTrack
+        case quizzesByTrack, newsByTrack, kanjiVocabByTrack, listeningByTrack
+        case defaultSavedIds, initialNotifications, assets
+    }
+
+    public init(
+        id: String = "default",
+        version: Int = 1,
+        updatedAt: String = "",
+        source: String? = nil,
+        trackMeta: [TrackKey: TrackMeta] = [:],
+        grammarPoints: [GrammarPointItem] = [],
+        flashcardsByTrack: [TrackKey: [FlashcardItem]] = [:],
+        srsItemsByTrack: [TrackKey: [SRSPromptItem]] = [:],
+        quizzesByTrack: [TrackKey: TrackQuizzes] = [:],
+        newsByTrack: [TrackKey: [NewsArticle]] = [:],
+        kanjiVocabByTrack: [TrackKey: TrackKanjiVocab] = [:],
+        listeningByTrack: [TrackKey: [ListeningExercise]] = [:],
+        defaultSavedIds: [String] = [],
+        initialNotifications: [NotificationItem] = [],
+        assets: CurriculumAssets? = nil
+    ) {
+        self.id = id
+        self.version = version
+        self.updatedAt = updatedAt
+        self.source = source
+        self.trackMeta = trackMeta
+        self.grammarPoints = grammarPoints
+        self.flashcardsByTrack = flashcardsByTrack
+        self.srsItemsByTrack = srsItemsByTrack
+        self.quizzesByTrack = quizzesByTrack
+        self.newsByTrack = newsByTrack
+        self.kanjiVocabByTrack = kanjiVocabByTrack
+        self.listeningByTrack = listeningByTrack
+        self.defaultSavedIds = defaultSavedIds
+        self.initialNotifications = initialNotifications
+        self.assets = assets
+    }
+
+    private static func decodeTrackDict<V: Decodable>(
+        _ container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) -> [TrackKey: V] {
+        guard let raw = try? container.decodeIfPresent([String: V].self, forKey: key) else {
+            return [:]
+        }
+        var mapped: [TrackKey: V] = [:]
+        for (k, v) in raw {
+            if let tk = TrackKey(rawValue: k) {
+                mapped[tk] = v
+            }
+        }
+        return mapped
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? "default"
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        updatedAt = (try? c.decodeIfPresent(String.self, forKey: .updatedAt)) ?? ""
+        source = try? c.decodeIfPresent(String.self, forKey: .source)
+        trackMeta = Self.decodeTrackDict(c, forKey: .trackMeta)
+        grammarPoints = (try? c.decodeIfPresent([GrammarPointItem].self, forKey: .grammarPoints)) ?? []
+        flashcardsByTrack = Self.decodeTrackDict(c, forKey: .flashcardsByTrack)
+        srsItemsByTrack = Self.decodeTrackDict(c, forKey: .srsItemsByTrack)
+        quizzesByTrack = Self.decodeTrackDict(c, forKey: .quizzesByTrack)
+        newsByTrack = Self.decodeTrackDict(c, forKey: .newsByTrack)
+        kanjiVocabByTrack = Self.decodeTrackDict(c, forKey: .kanjiVocabByTrack)
+
+        // Server seeds listeningByTrack as Record<TrackKey, ListeningExercise>; support both single and array.
+        if let multi: [String: [ListeningExercise]] = try? c.decodeIfPresent([String: [ListeningExercise]].self, forKey: .listeningByTrack) {
+            var mapped: [TrackKey: [ListeningExercise]] = [:]
+            for (k, v) in multi {
+                if let tk = TrackKey(rawValue: k) {
+                    mapped[tk] = v
+                }
+            }
+            listeningByTrack = mapped
+        } else if let single: [String: ListeningExercise] = try? c.decodeIfPresent([String: ListeningExercise].self, forKey: .listeningByTrack) {
+            var mapped: [TrackKey: [ListeningExercise]] = [:]
+            for (k, v) in single {
+                if let tk = TrackKey(rawValue: k) {
+                    mapped[tk] = [v]
+                }
+            }
+            listeningByTrack = mapped
+        } else {
+            listeningByTrack = [:]
+        }
+
+        defaultSavedIds = (try? c.decodeIfPresent([String].self, forKey: .defaultSavedIds)) ?? []
+        initialNotifications = (try? c.decodeIfPresent([NotificationItem].self, forKey: .initialNotifications)) ?? []
+        assets = try? c.decodeIfPresent(CurriculumAssets.self, forKey: .assets)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(version, forKey: .version)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encode(Dictionary(uniqueKeysWithValues: trackMeta.map { ($0.key.rawValue, $0.value) }), forKey: .trackMeta)
+        try c.encode(grammarPoints, forKey: .grammarPoints)
+        try c.encode(Dictionary(uniqueKeysWithValues: flashcardsByTrack.map { ($0.key.rawValue, $0.value) }), forKey: .flashcardsByTrack)
+        try c.encode(Dictionary(uniqueKeysWithValues: srsItemsByTrack.map { ($0.key.rawValue, $0.value) }), forKey: .srsItemsByTrack)
+        try c.encode(Dictionary(uniqueKeysWithValues: quizzesByTrack.map { ($0.key.rawValue, $0.value) }), forKey: .quizzesByTrack)
+        try c.encode(Dictionary(uniqueKeysWithValues: newsByTrack.map { ($0.key.rawValue, $0.value) }), forKey: .newsByTrack)
+        try c.encode(Dictionary(uniqueKeysWithValues: kanjiVocabByTrack.map { ($0.key.rawValue, $0.value) }), forKey: .kanjiVocabByTrack)
+        try c.encode(Dictionary(uniqueKeysWithValues: listeningByTrack.map { ($0.key.rawValue, $0.value) }), forKey: .listeningByTrack)
+        try c.encode(defaultSavedIds, forKey: .defaultSavedIds)
+        try c.encode(initialNotifications, forKey: .initialNotifications)
+        try c.encodeIfPresent(assets, forKey: .assets)
     }
 }

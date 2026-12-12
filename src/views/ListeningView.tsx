@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { SubPageHeader } from '../components/AppBar';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
-import { LISTENING_BY_TRACK, TRACK_META } from '../data/tracksData';
 import type { ListeningExercise, TrackKey } from '../types';
 import { evaluatePronunciationMatch } from '../utils/srsEngine';
 import { speakUtterance } from '../utils/speech';
@@ -90,9 +89,21 @@ interface SpeechRecognitionLike {
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 export function ListeningView() {
-  const { activeTrack, voicePreset, showToast, addXp, addStudyHistory, haptic } = useApp();
-  const meta = TRACK_META[activeTrack];
-  const exercises = [LISTENING_BY_TRACK[activeTrack], EXTRA_LISTENING_TRACKS[activeTrack]];
+  const {
+    activeTrack,
+    curriculum,
+    voicePreset,
+    showToast,
+    addXp,
+    addStudyHistory,
+    recordListeningProgress,
+    haptic,
+  } = useApp();
+  const meta = curriculum.trackMeta[activeTrack];
+  const exercises = [
+    curriculum.listeningByTrack[activeTrack],
+    EXTRA_LISTENING_TRACKS[activeTrack],
+  ];
 
   const [episodeIdx, setEpisodeIdx] = useState(0);
   const [speedIdx, setSpeedIdx] = useState(1); // 1.0x default
@@ -198,6 +209,12 @@ export function ListeningView() {
   const handleSelectOption = (idx: number) => {
     setSelectedOptIdx(idx);
     const chosen = exercise.opts[idx];
+    recordListeningProgress({
+      track: activeTrack,
+      episodeId: exercise.badge,
+      comprehensionPassed: Boolean(chosen?.ok),
+      selectedAnswer: idx,
+    });
     if (chosen?.ok) {
       haptic('success');
       addXp(10);
@@ -227,6 +244,11 @@ export function ListeningView() {
       }
       setIsRecording(false);
       setShadowFeedback('Great pace! 92% pronunciation match');
+      recordListeningProgress({
+        track: activeTrack,
+        episodeId: exercise.badge,
+        shadowScore: 92,
+      });
       addXp(10);
       showToast('Shadowing recorded · +10 XP');
       return;
@@ -250,18 +272,29 @@ export function ListeningView() {
         rec.onresult = (ev) => {
           const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || '';
           setIsRecording(false);
+          let shadowScore = 92;
           if (transcript) {
-            const pct = evaluatePronunciationMatch(exercise.shadow, transcript);
-            setShadowFeedback(`Heard: "${transcript}" · ${pct}% match`);
+            shadowScore = evaluatePronunciationMatch(exercise.shadow, transcript);
+            setShadowFeedback(`Heard: "${transcript}" · ${shadowScore}% match`);
           } else {
             setShadowFeedback('Great pace! 92% pronunciation match');
           }
+          recordListeningProgress({
+            track: activeTrack,
+            episodeId: exercise.badge,
+            shadowScore,
+          });
           addXp(10);
           showToast('Shadowing complete · +10 XP');
         };
         rec.onerror = () => {
           setIsRecording(false);
           setShadowFeedback('Great pace! 92% pronunciation match');
+          recordListeningProgress({
+            track: activeTrack,
+            episodeId: exercise.badge,
+            shadowScore: 92,
+          });
         };
         rec.onend = () => {
           setIsRecording(false);

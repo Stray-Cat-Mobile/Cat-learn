@@ -1,5 +1,5 @@
-// Port of server.ts sync endpoints (/api/health, /api/bootstrap, /api/import) and src/context/AppContext.tsx apiJson
-// Evidence: apps/Cat-learn/server.ts, apps/Cat-learn/src/context/AppContext.tsx
+// Port of server.ts sync endpoints (/api/health, /api/bootstrap, /api/import, /api/curriculum) and src/context/AppContext.tsx apiJson
+// Evidence: apps/Cat-learn/server.ts, apps/Cat-learn/server/mongo.ts, apps/Cat-learn/src/context/AppContext.tsx
 
 import Foundation
 
@@ -8,6 +8,7 @@ public struct BackendHealthResult: Equatable, Sendable {
     public let status: String
     public let db: String?
     public let profileCount: Int?
+    public let curriculumCount: Int?
     public let errorMessage: String?
 
     public init(
@@ -15,12 +16,14 @@ public struct BackendHealthResult: Equatable, Sendable {
         status: String,
         db: String? = nil,
         profileCount: Int? = nil,
+        curriculumCount: Int? = nil,
         errorMessage: String? = nil
     ) {
         self.ok = ok
         self.status = status
         self.db = db
         self.profileCount = profileCount
+        self.curriculumCount = curriculumCount
         self.errorMessage = errorMessage
     }
 }
@@ -49,12 +52,25 @@ public struct SyncPushResult: Equatable, Sendable {
     }
 }
 
+public struct CurriculumFetchResult: Equatable, Sendable {
+    public let ok: Bool
+    public let bundle: CurriculumBundle?
+    public let errorMessage: String?
+
+    public init(ok: Bool, bundle: CurriculumBundle? = nil, errorMessage: String? = nil) {
+        self.ok = ok
+        self.bundle = bundle
+        self.errorMessage = errorMessage
+    }
+}
+
 public enum SyncService {
     private struct HealthEnvelope: Decodable {
         let ok: Bool?
         let status: String?
         let db: String?
         let profileCount: Int?
+        let curriculumCount: Int?
         let error: String?
     }
 
@@ -62,6 +78,15 @@ public enum SyncService {
         let imported: Bool?
         let bootstrap: ProgressBackupPayload?
         let error: String?
+    }
+
+    private struct ErrorEnvelope: Decodable {
+        let error: String?
+    }
+
+    private static func normalizedProfileId(_ profileId: String) -> String {
+        let trimmed = profileId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "default" : trimmed
     }
 
     public static func makeEndpointURL(serverURL: String, path: String) -> URL? {
@@ -76,7 +101,7 @@ public enum SyncService {
         return url
     }
 
-    // Port of GET /api/health (server.ts L119-132)
+    // Port of GET /api/health (server.ts L59-62)
     public static func checkHealth(serverURL: String) async -> BackendHealthResult {
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -93,6 +118,9 @@ public enum SyncService {
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data), let err = env.error, !err.isEmpty {
+                    return BackendHealthResult(ok: false, status: "error", errorMessage: err)
+                }
                 return BackendHealthResult(ok: false, status: "error", errorMessage: "HTTP \(http.statusCode)")
             }
             if let decoded = try? JSONDecoder().decode(HealthEnvelope.self, from: data) {
@@ -101,6 +129,7 @@ public enum SyncService {
                     status: decoded.status ?? "ok",
                     db: decoded.db,
                     profileCount: decoded.profileCount,
+                    curriculumCount: decoded.curriculumCount,
                     errorMessage: decoded.error
                 )
             }
@@ -110,8 +139,8 @@ public enum SyncService {
         }
     }
 
-    // Port of GET /api/bootstrap (server.ts L134-141)
-    public static func pullBootstrap(serverURL: String, profileId: String) async -> SyncPullResult {
+    // Port of GET /api/bootstrap (server.ts L64-74)
+    public static func pullBootstrap(serverURL: String, profileId: String = "default") async -> SyncPullResult {
         guard let url = makeEndpointURL(serverURL: serverURL, path: "/api/bootstrap") else {
             return SyncPullResult(ok: false, errorMessage: "Server URL is not configured or invalid.")
         }
@@ -119,11 +148,14 @@ public enum SyncService {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.timeoutInterval = 12
-        req.setValue(profileId.isEmpty ? "default" : profileId, forHTTPHeaderField: "X-Profile-Id")
+        req.setValue(normalizedProfileId(profileId), forHTTPHeaderField: "X-Profile-Id")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data), let err = env.error, !err.isEmpty {
+                    return SyncPullResult(ok: false, errorMessage: err)
+                }
                 return SyncPullResult(ok: false, errorMessage: "HTTP \(http.statusCode)")
             }
             let decoded = try JSONDecoder().decode(ProgressBackupPayload.self, from: data)
@@ -133,10 +165,10 @@ public enum SyncService {
         }
     }
 
-    // Port of POST /api/import (server.ts L706-714)
+    // Port of POST /api/import (server.ts L76-90)
     public static func pushBackup(
         serverURL: String,
-        profileId: String,
+        profileId: String = "default",
         payload: ProgressBackupPayload
     ) async -> SyncPushResult {
         guard let url = makeEndpointURL(serverURL: serverURL, path: "/api/import") else {
@@ -147,13 +179,13 @@ public enum SyncService {
         req.httpMethod = "POST"
         req.timeoutInterval = 15
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(profileId.isEmpty ? "default" : profileId, forHTTPHeaderField: "X-Profile-Id")
+        req.setValue(normalizedProfileId(profileId), forHTTPHeaderField: "X-Profile-Id")
 
         do {
             req.httpBody = try JSONEncoder().encode(payload)
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                if let env = try? JSONDecoder().decode(ImportEnvelope.self, from: data), let err = env.error {
+                if let env = try? JSONDecoder().decode(ImportEnvelope.self, from: data), let err = env.error, !err.isEmpty {
                     return SyncPushResult(ok: false, errorMessage: err)
                 }
                 return SyncPushResult(ok: false, errorMessage: "HTTP \(http.statusCode)")
@@ -162,6 +194,31 @@ public enum SyncService {
             return SyncPushResult(ok: env?.imported ?? true, importedBootstrap: env?.bootstrap)
         } catch {
             return SyncPushResult(ok: false, errorMessage: error.localizedDescription)
+        }
+    }
+
+    // Port of GET /api/curriculum (server.ts L92-100)
+    public static func fetchCurriculum(serverURL: String) async -> CurriculumFetchResult {
+        guard let url = makeEndpointURL(serverURL: serverURL, path: "/api/curriculum") else {
+            return CurriculumFetchResult(ok: false, errorMessage: "Server URL is not configured or invalid.")
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 12
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data), let err = env.error, !err.isEmpty {
+                    return CurriculumFetchResult(ok: false, errorMessage: err)
+                }
+                return CurriculumFetchResult(ok: false, errorMessage: "HTTP \(http.statusCode)")
+            }
+            let decoded = try JSONDecoder().decode(CurriculumBundle.self, from: data)
+            return CurriculumFetchResult(ok: true, bundle: decoded)
+        } catch {
+            return CurriculumFetchResult(ok: false, errorMessage: error.localizedDescription)
         }
     }
 }

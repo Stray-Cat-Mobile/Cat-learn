@@ -2,19 +2,30 @@ import { useEffect, useState } from 'react';
 import { SubPageHeader } from '../components/AppBar';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
-import { QUIZZES_BY_TRACK, TRACK_META } from '../data/tracksData';
 import type { QuizQuestion } from '../types';
 
 interface ActiveQuiz {
+  quizKey: string;
   title: string;
   isMock: boolean;
   questions: QuizQuestion[];
+  startedAtMs: number;
 }
 
 export function TestsView() {
-  const { activeTrack, customQuizzes, streakDays, addXp, addStudyHistory, haptic, showToast } = useApp();
-  const meta = TRACK_META[activeTrack];
-  const baseQuizzes = QUIZZES_BY_TRACK[activeTrack];
+  const {
+    activeTrack,
+    curriculum,
+    customQuizzes,
+    streakDays,
+    addXp,
+    addStudyHistory,
+    recordQuizAttempt,
+    haptic,
+    showToast,
+  } = useApp();
+  const meta = curriculum.trackMeta[activeTrack];
+  const baseQuizzes = curriculum.quizzesByTrack[activeTrack];
   const aiQuestions = customQuizzes[activeTrack] || [];
 
   const [activeQuiz, setActiveQuiz] = useState<ActiveQuiz | null>(null);
@@ -69,7 +80,7 @@ export function TestsView() {
       questions = aiQuestions;
     }
 
-    setActiveQuiz({ title, isMock, questions });
+    setActiveQuiz({ quizKey: kind, title, isMock, questions, startedAtMs: Date.now() });
     setQIdx(0);
     setScore(0);
     setSelectedOpt(null);
@@ -98,7 +109,9 @@ export function TestsView() {
     if (!activeQuiz) return;
     const nextIdx = qIdx + 1;
     if (nextIdx >= activeQuiz.questions.length) {
-      const pct = Math.round((score / Math.max(1, activeQuiz.questions.length)) * 100);
+      const total = Math.max(1, activeQuiz.questions.length);
+      const pct = Math.round((score / total) * 100);
+      const durationSec = Math.max(1, Math.round((Date.now() - activeQuiz.startedAtMs) / 1000));
       addXp(50);
       addStudyHistory({
         track: activeTrack,
@@ -106,6 +119,15 @@ export function TestsView() {
         subtitle: `Score ${score}/${activeQuiz.questions.length} (${pct}%)`,
         xp: 50,
         kind: 'test',
+      });
+      recordQuizAttempt({
+        track: activeTrack,
+        quizKey: activeQuiz.quizKey,
+        title: activeQuiz.title,
+        score,
+        total: activeQuiz.questions.length,
+        pct,
+        durationSec,
       });
       haptic('success');
       showToast('Test complete! +50 XP');

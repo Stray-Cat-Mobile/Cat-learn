@@ -3,14 +3,36 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  MongoDisconnectedError,
+  closeMongo,
+  connectMongo,
+  getCurriculumBundle,
+  getMongoHealth,
+  getOrCreateProfileBootstrap,
+  syncCurriculumBundle,
+  upsertGrammarPointInCurriculum,
+  upsertProfileBackup,
+} from './server/mongo.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '5mb' }));
+
+app.use('/api', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Profile-Id');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
 
 function getGeminiClient(overrideKey?: string): GoogleGenAI {
   const apiKey = (overrideKey || '').trim() || process.env.GEMINI_API_KEY;
@@ -33,6 +55,91 @@ const TRACK_LABELS: Record<string, string> = {
   hsk: 'Mandarin Chinese (HSK)',
   topik: 'Korean (TOPIK)',
 };
+
+app.get('/api/health', async (_req, res) => {
+  const health = await getMongoHealth();
+  res.json(health);
+});
+
+app.get('/api/bootstrap', async (req, res) => {
+  try {
+    const profileId = req.header('X-Profile-Id');
+    const payload = await getOrCreateProfileBootstrap(profileId);
+    res.json(payload);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to load profile bootstrap.';
+    const status = err instanceof MongoDisconnectedError ? 503 : 500;
+    res.status(status).json({ error: msg });
+  }
+});
+
+app.post('/api/import', async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({ error: 'Invalid ProgressBackupPayload JSON body.' });
+      return;
+    }
+    const profileId = req.header('X-Profile-Id');
+    const saved = await upsertProfileBackup(profileId, req.body as Record<string, unknown>);
+    res.json({ imported: true, bootstrap: saved });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to import profile backup.';
+    const status = err instanceof MongoDisconnectedError ? 503 : 500;
+    res.status(status).json({ error: msg });
+  }
+});
+
+app.get('/api/curriculum', async (_req, res) => {
+  try {
+    const bundle = await getCurriculumBundle();
+    res.json(bundle);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to load curriculum.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+app.put('/api/curriculum/grammar/:id', async (req, res) => {
+  try {
+    const grammarId = (req.params.id || '').trim();
+    if (!grammarId) {
+      res.status(400).json({ error: 'Grammar id is required.' });
+      return;
+    }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({ error: 'Invalid grammar update payload.' });
+      return;
+    }
+    const result = await upsertGrammarPointInCurriculum(
+      grammarId,
+      req.body as Record<string, unknown>
+    );
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to update grammar point.';
+    const status = err instanceof MongoDisconnectedError
+      ? 503
+      : msg.toLowerCase().includes('required')
+        ? 400
+        : 500;
+    res.status(status).json({ error: msg });
+  }
+});
+
+app.post('/api/curriculum/sync', async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({ error: 'Invalid curriculum sync payload.' });
+      return;
+    }
+    const curriculum = await syncCurriculumBundle(req.body as Record<string, unknown>);
+    res.json({ ok: true, curriculum });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to sync curriculum.';
+    const status = err instanceof MongoDisconnectedError ? 503 : 500;
+    res.status(status).json({ error: msg });
+  }
+});
 
 app.post('/api/ai/chat', async (req, res) => {
   try {
@@ -280,64 +387,14 @@ app.post('/api/ai/generate', async (req, res) => {
   }
 });
 
-app.post('/api/tts/elevenlabs', async (req, res) => {
-  try {
-    const body = req.body as {
-      text?: string;
-      apiKey?: string;
-      voiceId?: string;
-      model?: string;
-    };
-    const text = (body.text || '').trim();
-    const apiKey = (body.apiKey || '').trim();
-    const voiceId = (body.voiceId || '').trim() || 'EXAVITQu4vr4xnSDxMaL';
-    const model = (body.model || '').trim() || 'eleven_multilingual_v2';
-
-    if (!text) {
-      res.status(400).json({ error: 'Text is required.' });
-      return;
-    }
-    if (!apiKey) {
-      res.status(400).json({ error: 'ElevenLabs API key is required.' });
-      return;
-    }
-
-    const upstream = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
-      {
-        method: 'POST',
-        headers: {
-          'xi-api-key': apiKey,
-          'Content-Type': 'application/json',
-          Accept: 'audio/mpeg',
-        },
-        body: JSON.stringify({
-          text,
-          model_id: model,
-          voice_settings: {
-            stability: 0.5,
-            similarity_boost: 0.75,
-          },
-        }),
-      }
-    );
-
-    if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => 'ElevenLabs TTS error');
-      res.status(upstream.status).json({ error: errText });
-      return;
-    }
-
-    const audioBuf = Buffer.from(await upstream.arrayBuffer());
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.send(audioBuf);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unexpected TTS proxy error';
-    res.status(500).json({ error: msg });
-  }
-});
-
 async function startServer() {
+  const mongoOk = await connectMongo(true);
+  if (mongoOk) {
+    console.log('[mongo] Connected and curriculum seeded.');
+  } else {
+    console.warn('[mongo] Starting in offline/disconnected mode; will retry on requests.');
+  }
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -353,9 +410,19 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Bunpro server listening on http://localhost:${PORT}`);
   });
+
+  const shutdown = async () => {
+    server.close(async () => {
+      await closeMongo();
+      process.exit(0);
+    });
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 startServer();
+

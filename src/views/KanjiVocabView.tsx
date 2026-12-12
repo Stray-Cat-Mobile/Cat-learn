@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SubPageHeader } from '../components/AppBar';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
-import { KANJI_VOCAB_BY_TRACK, TRACK_META } from '../data/tracksData';
 import { speakUtterance } from '../utils/speech';
 
 interface StrokePoint {
@@ -13,6 +12,7 @@ interface StrokePoint {
 export function KanjiVocabView() {
   const {
     activeTrack,
+    curriculum,
     voicePreset,
     practicedChars,
     markCharPracticed,
@@ -22,8 +22,8 @@ export function KanjiVocabView() {
     haptic,
     showToast,
   } = useApp();
-  const meta = TRACK_META[activeTrack];
-  const trackData = KANJI_VOCAB_BY_TRACK[activeTrack];
+  const meta = curriculum.trackMeta[activeTrack];
+  const trackData = curriculum.kanjiVocabByTrack[activeTrack];
 
   const [tab, setTab] = useState<'writing' | 'vocab'>('writing');
   const [charIdx, setCharIdx] = useState(0);

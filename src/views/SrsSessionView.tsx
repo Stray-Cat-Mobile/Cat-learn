@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { SRS_ITEMS_BY_TRACK, TRACK_META } from '../data/tracksData';
 import { getIntervalLabels, type SrsRating } from '../utils/srsEngine';
 import { speakUtterance } from '../utils/speech';
 
 export function SrsSessionView() {
   const {
     activeTrack,
+    curriculum,
     grammarPoints,
     srsMultiplier,
     goBack,
@@ -19,8 +19,8 @@ export function SrsSessionView() {
     showToast,
   } = useApp();
 
-  const meta = TRACK_META[activeTrack];
-  const items = SRS_ITEMS_BY_TRACK[activeTrack];
+  const meta = curriculum.trackMeta[activeTrack];
+  const items = curriculum.srsItemsByTrack[activeTrack];
 
   const [idx, setIdx] = useState(0);
   const [answer, setAnswer] = useState(items[0]?.blank || '');

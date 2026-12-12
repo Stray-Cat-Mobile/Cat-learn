@@ -3,19 +3,17 @@ import { SubPageHeader } from '../components/AppBar';
 import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
-import {
-  HERO_NEWS_IMAGE,
-  NEWS_BY_TRACK,
-  TRACK_META,
-} from '../data/tracksData';
 import type { NewsArticle, NewsSegment, VoicePreset } from '../types';
 import { speakUtterance } from '../utils/speech';
 
 export function DailyNewsView() {
   const {
     activeTrack,
+    curriculum,
     grammarPoints,
     customNews,
+    readNewsIds,
+    markNewsRead,
     furiganaOn,
     setFuriganaOn,
     voicePreset,
@@ -28,16 +26,15 @@ export function DailyNewsView() {
     showToast,
   } = useApp();
 
-  const meta = TRACK_META[activeTrack];
+  const meta = curriculum.trackMeta[activeTrack];
   const articles = useMemo(() => {
     const customForTrack = customNews.filter((n) => n.track === activeTrack);
-    return [...customForTrack, ...NEWS_BY_TRACK[activeTrack]];
-  }, [activeTrack, customNews]);
+    return [...customForTrack, ...(curriculum.newsByTrack[activeTrack] || [])];
+  }, [activeTrack, curriculum.newsByTrack, customNews]);
 
   const [selectedArticleId, setSelectedArticleId] = useState<string>(articles[0]?.id || '');
   const [showEn, setShowEn] = useState(false);
   const [imgError, setImgError] = useState(false);
-  const [readIds, setReadIds] = useState<string[]>([]);
   const [dictWord, setDictWord] = useState<{ word: string; reading: string; meaning: string } | null>(null);
 
   useEffect(() => {
@@ -50,12 +47,12 @@ export function DailyNewsView() {
     articles.find((a) => a.id === selectedArticleId) || articles[0];
   const earlierArticles = articles.filter((a) => a.id !== activeArticle.id);
   const matchedGrammar = grammarPoints.filter((g) => activeArticle.grammarIds.includes(g.id));
-  const isArticleRead = readIds.includes(activeArticle.id);
+  const isArticleRead = readNewsIds.includes(activeArticle.id);
 
   const handleMarkRead = () => {
     if (isArticleRead) return;
     haptic('success');
-    setReadIds((prev) => [...prev, activeArticle.id]);
+    markNewsRead(activeArticle.id);
     addXp(15);
     addStudyHistory({
       track: activeTrack,
@@ -133,7 +130,7 @@ export function DailyNewsView() {
             <article className="bg-surface border border-line rounded-3xl overflow-hidden shadow-sm flex flex-col">
               {!imgError ? (
                 <img
-                  src={HERO_NEWS_IMAGE}
+                  src={curriculum.assets.heroNewsImage}
                   alt="Tokyo commuter train and neighborhood street"
                   referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}

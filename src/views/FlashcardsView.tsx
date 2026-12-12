@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp, type FlashcardSourceMode } from '../context/AppContext';
-import { FLASHCARDS_BY_TRACK, TRACK_META } from '../data/tracksData';
 import type { FlashcardItem } from '../types';
 import { getIntervalLabels, type SrsRating } from '../utils/srsEngine';
 import { speakUtterance } from '../utils/speech';
@@ -11,6 +10,7 @@ import { speakUtterance } from '../utils/speech';
 export function FlashcardsView() {
   const {
     activeTrack,
+    curriculum,
     grammarPoints,
     savedGrammarIds,
     customFlashcards,
@@ -28,7 +28,7 @@ export function FlashcardsView() {
     showToast,
   } = useApp();
 
-  const meta = TRACK_META[activeTrack];
+  const meta = curriculum.trackMeta[activeTrack];
   const intervals = getIntervalLabels(4, srsMultiplier);
 
   const cards = useMemo<FlashcardItem[]>(() => {
@@ -42,7 +42,7 @@ export function FlashcardsView() {
         .map((g) => ({
           id: `saved-${g.id}`,
           track: g.track,
-          lang: TRACK_META[g.track].langCode,
+          lang: curriculum.trackMeta[g.track].langCode,
           stage: `${g.level} · Saved`,
           pattern: g.title,
           pos: g.pos,
@@ -52,8 +52,16 @@ export function FlashcardsView() {
           en: g.meaningShort,
         }));
     }
-    return [...customForTrack, ...FLASHCARDS_BY_TRACK[activeTrack]];
-  }, [activeTrack, customFlashcards, flashcardSourceMode, grammarPoints, savedGrammarIds]);
+    return [...customForTrack, ...(curriculum.flashcardsByTrack[activeTrack] || [])];
+  }, [
+    activeTrack,
+    curriculum.flashcardsByTrack,
+    curriculum.trackMeta,
+    customFlashcards,
+    flashcardSourceMode,
+    grammarPoints,
+    savedGrammarIds,
+  ]);
 
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);

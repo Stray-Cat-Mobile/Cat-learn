@@ -1,12 +1,20 @@
 import { MainAppBar } from '../components/AppBar';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
-import { TRACK_META } from '../data/tracksData';
 import { calculateRetentionBreakdown } from '../utils/srsEngine';
 
 export function StatsView() {
-  const { activeTrack, grammarPoints, navigate, reviewsCompletedToday, xpEarned, isFreshStart, streakDays } = useApp();
-  const meta = TRACK_META[activeTrack];
+  const {
+    activeTrack,
+    curriculum,
+    grammarPoints,
+    navigate,
+    reviewsCompletedToday,
+    xpEarned,
+    isFreshStart,
+    streakDays,
+  } = useApp();
+  const meta = curriculum.trackMeta[activeTrack];
 
   const trackGrammar = grammarPoints.filter((g) => g.track === activeTrack);
   const breakdown = calculateRetentionBreakdown(trackGrammar);

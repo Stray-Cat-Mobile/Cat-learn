@@ -1122,4 +1122,246 @@ final class CatLearnParityTests: XCTestCase {
             XCTAssertNotEqual(light.backgroundHex, dark.backgroundHex)
         }
     }
+
+    // MARK: - MongoDB Backend Contract & Curriculum Sync Parity
+
+    func testProgressBackupPayloadMatchesServerContract() throws {
+        let serverJSON = """
+        {
+          "version": 2,
+          "exportedAt": "2026-12-12T10:00:00.000Z",
+          "updatedAt": "2026-12-12T10:05:00.000Z",
+          "learnerName": "Kenji",
+          "activeTrack": "jlpt",
+          "xpEarned": 120,
+          "reviewsCompletedToday": 4,
+          "srsMultiplier": "1.25x",
+          "dailyGoalMinutes": 30,
+          "savedGrammarIds": ["jlpt-wake"],
+          "grammarProgress": {
+            "jlpt-wake": {
+              "srsStageNum": 5,
+              "srsStage": "SRS Stage 5",
+              "score": 85,
+              "status": "pending",
+              "reviewsCount": 3,
+              "correctCount": 3,
+              "lastReviewedAt": "2026-12-12T09:50:00.000Z",
+              "nextDueLabel": "2.5d"
+            }
+          },
+          "customFlashcards": [],
+          "customNews": [],
+          "customQuizzes": {
+            "jlpt": [
+              {
+                "cat": "Custom",
+                "prompt": "Q1",
+                "en": "Meaning",
+                "options": ["A", "B"],
+                "answer": 0
+              }
+            ]
+          },
+          "customQuizSets": [],
+          "readNewsIds": ["news-jlpt-1"],
+          "quizAttempts": [],
+          "listeningProgress": [],
+          "practicedChars": [],
+          "practicedCharDetails": [],
+          "studyHistory": [
+            {
+              "id": "hist-1",
+              "grammarId": "jlpt-wake",
+              "track": "jlpt",
+              "title": "Reviewed ～わけにはいかない",
+              "subtitle": "Good · +15 XP",
+              "dateLabel": "Today",
+              "xp": 15,
+              "kind": "srs"
+            }
+          ],
+          "dailyCheckins": [],
+          "weeklyCheckins": [true, false, false, false, false, false, false],
+          "notifications": [
+            {
+              "id": "notif-web-1",
+              "section": "today",
+              "icon": "local_fire_department",
+              "iconBgClass": "bg-secondary",
+              "title": "Streak",
+              "body": "Keep going",
+              "time": "Just now",
+              "unread": true
+            }
+          ],
+          "chatMessages": [],
+          "streakDays": 3,
+          "isFreshStart": false,
+          "darkMode": true,
+          "voicePreset": "kenji",
+          "vacationMode": false,
+          "hapticsEnabled": true,
+          "translationLang": "Vietnamese",
+          "furiganaOn": true
+        }
+        """
+
+        let decoded = try JSONDecoder().decode(
+            ProgressBackupPayload.self,
+            from: XCTUnwrap(serverJSON.data(using: .utf8))
+        )
+        XCTAssertEqual(decoded.version, 2)
+        XCTAssertEqual(decoded.updatedAt, "2026-12-12T10:05:00.000Z")
+        XCTAssertEqual(decoded.srsMultiplier, .fast)
+        XCTAssertEqual(decoded.translationLang, .vietnamese)
+        XCTAssertEqual(decoded.customQuizzes[.jlpt]?.count, 1)
+        XCTAssertEqual(decoded.notifications.first?.sfSymbol, "flame.fill")
+        XCTAssertEqual(decoded.notifications.first?.iconStyle, .secondary)
+
+        // Ensure customQuizzes encodes as a JSON dictionary object {"jlpt": [...]}, not a Swift Array
+        let reencoded = try JSONEncoder().encode(decoded)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
+        XCTAssertTrue(obj["customQuizzes"] is [String: Any], "customQuizzes must serialize as JSON object for server.ts")
+        XCTAssertEqual(obj["updatedAt"] as? String, "2026-12-12T10:05:00.000Z")
+    }
+
+    func testCurriculumBundleDecodingAndAppStoreMergeCache() throws {
+        let curriculumJSON = """
+        {
+          "id": "default",
+          "version": 1,
+          "updatedAt": "2026-12-12T11:00:00.000Z",
+          "source": "mongodb",
+          "trackMeta": {
+            "jlpt": {
+              "key": "jlpt",
+              "shortName": "JLPT",
+              "nativeLabel": "JLPT · 日本語",
+              "levelBadge": "JLPT N3+",
+              "themeName": "Sakura Rose",
+              "swatchColor": "#D70070",
+              "langCode": "ja-JP",
+              "reviewSubtitle": "Updated Subtitle",
+              "pendingHeading": "Pending JLPT N3 Reviews",
+              "pendingCount": 142,
+              "masteredCount": 28,
+              "deckTitle": "JLPT N3 Deck",
+              "deckLearnedSummary": "1,420 of 1,680 learned",
+              "deckPct": "84.5%",
+              "newsCardSub": "N3 graded reading",
+              "kvTitle": "Kanji & Vocab",
+              "kvSub": "Stroke pad & N3 words",
+              "kvBadge": "N3",
+              "kvTabLabel": "Kanji Writing",
+              "listenCardSub": "Choukai & shadowing",
+              "statsPathLabel": "N3 Path",
+              "statsPathTitle": "JLPT N3 Mastery",
+              "statsLearned": "1,420",
+              "statsPassed": "1,278",
+              "statsPending": "142",
+              "dailyTestTitle": "JLPT N3 Daily Test",
+              "dailyTestDesc": "Mixed grammar",
+              "srsSessionTitle": "JLPT N3 Session",
+              "srsInputLabel": "Answer",
+              "aiTrackName": "Japanese (JLPT)",
+              "aiLevels": ["JLPT N3"],
+              "aiDefaultLevel": "JLPT N3",
+              "aiPromptChips": ["Explain"]
+            }
+          },
+          "grammarPoints": [
+            {
+              "id": "jlpt-custom-sync-1",
+              "track": "jlpt",
+              "title": "～に違いない",
+              "badge": "N3",
+              "level": "N3",
+              "pos": "Auxiliary",
+              "srsStage": "SRS Stage 1",
+              "srsStageNum": 1,
+              "score": 0,
+              "status": "pending",
+              "nuance": "Strong conviction",
+              "formality": "Standard",
+              "usage": "Verb plain + に違いない",
+              "construction": "Plain + に違いない",
+              "examples": ["彼に違いない。"],
+              "meaningShort": "Must be",
+              "reviewsCount": 0,
+              "retention": "0.0%"
+            }
+          ],
+          "flashcardsByTrack": {},
+          "srsItemsByTrack": {},
+          "quizzesByTrack": {
+            "jlpt": {
+              "daily": [
+                { "cat": "Grammar", "prompt": "Server Daily Q", "en": "EN", "options": ["1", "2"], "answer": 0 }
+              ],
+              "mini": [
+                { "cat": "Grammar", "prompt": "Server Mini Q", "en": "EN", "options": ["1", "2"], "answer": 1 }
+              ]
+            }
+          },
+          "newsByTrack": {},
+          "kanjiVocabByTrack": {},
+          "listeningByTrack": {
+            "jlpt": {
+              "badge": "Synced Episode",
+              "topic": "Station",
+              "native": "電車が来ます。",
+              "trans": "The train is coming.",
+              "speech": "電車が来ます。",
+              "q": "What is coming?",
+              "opts": [{ "text": "Train", "ok": true }],
+              "shadow": "電車が来ます。"
+            }
+          },
+          "defaultSavedIds": ["jlpt-wake"],
+          "initialNotifications": [],
+          "assets": {
+            "heroNewsImage": "https://example.com/news.png",
+            "kenjiAvatarImage": "https://example.com/avatar.png"
+          }
+        }
+        """
+
+        let bundle = try JSONDecoder().decode(
+            CurriculumBundle.self,
+            from: XCTUnwrap(curriculumJSON.data(using: .utf8))
+        )
+        XCTAssertEqual(bundle.source, "mongodb")
+        XCTAssertEqual(bundle.trackMeta[.jlpt]?.swatchHex, "#D70070")
+        XCTAssertEqual(bundle.trackMeta[.jlpt]?.levelBadge, "JLPT N3+")
+        XCTAssertEqual(bundle.listeningByTrack[.jlpt]?.count, 1)
+        XCTAssertEqual(bundle.listeningByTrack[.jlpt]?.first?.badge, "Synced Episode")
+
+        let env = makeTempDBEnvironment(prefix: "curriculum-cache")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+        store.applySyncedCurriculum(bundle)
+
+        XCTAssertEqual(store.curriculumSource, "mongodb")
+        XCTAssertEqual(store.curriculumUpdatedAt, "2026-12-12T11:00:00.000Z")
+        XCTAssertEqual(store.currentTrackMeta.levelBadge, "JLPT N3+")
+        // Deprecated demo counts remain zeroed for live trackStats parity
+        XCTAssertEqual(store.currentTrackMeta.pendingCount, 0)
+        // Dynamic grammar point appended alongside bundled 32 fallback items
+        XCTAssertEqual(store.curriculumGrammarCount, 33)
+        XCTAssertTrue(store.grammarPoints.contains { $0.id == "jlpt-custom-sync-1" && $0.title == "～に違いない" })
+        // Section quizzes preserved from local TracksData even when server omits sectionQuizzes
+        XCTAssertEqual(store.curriculumQuizzes(for: .jlpt).daily.first?.prompt, "Server Daily Q")
+        XCTAssertEqual(store.curriculumQuizzes(for: .jlpt).sectionQuizzes.verbs.count, 3)
+        XCTAssertTrue(store.curriculumListening(for: .jlpt).contains { $0.badge == "Synced Episode" })
+
+        // Cached curriculum persists across AppStore re-instantiation
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reopened = AppStore(defaults: env.defaults, database: db2)
+        XCTAssertEqual(reopened.curriculumSource, "cached")
+        XCTAssertEqual(reopened.curriculumGrammarCount, 33)
+        XCTAssertEqual(reopened.currentTrackMeta.levelBadge, "JLPT N3+")
+    }
 }

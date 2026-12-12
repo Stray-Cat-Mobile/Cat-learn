@@ -1,18 +1,42 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   DEFAULT_SAVED_IDS,
+  FLASHCARDS_BY_TRACK,
   GRAMMAR_POINTS,
+  HERO_NEWS_IMAGE,
   INITIAL_NOTIFICATIONS,
+  KANJI_VOCAB_BY_TRACK,
+  KENJI_AVATAR_IMAGE,
+  LISTENING_BY_TRACK,
+  NEWS_BY_TRACK,
+  QUIZZES_BY_TRACK,
+  SRS_ITEMS_BY_TRACK,
+  TRACK_META,
 } from '../data/tracksData';
 import type {
   ChatMessage,
+  CloudHealthInfo,
+  CurriculumBundle,
   FlashcardItem,
   GrammarPointItem,
+  ListeningProgress,
   NewsArticle,
   NotificationItem,
+  ProgressBackupPayload,
+  QuizAttempt,
   QuizQuestion,
   RouteId,
+  SyncStatus,
   TrackKey,
+  TranslationLang,
   VoicePreset,
 } from '../types';
 import { triggerHaptic, type HapticStyle } from '../utils/haptics';
@@ -27,10 +51,11 @@ import {
 
 export type FuriganaMode = 'always' | 'off';
 export type SrsMultiplier = SrsMultiplierKey;
-export type TranslationLang = 'English' | 'Vietnamese' | 'Japanese';
+export type { TranslationLang };
 export type NavDirection = 'push' | 'pop' | 'tab';
 export type FlashcardSourceMode = 'deck' | 'saved' | 'custom';
 
+const PROFILE_ID = 'default';
 const PRIMARY_TAB_ROUTES: RouteId[] = ['review', 'stats', 'profile', 'settings'];
 
 const ROUTE_TITLES: Record<RouteId, string> = {
@@ -98,6 +123,155 @@ const INITIAL_STUDY_HISTORY: StudyHistoryEntry[] = [
   },
 ];
 
+const SF_SYMBOL_TO_WEB_ICON: Record<string, string> = {
+  'flame.fill': 'local_fire_department',
+  'trophy.fill': 'emoji_events',
+  'hand.wave.fill': 'waving_hand',
+  'speaker.wave.2.fill': 'volume_up',
+  'rectangle.stack.fill': 'style',
+  'bell.fill': 'notifications',
+};
+
+const ICON_STYLE_TO_WEB_BG: Record<string, string> = {
+  primarySoft: 'bg-primary-soft text-on-primary-soft',
+  secondary: 'bg-secondary text-on-secondary',
+  tertiary: 'bg-tertiary text-on-tertiary',
+  surface2: 'bg-surface-2 text-on-surface-2',
+};
+
+function buildLocalCurriculum(): CurriculumBundle {
+  return {
+    id: 'default',
+    version: 1,
+    updatedAt: new Date(0).toISOString(),
+    source: 'fallback',
+    trackMeta: TRACK_META,
+    grammarPoints: GRAMMAR_POINTS,
+    flashcardsByTrack: FLASHCARDS_BY_TRACK,
+    srsItemsByTrack: SRS_ITEMS_BY_TRACK,
+    quizzesByTrack: QUIZZES_BY_TRACK,
+    newsByTrack: NEWS_BY_TRACK,
+    kanjiVocabByTrack: KANJI_VOCAB_BY_TRACK,
+    listeningByTrack: LISTENING_BY_TRACK,
+    defaultSavedIds: DEFAULT_SAVED_IDS,
+    initialNotifications: INITIAL_NOTIFICATIONS,
+    assets: {
+      heroNewsImage: HERO_NEWS_IMAGE,
+      kenjiAvatarImage: KENJI_AVATAR_IMAGE,
+    },
+  };
+}
+
+function mergeCurriculumBundle(raw: unknown): CurriculumBundle | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Partial<CurriculumBundle>;
+  const fallback = buildLocalCurriculum();
+  if (!Array.isArray(obj.grammarPoints) || obj.grammarPoints.length === 0) {
+    return null;
+  }
+  return {
+    id: typeof obj.id === 'string' && obj.id ? obj.id : fallback.id,
+    version: typeof obj.version === 'number' ? obj.version : fallback.version,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : fallback.updatedAt,
+    source: obj.source === 'mongodb' ? 'mongodb' : 'fallback',
+    trackMeta: {
+      ...fallback.trackMeta,
+      ...(obj.trackMeta || {}),
+    },
+    grammarPoints: obj.grammarPoints,
+    flashcardsByTrack: {
+      ...fallback.flashcardsByTrack,
+      ...(obj.flashcardsByTrack || {}),
+    },
+    srsItemsByTrack: {
+      ...fallback.srsItemsByTrack,
+      ...(obj.srsItemsByTrack || {}),
+    },
+    quizzesByTrack: {
+      ...fallback.quizzesByTrack,
+      ...(obj.quizzesByTrack || {}),
+    },
+    newsByTrack: {
+      ...fallback.newsByTrack,
+      ...(obj.newsByTrack || {}),
+    },
+    kanjiVocabByTrack: {
+      ...fallback.kanjiVocabByTrack,
+      ...(obj.kanjiVocabByTrack || {}),
+    },
+    listeningByTrack: {
+      ...fallback.listeningByTrack,
+      ...(obj.listeningByTrack || {}),
+    },
+    defaultSavedIds: Array.isArray(obj.defaultSavedIds)
+      ? obj.defaultSavedIds
+      : fallback.defaultSavedIds,
+    initialNotifications: Array.isArray(obj.initialNotifications)
+      ? obj.initialNotifications
+      : fallback.initialNotifications,
+    assets: {
+      heroNewsImage: obj.assets?.heroNewsImage || fallback.assets.heroNewsImage,
+      kenjiAvatarImage: obj.assets?.kenjiAvatarImage || fallback.assets.kenjiAvatarImage,
+    },
+  };
+}
+
+function normalizeNotification(item: Partial<NotificationItem>): NotificationItem {
+  const icon =
+    (typeof item.icon === 'string' && item.icon) ||
+    (item.sfSymbol ? SF_SYMBOL_TO_WEB_ICON[item.sfSymbol] : undefined) ||
+    'notifications';
+  const iconBgClass =
+    (typeof item.iconBgClass === 'string' && item.iconBgClass) ||
+    (item.iconStyle ? ICON_STYLE_TO_WEB_BG[item.iconStyle] : undefined) ||
+    'bg-primary-soft text-on-primary-soft';
+
+  return {
+    id: typeof item.id === 'string' ? item.id : `n-${Date.now()}`,
+    section: item.section === 'earlier' ? 'earlier' : 'today',
+    icon,
+    iconBgClass,
+    title: typeof item.title === 'string' ? item.title : 'Study Update',
+    body: typeof item.body === 'string' ? item.body : '',
+    time: typeof item.time === 'string' ? item.time : 'Just now',
+    unread: Boolean(item.unread),
+    ...(item.sfSymbol ? { sfSymbol: item.sfSymbol } : {}),
+    ...(item.iconStyle ? { iconStyle: item.iconStyle } : {}),
+    ...(item.targetRoute ? { targetRoute: item.targetRoute } : {}),
+    ...(item.targetGrammarId ? { targetGrammarId: item.targetGrammarId } : {}),
+    ...(item.createdAt ? { createdAt: item.createdAt } : {}),
+  };
+}
+
+function isServerPayloadFreshEmpty(p: Partial<ProgressBackupPayload>): boolean {
+  const created = p.profile?.createdAt;
+  const updated = p.profile?.updatedAt;
+  const untouchedAutoProfile = !created || !updated || created === updated;
+  return (
+    untouchedAutoProfile &&
+    p.isFreshStart === true &&
+    (p.xpEarned ?? 0) === 0 &&
+    (p.reviewsCompletedToday ?? 0) === 0 &&
+    (p.streakDays ?? 0) === 0 &&
+    (p.savedGrammarIds?.length ?? 0) === 0 &&
+    Object.keys(p.grammarProgress || {}).length === 0 &&
+    (p.customFlashcards?.length ?? 0) === 0 &&
+    (p.customNews?.length ?? 0) === 0 &&
+    Object.keys(p.customQuizzes || {}).length === 0 &&
+    (p.readNewsIds?.length ?? 0) === 0 &&
+    (p.quizAttempts?.length ?? 0) === 0 &&
+    (p.listeningProgress?.length ?? 0) === 0 &&
+    (p.practicedChars?.length ?? 0) === 0 &&
+    (p.studyHistory?.length ?? 0) === 0 &&
+    (p.notifications?.length ?? 0) === 0 &&
+    (p.chatMessages?.length ?? 0) === 0
+  );
+}
+
+function computeSyncSignature(p: Omit<ProgressBackupPayload, 'exportedAt' | 'updatedAt' | 'profile'>): string {
+  return JSON.stringify(p);
+}
+
 interface AppContextValue {
   route: RouteId;
   previousRoute: RouteId;
@@ -113,6 +287,8 @@ interface AppContextValue {
   setDarkMode: (dark: boolean) => void;
   selectedGrammarId: string;
   setSelectedGrammarId: (id: string) => void;
+  curriculum: CurriculumBundle;
+  curriculumSource: 'mongodb' | 'fallback' | 'cache';
   grammarPoints: GrammarPointItem[];
   selectedGrammar: GrammarPointItem;
   recordSrsReview: (grammarId: string, rating: SrsRating) => GrammarProgressEntry | null;
@@ -125,8 +301,20 @@ interface AppContextValue {
   setFlashcardSourceMode: (mode: FlashcardSourceMode) => void;
   customNews: NewsArticle[];
   addCustomNews: (article: Omit<NewsArticle, 'id'>) => void;
+  readNewsIds: string[];
+  markNewsRead: (articleId: string) => void;
   customQuizzes: Partial<Record<TrackKey, QuizQuestion[]>>;
   addCustomQuiz: (track: TrackKey, questions: QuizQuestion[]) => void;
+  quizAttempts: QuizAttempt[];
+  recordQuizAttempt: (attempt: Omit<QuizAttempt, 'id' | 'completedAt'>) => void;
+  listeningProgress: ListeningProgress[];
+  recordListeningProgress: (entry: {
+    track: TrackKey;
+    episodeId: string;
+    comprehensionPassed?: boolean;
+    selectedAnswer?: number | null;
+    shadowScore?: number;
+  }) => void;
   practicedChars: string[];
   markCharPracticed: (charKey: string) => void;
   voicePreset: VoicePreset;
@@ -164,7 +352,15 @@ interface AppContextValue {
   toastMessage: string | null;
   showToast: (msg: string) => void;
   exportProgressJson: () => string;
+  importProgressJson: (raw: string) => Promise<{ ok: boolean; error?: string }>;
   resetAllProgress: () => void;
+  syncStatus: SyncStatus;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+  cloudHealth: CloudHealthInfo | null;
+  syncNow: () => Promise<boolean>;
+  pullFromCloud: () => Promise<boolean>;
+  pushToCloud: () => Promise<boolean>;
   geminiApiKey: string;
   setGeminiApiKey: (key: string) => void;
   geminiModel: string;
@@ -207,6 +403,37 @@ function readStringStorage(key: string, fallback: string): string {
   }
 }
 
+function readOptionalStringStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeTrackKey(raw: unknown, fallback: TrackKey = 'jlpt'): TrackKey {
+  return raw === 'jlpt' || raw === 'toeic' || raw === 'hsk' || raw === 'topik'
+    ? raw
+    : fallback;
+}
+
+function normalizeVoicePreset(raw: unknown, fallback: VoicePreset = 'keiko'): VoicePreset {
+  return raw === 'keiko' || raw === 'kenji' || raw === 'haruka' ? raw : fallback;
+}
+
+function normalizeMultiplier(raw: unknown, fallback: SrsMultiplier = '1.0x'): SrsMultiplier {
+  return raw === '0.75x' || raw === '1.0x' || raw === '1.25x' || raw === '1.5x'
+    ? raw
+    : fallback;
+}
+
+function normalizeTranslationLang(
+  raw: unknown,
+  fallback: TranslationLang = 'English'
+): TranslationLang {
+  return raw === 'English' || raw === 'Vietnamese' || raw === 'Japanese' ? raw : fallback;
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [routeStack, setRouteStack] = useState<RouteId[]>(['review']);
   const [navDirection, setNavDirection] = useState<NavDirection>('tab');
@@ -217,13 +444,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const canGoBack = routeStack.length > 1 && !PRIMARY_TAB_ROUTES.includes(route);
   const backLabel = ROUTE_TITLES[previousRoute] || 'Back';
 
-  const [activeTrack, setActiveTrackState] = useState<TrackKey>(() => {
-    const saved = readStringStorage('bunpro_active_track', 'jlpt');
-    return saved === 'toeic' || saved === 'hsk' || saved === 'topik' ? saved : 'jlpt';
+  const [curriculum, setCurriculum] = useState<CurriculumBundle>(() => {
+    const cached = readStorage<unknown>('bunpro_curriculum_v1', null);
+    const merged = mergeCurriculumBundle(cached);
+    return merged ?? buildLocalCurriculum();
   });
-  const [darkMode, setDarkModeState] = useState<boolean>(() => {
-    return readStringStorage('bunpro_dark_mode', 'false') === 'true';
+  const [curriculumSource, setCurriculumSource] = useState<'mongodb' | 'fallback' | 'cache'>(() => {
+    const cached = readStorage<unknown>('bunpro_curriculum_v1', null);
+    return mergeCurriculumBundle(cached) ? 'cache' : 'fallback';
   });
+
+  const [activeTrack, setActiveTrackState] = useState<TrackKey>(() =>
+    normalizeTrackKey(readStringStorage('bunpro_active_track', 'jlpt'))
+  );
+  const [darkMode, setDarkModeState] = useState<boolean>(
+    () => readStringStorage('bunpro_dark_mode', 'false') === 'true'
+  );
   const [selectedGrammarId, setSelectedGrammarId] = useState<string>('jlpt-wake');
   const [grammarProgress, setGrammarProgress] = useState<Record<string, GrammarProgressEntry>>(() =>
     readStorage<Record<string, GrammarProgressEntry>>('bunpro_grammar_progress_v1', {})
@@ -238,33 +474,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [customNews, setCustomNews] = useState<NewsArticle[]>(() =>
     readStorage<NewsArticle[]>('bunpro_custom_news_v2', [])
   );
+  const [readNewsIds, setReadNewsIds] = useState<string[]>(() =>
+    readStorage<string[]>('bunpro_read_news_ids_v1', [])
+  );
   const [customQuizzes, setCustomQuizzes] = useState<Partial<Record<TrackKey, QuizQuestion[]>>>(() =>
     readStorage<Partial<Record<TrackKey, QuizQuestion[]>>>('bunpro_custom_quizzes_v2', {})
+  );
+  const [quizAttempts, setQuizAttempts] = useState<QuizAttempt[]>(() =>
+    readStorage<QuizAttempt[]>('bunpro_quiz_attempts_v1', [])
+  );
+  const [listeningProgress, setListeningProgress] = useState<ListeningProgress[]>(() =>
+    readStorage<ListeningProgress[]>('bunpro_listening_progress_v1', [])
   );
   const [practicedChars, setPracticedChars] = useState<string[]>(() =>
     readStorage<string[]>('bunpro_practiced_chars_v1', [])
   );
-  const [voicePreset, setVoicePresetState] = useState<VoicePreset>(() => {
-    const v = readStringStorage('bunpro_voice_preset', 'keiko');
-    return v === 'kenji' || v === 'haruka' ? v : 'keiko';
-  });
-  const [srsMultiplier, setSrsMultiplierState] = useState<SrsMultiplier>(() => {
-    const m = readStringStorage('bunpro_srs_multiplier', '1.0x');
-    return m === '0.75x' || m === '1.25x' || m === '1.5x' ? m : '1.0x';
-  });
-  const [vacationMode, setVacationModeState] = useState<boolean>(() => {
-    return readStringStorage('bunpro_vacation_mode', 'false') === 'true';
-  });
-  const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(() => {
-    return readStringStorage('bunpro_haptics_enabled', 'true') !== 'false';
-  });
-  const [translationLang, setTranslationLangState] = useState<TranslationLang>(() => {
-    const l = readStringStorage('bunpro_translation_lang', 'English');
-    return l === 'Vietnamese' || l === 'Japanese' ? l : 'English';
-  });
-  const [furiganaOn, setFuriganaOnState] = useState<boolean>(() => {
-    return readStringStorage('bunpro_furigana_on', 'true') !== 'false';
-  });
+  const [voicePreset, setVoicePresetState] = useState<VoicePreset>(() =>
+    normalizeVoicePreset(readStringStorage('bunpro_voice_preset', 'keiko'))
+  );
+  const [srsMultiplier, setSrsMultiplierState] = useState<SrsMultiplier>(() =>
+    normalizeMultiplier(readStringStorage('bunpro_srs_multiplier', '1.0x'))
+  );
+  const [vacationMode, setVacationModeState] = useState<boolean>(
+    () => readStringStorage('bunpro_vacation_mode', 'false') === 'true'
+  );
+  const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(
+    () => readStringStorage('bunpro_haptics_enabled', 'true') !== 'false'
+  );
+  const [translationLang, setTranslationLangState] = useState<TranslationLang>(() =>
+    normalizeTranslationLang(readStringStorage('bunpro_translation_lang', 'English'))
+  );
+  const [furiganaOn, setFuriganaOnState] = useState<boolean>(
+    () => readStringStorage('bunpro_furigana_on', 'true') !== 'false'
+  );
   const [learnerName, setLearnerNameState] = useState<string>(() =>
     readStringStorage('bunpro_learner_name', 'Kenji')
   );
@@ -278,7 +520,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     readStorage<StudyHistoryEntry[]>('bunpro_study_history_v1', INITIAL_STUDY_HISTORY)
   );
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    readStorage<NotificationItem[]>('bunpro_notifications_v2', INITIAL_NOTIFICATIONS)
+    readStorage<NotificationItem[]>('bunpro_notifications_v2', INITIAL_NOTIFICATIONS).map(
+      normalizeNotification
+    )
   );
   const [xpEarned, setXpEarned] = useState<number>(() =>
     readStorage<number>('bunpro_xp_earned', 240)
@@ -286,7 +530,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [reviewsCompletedToday, setReviewsCompletedToday] = useState<number>(() =>
     readStorage<number>('bunpro_reviews_today', 18)
   );
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([WELCOME_CHAT_MESSAGE]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => {
+    const stored = readStorage<ChatMessage[]>('bunpro_chat_messages_v1', []);
+    return Array.isArray(stored) && stored.length > 0 ? stored : [WELCOME_CHAT_MESSAGE];
+  });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() =>
@@ -304,12 +551,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [elevenLabsModel, setElevenLabsModelState] = useState<string>(() =>
     readStringStorage('bunpro_elevenlabs_model', 'eleven_multilingual_v2')
   );
-  const [isFreshStart, setIsFreshStart] = useState<boolean>(() =>
-    readStringStorage('bunpro_fresh_start_v1', 'false') === 'true'
+  const [isFreshStart, setIsFreshStart] = useState<boolean>(
+    () => readStringStorage('bunpro_fresh_start_v1', 'false') === 'true'
   );
   const [streakDays, setStreakDays] = useState<number>(() =>
     readStorage<number>('bunpro_streak_days', 28)
   );
+
+  // Cloud Sync state
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() =>
+    readOptionalStringStorage('bunpro_last_synced_at_v1')
+  );
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
+  const [cloudHealth, setCloudHealth] = useState<CloudHealthInfo | null>(null);
+
+  const hasBootstrappedRef = useRef(false);
+  const lastAppliedSignatureRef = useRef<string>('');
+  const debounceTimerRef = useRef<number | null>(null);
 
   const haptic = useCallback(
     (style: HapticStyle = 'light') => {
@@ -327,6 +586,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const t = window.setTimeout(() => setToastMessage(null), 2200);
     return () => window.clearTimeout(t);
   }, [toastMessage]);
+
+  useEffect(() => {
+    writeStorage('bunpro_chat_messages_v1', chatMessages);
+  }, [chatMessages]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -347,7 +610,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const grammarPoints = useMemo(
     () =>
-      GRAMMAR_POINTS.map((g) => {
+      curriculum.grammarPoints.map((g) => {
         const override = grammarProgress[g.id];
         if (!override && isFreshStart) {
           return {
@@ -362,20 +625,590 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         return mergeGrammarWithProgress(g, override);
       }),
-    [grammarProgress, isFreshStart]
+    [curriculum.grammarPoints, grammarProgress, isFreshStart]
   );
+
+  const buildUnsignedPayload = useCallback(
+    (): Omit<ProgressBackupPayload, 'exportedAt' | 'updatedAt' | 'profile'> => ({
+      version: 2,
+      learnerName,
+      activeTrack,
+      xpEarned,
+      reviewsCompletedToday,
+      srsMultiplier,
+      dailyGoalMinutes,
+      savedGrammarIds,
+      grammarProgress,
+      customFlashcards,
+      customNews,
+      customQuizzes,
+      readNewsIds,
+      quizAttempts,
+      listeningProgress,
+      practicedChars,
+      studyHistory,
+      weeklyCheckins,
+      notifications,
+      chatMessages,
+      streakDays,
+      isFreshStart,
+      darkMode,
+      voicePreset,
+      vacationMode,
+      hapticsEnabled,
+      translationLang,
+      furiganaOn,
+    }),
+    [
+      learnerName,
+      activeTrack,
+      xpEarned,
+      reviewsCompletedToday,
+      srsMultiplier,
+      dailyGoalMinutes,
+      savedGrammarIds,
+      grammarProgress,
+      customFlashcards,
+      customNews,
+      customQuizzes,
+      readNewsIds,
+      quizAttempts,
+      listeningProgress,
+      practicedChars,
+      studyHistory,
+      weeklyCheckins,
+      notifications,
+      chatMessages,
+      streakDays,
+      isFreshStart,
+      darkMode,
+      voicePreset,
+      vacationMode,
+      hapticsEnabled,
+      translationLang,
+      furiganaOn,
+    ]
+  );
+
+  const payloadSignature = useMemo(
+    () => computeSyncSignature(buildUnsignedPayload()),
+    [buildUnsignedPayload]
+  );
+
+  const buildProgressBackupPayload = useCallback(
+    (): ProgressBackupPayload => ({
+      ...buildUnsignedPayload(),
+      exportedAt: new Date().toISOString(),
+    }),
+    [buildUnsignedPayload]
+  );
+
+  const buildPayloadRef = useRef(buildProgressBackupPayload);
+  buildPayloadRef.current = buildProgressBackupPayload;
+
+  const applyBackupPayload = useCallback(
+    (rawInput: Record<string, unknown>): ProgressBackupPayload => {
+      const nextLearnerName =
+        typeof rawInput.learnerName === 'string' && rawInput.learnerName.trim()
+          ? rawInput.learnerName.trim()
+          : 'Kenji';
+      const nextActiveTrack = normalizeTrackKey(rawInput.activeTrack, 'jlpt');
+      const nextXpEarned =
+        typeof rawInput.xpEarned === 'number' && Number.isFinite(rawInput.xpEarned)
+          ? Math.max(0, Math.round(rawInput.xpEarned))
+          : 0;
+      const nextReviewsCompletedToday =
+        typeof rawInput.reviewsCompletedToday === 'number' &&
+        Number.isFinite(rawInput.reviewsCompletedToday)
+          ? Math.max(0, Math.round(rawInput.reviewsCompletedToday))
+          : 0;
+      const nextSrsMultiplier = normalizeMultiplier(rawInput.srsMultiplier, '1.0x');
+      const nextDailyGoalMinutes =
+        typeof rawInput.dailyGoalMinutes === 'number' &&
+        Number.isFinite(rawInput.dailyGoalMinutes)
+          ? Math.min(240, Math.max(5, Math.round(rawInput.dailyGoalMinutes)))
+          : 20;
+      const nextSavedGrammarIds = Array.isArray(rawInput.savedGrammarIds)
+        ? rawInput.savedGrammarIds.filter((s): s is string => typeof s === 'string')
+        : [];
+      const nextGrammarProgress =
+        rawInput.grammarProgress &&
+        typeof rawInput.grammarProgress === 'object' &&
+        !Array.isArray(rawInput.grammarProgress)
+          ? (rawInput.grammarProgress as Record<string, GrammarProgressEntry>)
+          : {};
+      const nextCustomFlashcards = Array.isArray(rawInput.customFlashcards)
+        ? (rawInput.customFlashcards as FlashcardItem[])
+        : [];
+      const nextCustomNews = Array.isArray(rawInput.customNews)
+        ? (rawInput.customNews as NewsArticle[])
+        : [];
+      const nextCustomQuizzes =
+        rawInput.customQuizzes &&
+        typeof rawInput.customQuizzes === 'object' &&
+        !Array.isArray(rawInput.customQuizzes)
+          ? (rawInput.customQuizzes as Partial<Record<TrackKey, QuizQuestion[]>>)
+          : {};
+      const nextReadNewsIds = Array.isArray(rawInput.readNewsIds)
+        ? rawInput.readNewsIds.filter((s): s is string => typeof s === 'string')
+        : [];
+      const nextQuizAttempts = Array.isArray(rawInput.quizAttempts)
+        ? (rawInput.quizAttempts as QuizAttempt[])
+        : [];
+      const nextListeningProgress = Array.isArray(rawInput.listeningProgress)
+        ? (rawInput.listeningProgress as ListeningProgress[])
+        : [];
+      const nextPracticedChars = Array.isArray(rawInput.practicedChars)
+        ? rawInput.practicedChars.filter((s): s is string => typeof s === 'string')
+        : [];
+      const nextStudyHistory = Array.isArray(rawInput.studyHistory)
+        ? (rawInput.studyHistory as StudyHistoryEntry[])
+        : [];
+      const nextWeeklyCheckins =
+        Array.isArray(rawInput.weeklyCheckins) && rawInput.weeklyCheckins.length === 7
+          ? rawInput.weeklyCheckins.map(Boolean)
+          : [false, false, false, false, false, false, false];
+      const nextNotifications = Array.isArray(rawInput.notifications)
+        ? (rawInput.notifications as Array<Partial<NotificationItem>>).map(normalizeNotification)
+        : [];
+      const rawChat = Array.isArray(rawInput.chatMessages)
+        ? (rawInput.chatMessages as ChatMessage[])
+        : [];
+      const nextChatMessages = rawChat.length > 0 ? rawChat : [WELCOME_CHAT_MESSAGE];
+      const nextStreakDays =
+        typeof rawInput.streakDays === 'number' && Number.isFinite(rawInput.streakDays)
+          ? Math.max(0, Math.round(rawInput.streakDays))
+          : 0;
+      const nextIsFreshStart =
+        typeof rawInput.isFreshStart === 'boolean' ? rawInput.isFreshStart : false;
+      const nextDarkMode =
+        typeof rawInput.darkMode === 'boolean' ? rawInput.darkMode : false;
+      const nextVoicePreset = normalizeVoicePreset(rawInput.voicePreset, 'keiko');
+      const nextVacationMode =
+        typeof rawInput.vacationMode === 'boolean' ? rawInput.vacationMode : false;
+      const nextHapticsEnabled =
+        typeof rawInput.hapticsEnabled === 'boolean' ? rawInput.hapticsEnabled : true;
+      const nextTranslationLang = normalizeTranslationLang(rawInput.translationLang, 'English');
+      const nextFuriganaOn =
+        typeof rawInput.furiganaOn === 'boolean' ? rawInput.furiganaOn : true;
+
+      const unsigned: Omit<ProgressBackupPayload, 'exportedAt' | 'updatedAt' | 'profile'> = {
+        version: 2,
+        learnerName: nextLearnerName,
+        activeTrack: nextActiveTrack,
+        xpEarned: nextXpEarned,
+        reviewsCompletedToday: nextReviewsCompletedToday,
+        srsMultiplier: nextSrsMultiplier,
+        dailyGoalMinutes: nextDailyGoalMinutes,
+        savedGrammarIds: nextSavedGrammarIds,
+        grammarProgress: nextGrammarProgress,
+        customFlashcards: nextCustomFlashcards,
+        customNews: nextCustomNews,
+        customQuizzes: nextCustomQuizzes,
+        readNewsIds: nextReadNewsIds,
+        quizAttempts: nextQuizAttempts,
+        listeningProgress: nextListeningProgress,
+        practicedChars: nextPracticedChars,
+        studyHistory: nextStudyHistory,
+        weeklyCheckins: nextWeeklyCheckins,
+        notifications: nextNotifications,
+        chatMessages: nextChatMessages,
+        streakDays: nextStreakDays,
+        isFreshStart: nextIsFreshStart,
+        darkMode: nextDarkMode,
+        voicePreset: nextVoicePreset,
+        vacationMode: nextVacationMode,
+        hapticsEnabled: nextHapticsEnabled,
+        translationLang: nextTranslationLang,
+        furiganaOn: nextFuriganaOn,
+      };
+
+      lastAppliedSignatureRef.current = computeSyncSignature(unsigned);
+
+      writeStorage('bunpro_learner_name', nextLearnerName);
+      writeStorage('bunpro_active_track', nextActiveTrack);
+      writeStorage('bunpro_xp_earned', nextXpEarned);
+      writeStorage('bunpro_reviews_today', nextReviewsCompletedToday);
+      writeStorage('bunpro_srs_multiplier', nextSrsMultiplier);
+      writeStorage('bunpro_daily_goal_mins', nextDailyGoalMinutes);
+      writeStorage('bunpro_saved_grammar_ids', nextSavedGrammarIds);
+      writeStorage('bunpro_grammar_progress_v1', nextGrammarProgress);
+      writeStorage('bunpro_custom_flashcards_v2', nextCustomFlashcards);
+      writeStorage('bunpro_custom_news_v2', nextCustomNews);
+      writeStorage('bunpro_custom_quizzes_v2', nextCustomQuizzes);
+      writeStorage('bunpro_read_news_ids_v1', nextReadNewsIds);
+      writeStorage('bunpro_quiz_attempts_v1', nextQuizAttempts);
+      writeStorage('bunpro_listening_progress_v1', nextListeningProgress);
+      writeStorage('bunpro_practiced_chars_v1', nextPracticedChars);
+      writeStorage('bunpro_study_history_v1', nextStudyHistory);
+      writeStorage('bunpro_weekly_checkins', nextWeeklyCheckins);
+      writeStorage('bunpro_notifications_v2', nextNotifications);
+      writeStorage('bunpro_chat_messages_v1', nextChatMessages);
+      writeStorage('bunpro_streak_days', nextStreakDays);
+      writeStorage('bunpro_fresh_start_v1', String(nextIsFreshStart));
+      writeStorage('bunpro_dark_mode', String(nextDarkMode));
+      writeStorage('bunpro_voice_preset', nextVoicePreset);
+      writeStorage('bunpro_vacation_mode', String(nextVacationMode));
+      writeStorage('bunpro_haptics_enabled', String(nextHapticsEnabled));
+      writeStorage('bunpro_translation_lang', nextTranslationLang);
+      writeStorage('bunpro_furigana_on', String(nextFuriganaOn));
+      writeStorage('bunpro_pending_push_v1', 'false');
+
+      setLearnerNameState(nextLearnerName);
+      setActiveTrackState(nextActiveTrack);
+      setXpEarned(nextXpEarned);
+      setReviewsCompletedToday(nextReviewsCompletedToday);
+      setSrsMultiplierState(nextSrsMultiplier);
+      setDailyGoalMinutesState(nextDailyGoalMinutes);
+      setSavedGrammarIds(nextSavedGrammarIds);
+      setGrammarProgress(nextGrammarProgress);
+      setCustomFlashcards(nextCustomFlashcards);
+      setCustomNews(nextCustomNews);
+      setReadNewsIds(nextReadNewsIds);
+      setCustomQuizzes(nextCustomQuizzes);
+      setQuizAttempts(nextQuizAttempts);
+      setListeningProgress(nextListeningProgress);
+      setPracticedChars(nextPracticedChars);
+      setStudyHistory(nextStudyHistory);
+      setWeeklyCheckins(nextWeeklyCheckins);
+      setNotifications(nextNotifications);
+      setChatMessages(nextChatMessages);
+      setStreakDays(nextStreakDays);
+      setIsFreshStart(nextIsFreshStart);
+      setDarkModeState(nextDarkMode);
+      setVoicePresetState(nextVoicePreset);
+      setVacationModeState(nextVacationMode);
+      setHapticsEnabledState(nextHapticsEnabled);
+      setTranslationLangState(nextTranslationLang);
+      setFuriganaOnState(nextFuriganaOn);
+
+      const firstForTrack = curriculum.grammarPoints.find((g) => g.track === nextActiveTrack);
+      if (firstForTrack) {
+        setSelectedGrammarId(firstForTrack.id);
+      }
+
+      return {
+        ...unsigned,
+        exportedAt:
+          typeof rawInput.exportedAt === 'string' && rawInput.exportedAt
+            ? rawInput.exportedAt
+            : new Date().toISOString(),
+        ...(typeof rawInput.updatedAt === 'string' ? { updatedAt: rawInput.updatedAt } : {}),
+      };
+    },
+    [curriculum.grammarPoints]
+  );
+
+  const fetchCurriculum = useCallback(async () => {
+    try {
+      const res = await fetch('/api/curriculum');
+      if (!res.ok) return;
+      const json = (await res.json()) as unknown;
+      const merged = mergeCurriculumBundle(json);
+      if (merged) {
+        setCurriculum(merged);
+        setCurriculumSource(merged.source === 'mongodb' ? 'mongodb' : 'fallback');
+        writeStorage('bunpro_curriculum_v1', merged);
+      }
+    } catch {
+      // Keep local/cached curriculum fallback when offline
+    }
+  }, []);
+
+  const fetchHealth = useCallback(async (): Promise<CloudHealthInfo | null> => {
+    try {
+      const res = await fetch('/api/health');
+      if (!res.ok) {
+        const errInfo: CloudHealthInfo = {
+          ok: false,
+          status: 'error',
+          db: 'disconnected',
+          profileCount: 0,
+          curriculumCount: 0,
+          error: `Health HTTP ${res.status}`,
+        };
+        setCloudHealth(errInfo);
+        return null;
+      }
+      const health = (await res.json()) as CloudHealthInfo;
+      setCloudHealth(health);
+      return health;
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Server unreachable';
+      setCloudHealth({
+        ok: false,
+        status: 'offline',
+        db: 'disconnected',
+        profileCount: 0,
+        curriculumCount: 0,
+        error: errMsg,
+      });
+      return null;
+    }
+  }, []);
+
+  const pushPayloadToCloud = useCallback(
+    async (payload: ProgressBackupPayload): Promise<boolean> => {
+      setSyncStatus('syncing');
+      try {
+        const res = await fetch('/api/import', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Profile-Id': PROFILE_ID,
+          },
+          body: JSON.stringify(payload),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          imported?: boolean;
+          bootstrap?: ProgressBackupPayload;
+          error?: string;
+        };
+        if (!res.ok || !json.imported) {
+          const msg = json.error || `Sync push failed (HTTP ${res.status})`;
+          setSyncStatus(res.status === 503 ? 'offline' : 'error');
+          setLastSyncError(msg);
+          writeStorage('bunpro_pending_push_v1', 'true');
+          return false;
+        }
+        const syncedTs = json.bootstrap?.updatedAt || new Date().toISOString();
+        setLastSyncedAt(syncedTs);
+        setLastSyncError(null);
+        setSyncStatus('synced');
+        writeStorage('bunpro_last_synced_at_v1', syncedTs);
+        writeStorage('bunpro_pending_push_v1', 'false');
+        void fetchHealth();
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Network error during cloud push';
+        setSyncStatus('offline');
+        setLastSyncError(msg);
+        writeStorage('bunpro_pending_push_v1', 'true');
+        return false;
+      }
+    },
+    [fetchHealth]
+  );
+
+  const pullFromCloud = useCallback(async (): Promise<boolean> => {
+    setSyncStatus('syncing');
+    await fetchCurriculum();
+    const health = await fetchHealth();
+    if (!health || health.db !== 'mongodb') {
+      setSyncStatus('offline');
+      setLastSyncError(health?.error || 'MongoDB is disconnected or unreachable.');
+      return false;
+    }
+    try {
+      const res = await fetch('/api/bootstrap', {
+        headers: { 'X-Profile-Id': PROFILE_ID },
+      });
+      const json = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
+        error?: string;
+      };
+      if (!res.ok) {
+        const msg = json.error || `Pull failed (HTTP ${res.status})`;
+        setSyncStatus(res.status === 503 ? 'offline' : 'error');
+        setLastSyncError(msg);
+        return false;
+      }
+      applyBackupPayload(json as unknown as Record<string, unknown>);
+      const syncedTs = json.updatedAt || json.exportedAt || new Date().toISOString();
+      setLastSyncedAt(syncedTs);
+      setLastSyncError(null);
+      setSyncStatus('synced');
+      writeStorage('bunpro_last_synced_at_v1', syncedTs);
+      writeStorage('bunpro_pending_push_v1', 'false');
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Network error during cloud pull';
+      setSyncStatus('offline');
+      setLastSyncError(msg);
+      return false;
+    }
+  }, [applyBackupPayload, fetchCurriculum, fetchHealth]);
+
+  const pushToCloud = useCallback(async (): Promise<boolean> => {
+    const health = await fetchHealth();
+    if (!health || health.db !== 'mongodb') {
+      setSyncStatus('offline');
+      setLastSyncError(health?.error || 'MongoDB is disconnected or unreachable.');
+      return false;
+    }
+    return pushPayloadToCloud(buildPayloadRef.current());
+  }, [fetchHealth, pushPayloadToCloud]);
+
+  const syncNow = useCallback(async (): Promise<boolean> => {
+    setSyncStatus('syncing');
+    await fetchCurriculum();
+    const health = await fetchHealth();
+    if (!health || health.db !== 'mongodb') {
+      setSyncStatus('offline');
+      setLastSyncError(health?.error || 'MongoDB is disconnected or unreachable.');
+      return false;
+    }
+
+    const pendingPush = readStringStorage('bunpro_pending_push_v1', 'false') === 'true';
+    if (pendingPush) {
+      return pushPayloadToCloud(buildPayloadRef.current());
+    }
+
+    try {
+      const res = await fetch('/api/bootstrap', {
+        headers: { 'X-Profile-Id': PROFILE_ID },
+      });
+      const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
+        error?: string;
+      };
+      if (!res.ok) {
+        setSyncStatus(res.status === 503 ? 'offline' : 'error');
+        setLastSyncError(serverPayload.error || `Bootstrap failed (HTTP ${res.status})`);
+        return false;
+      }
+
+      const localPayload = buildPayloadRef.current();
+      const localHasData =
+        !localPayload.isFreshStart ||
+        localPayload.xpEarned > 0 ||
+        Object.keys(localPayload.grammarProgress).length > 0 ||
+        localPayload.studyHistory.length > 0 ||
+        localPayload.customFlashcards.length > 0 ||
+        localPayload.customNews.length > 0 ||
+        localPayload.savedGrammarIds.length > 0 ||
+        localPayload.practicedChars.length > 0;
+
+      if (isServerPayloadFreshEmpty(serverPayload) && localHasData) {
+        return pushPayloadToCloud(localPayload);
+      }
+
+      applyBackupPayload(serverPayload as unknown as Record<string, unknown>);
+      const syncedTs = serverPayload.updatedAt || serverPayload.exportedAt || new Date().toISOString();
+      setLastSyncedAt(syncedTs);
+      setLastSyncError(null);
+      setSyncStatus('synced');
+      writeStorage('bunpro_last_synced_at_v1', syncedTs);
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Network error during sync';
+      setSyncStatus('offline');
+      setLastSyncError(msg);
+      return false;
+    }
+  }, [applyBackupPayload, fetchCurriculum, fetchHealth, pushPayloadToCloud]);
+
+  // Initial mount bootstrap: fetch /api/curriculum, check /api/health, hydrate/push /api/bootstrap
+  useEffect(() => {
+    let cancelled = false;
+    const bootstrap = async () => {
+      setSyncStatus('syncing');
+      await fetchCurriculum();
+      if (cancelled) return;
+
+      const health = await fetchHealth();
+      if (cancelled) return;
+
+      if (!health || health.db !== 'mongodb') {
+        lastAppliedSignatureRef.current = payloadSignature;
+        hasBootstrappedRef.current = true;
+        setSyncStatus('offline');
+        setLastSyncError(health?.error || 'MongoDB disconnected — running on offline cache');
+        return;
+      }
+
+      const pendingPush = readStringStorage('bunpro_pending_push_v1', 'false') === 'true';
+      try {
+        const res = await fetch('/api/bootstrap', {
+          headers: { 'X-Profile-Id': PROFILE_ID },
+        });
+        if (cancelled) return;
+        const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
+          error?: string;
+        };
+        if (!res.ok) {
+          lastAppliedSignatureRef.current = payloadSignature;
+          hasBootstrappedRef.current = true;
+          setSyncStatus(res.status === 503 ? 'offline' : 'error');
+          setLastSyncError(serverPayload.error || `Bootstrap failed (HTTP ${res.status})`);
+          return;
+        }
+
+        const localPayload = buildPayloadRef.current();
+        const localHasData =
+          !localPayload.isFreshStart ||
+          localPayload.xpEarned > 0 ||
+          Object.keys(localPayload.grammarProgress).length > 0 ||
+          localPayload.studyHistory.length > 0 ||
+          localPayload.customFlashcards.length > 0 ||
+          localPayload.customNews.length > 0 ||
+          localPayload.savedGrammarIds.length > 0 ||
+          localPayload.practicedChars.length > 0;
+
+        if (pendingPush || (isServerPayloadFreshEmpty(serverPayload) && localHasData)) {
+          lastAppliedSignatureRef.current = payloadSignature;
+          hasBootstrappedRef.current = true;
+          await pushPayloadToCloud(localPayload);
+          return;
+        }
+
+        applyBackupPayload(serverPayload as unknown as Record<string, unknown>);
+        const syncedTs =
+          serverPayload.updatedAt || serverPayload.exportedAt || new Date().toISOString();
+        setLastSyncedAt(syncedTs);
+        setLastSyncError(null);
+        setSyncStatus('synced');
+        writeStorage('bunpro_last_synced_at_v1', syncedTs);
+        hasBootstrappedRef.current = true;
+      } catch (err) {
+        if (cancelled) return;
+        lastAppliedSignatureRef.current = payloadSignature;
+        hasBootstrappedRef.current = true;
+        setSyncStatus('offline');
+        setLastSyncError(err instanceof Error ? err.message : 'Unable to reach cloud sync server');
+      }
+    };
+
+    void bootstrap();
+    return () => {
+      cancelled = true;
+    };
+    // Run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-debounce-push whenever study progress, settings, or custom content changes
+  useEffect(() => {
+    if (!hasBootstrappedRef.current) return;
+    if (lastAppliedSignatureRef.current === payloadSignature) return;
+
+    lastAppliedSignatureRef.current = payloadSignature;
+    writeStorage('bunpro_pending_push_v1', 'true');
+
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      void pushPayloadToCloud(buildPayloadRef.current());
+    }, 1200);
+
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, [payloadSignature, pushPayloadToCloud]);
 
   const setActiveTrack = useCallback(
     (track: TrackKey) => {
       haptic('light');
       setActiveTrackState(track);
       writeStorage('bunpro_active_track', track);
-      const firstForTrack = GRAMMAR_POINTS.find((g) => g.track === track);
+      const firstForTrack = curriculum.grammarPoints.find((g) => g.track === track);
       if (firstForTrack) {
         setSelectedGrammarId(firstForTrack.id);
       }
     },
-    [haptic]
+    [curriculum.grammarPoints, haptic]
   );
 
   const setDarkMode = useCallback(
@@ -454,7 +1287,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const recordSrsReview = useCallback(
     (grammarId: string, rating: SrsRating): GrammarProgressEntry | null => {
-      const base = GRAMMAR_POINTS.find((g) => g.id === grammarId);
+      const base = curriculum.grammarPoints.find((g) => g.id === grammarId);
       if (!base) return null;
       const effectiveBase =
         isFreshStart && !grammarProgress[grammarId]
@@ -480,7 +1313,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       bumpStreakIfZero();
       return updated;
     },
-    [grammarProgress, isFreshStart, srsMultiplier, addStudyHistory, bumpStreakIfZero]
+    [curriculum.grammarPoints, grammarProgress, isFreshStart, srsMultiplier, addStudyHistory, bumpStreakIfZero]
   );
 
   const toggleSavedGrammar = useCallback(
@@ -541,6 +1374,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const markNewsRead = useCallback((articleId: string) => {
+    setReadNewsIds((prev) => {
+      if (prev.includes(articleId)) return prev;
+      const next = [...prev, articleId];
+      writeStorage('bunpro_read_news_ids_v1', next);
+      return next;
+    });
+  }, []);
+
   const addCustomQuiz = useCallback((track: TrackKey, questions: QuizQuestion[]) => {
     setCustomQuizzes((prev) => {
       const existing = prev[track] || [];
@@ -549,6 +1391,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, []);
+
+  const recordQuizAttempt = useCallback(
+    (attempt: Omit<QuizAttempt, 'id' | 'completedAt'>) => {
+      const full: QuizAttempt = {
+        ...attempt,
+        id: `qa-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        completedAt: new Date().toISOString(),
+      };
+      setQuizAttempts((prev) => {
+        const next = [full, ...prev].slice(0, 40);
+        writeStorage('bunpro_quiz_attempts_v1', next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const recordListeningProgress = useCallback(
+    (entry: {
+      track: TrackKey;
+      episodeId: string;
+      comprehensionPassed?: boolean;
+      selectedAnswer?: number | null;
+      shadowScore?: number;
+    }) => {
+      const nowIso = new Date().toISOString();
+      setListeningProgress((prev) => {
+        const idx = prev.findIndex(
+          (item) => item.track === entry.track && item.episodeId === entry.episodeId
+        );
+        const existing = idx >= 0 ? prev[idx] : null;
+        const updated: ListeningProgress = {
+          track: entry.track,
+          episodeId: entry.episodeId,
+          comprehensionPassed:
+            entry.comprehensionPassed ?? existing?.comprehensionPassed ?? false,
+          selectedAnswer:
+            entry.selectedAnswer !== undefined
+              ? entry.selectedAnswer
+              : existing?.selectedAnswer ?? null,
+          bestShadowScore: Math.max(
+            existing?.bestShadowScore ?? 0,
+            entry.shadowScore ?? 0
+          ),
+          attemptsCount: (existing?.attemptsCount ?? 0) + 1,
+          updatedAt: nowIso,
+        };
+        const next =
+          idx >= 0
+            ? prev.map((item, i) => (i === idx ? updated : item))
+            : [updated, ...prev].slice(0, 40);
+        writeStorage('bunpro_listening_progress_v1', next);
+        return next;
+      });
+    },
+    []
+  );
 
   const markCharPracticed = useCallback(
     (charKey: string) => {
@@ -714,51 +1613,83 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const exportProgressJson = useCallback(() => {
-    return JSON.stringify(
-      {
-        exportedAt: new Date().toISOString(),
-        learnerName,
-        activeTrack,
-        xpEarned,
-        reviewsCompletedToday,
-        srsMultiplier,
-        dailyGoalMinutes,
-        savedGrammarIds,
-        grammarProgress,
-        customFlashcards,
-        practicedChars,
-        studyHistory,
-      },
-      null,
-      2
-    );
-  }, [
-    learnerName,
-    activeTrack,
-    xpEarned,
-    reviewsCompletedToday,
-    srsMultiplier,
-    dailyGoalMinutes,
-    savedGrammarIds,
-    grammarProgress,
-    customFlashcards,
-    practicedChars,
-    studyHistory,
-  ]);
+    return JSON.stringify(buildProgressBackupPayload(), null, 2);
+  }, [buildProgressBackupPayload]);
+
+  const importProgressJson = useCallback(
+    async (raw: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return { ok: false, error: 'Backup JSON must be an object.' };
+        }
+        const applied = applyBackupPayload(parsed as Record<string, unknown>);
+        await pushPayloadToCloud(applied);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Invalid JSON backup file.',
+        };
+      }
+    },
+    [applyBackupPayload, pushPayloadToCloud]
+  );
 
   const resetAllProgress = useCallback(() => {
     haptic('warning');
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
     const emptyWeek = [false, false, false, false, false, false, false];
+    const resetUnsigned: Omit<ProgressBackupPayload, 'exportedAt' | 'updatedAt' | 'profile'> = {
+      version: 2,
+      learnerName: 'Kenji',
+      activeTrack: 'jlpt',
+      xpEarned: 0,
+      reviewsCompletedToday: 0,
+      srsMultiplier: '1.0x',
+      dailyGoalMinutes: 20,
+      savedGrammarIds: [],
+      grammarProgress: {},
+      customFlashcards: [],
+      customNews: [],
+      customQuizzes: {},
+      readNewsIds: [],
+      quizAttempts: [],
+      listeningProgress: [],
+      practicedChars: [],
+      studyHistory: [],
+      weeklyCheckins: emptyWeek,
+      notifications: [],
+      chatMessages: [WELCOME_CHAT_MESSAGE],
+      streakDays: 0,
+      isFreshStart: true,
+      darkMode: false,
+      voicePreset: 'keiko',
+      vacationMode: false,
+      hapticsEnabled: true,
+      translationLang: 'English',
+      furiganaOn: true,
+    };
+    lastAppliedSignatureRef.current = computeSyncSignature(resetUnsigned);
+
     writeStorage('bunpro_fresh_start_v1', 'true');
     writeStorage('bunpro_grammar_progress_v1', {});
     writeStorage('bunpro_saved_grammar_ids', []);
     writeStorage('bunpro_custom_flashcards_v2', []);
     writeStorage('bunpro_custom_news_v2', []);
     writeStorage('bunpro_custom_quizzes_v2', {});
+    writeStorage('bunpro_read_news_ids_v1', []);
+    writeStorage('bunpro_quiz_attempts_v1', []);
+    writeStorage('bunpro_listening_progress_v1', []);
     writeStorage('bunpro_practiced_chars_v1', []);
     writeStorage('bunpro_weekly_checkins', emptyWeek);
     writeStorage('bunpro_study_history_v1', []);
     writeStorage('bunpro_notifications_v2', []);
+    writeStorage('bunpro_chat_messages_v1', [WELCOME_CHAT_MESSAGE]);
     writeStorage('bunpro_xp_earned', 0);
     writeStorage('bunpro_reviews_today', 0);
     writeStorage('bunpro_streak_days', 0);
@@ -785,7 +1716,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSavedGrammarIds([]);
     setCustomFlashcards([]);
     setCustomNews([]);
+    setReadNewsIds([]);
     setCustomQuizzes({});
+    setQuizAttempts([]);
+    setListeningProgress([]);
     setPracticedChars([]);
     setWeeklyCheckins(emptyWeek);
     setStudyHistory([]);
@@ -807,7 +1741,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLearnerNameState('Kenji');
     setDailyGoalMinutesState(20);
     setChatMessages([WELCOME_CHAT_MESSAGE]);
-  }, [haptic]);
+
+    void pushPayloadToCloud({
+      ...resetUnsigned,
+      exportedAt: new Date().toISOString(),
+    });
+  }, [haptic, pushPayloadToCloud]);
 
   const selectedGrammar =
     grammarPoints.find((g) => g.id === selectedGrammarId) ||
@@ -833,6 +1772,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setDarkMode,
         selectedGrammarId,
         setSelectedGrammarId,
+        curriculum,
+        curriculumSource,
         grammarPoints,
         selectedGrammar,
         recordSrsReview,
@@ -845,8 +1786,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setFlashcardSourceMode,
         customNews,
         addCustomNews,
+        readNewsIds,
+        markNewsRead,
         customQuizzes,
         addCustomQuiz,
+        quizAttempts,
+        recordQuizAttempt,
+        listeningProgress,
+        recordListeningProgress,
         practicedChars,
         markCharPracticed,
         voicePreset,
@@ -884,7 +1831,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toastMessage,
         showToast,
         exportProgressJson,
+        importProgressJson,
         resetAllProgress,
+        syncStatus,
+        lastSyncedAt,
+        lastSyncError,
+        cloudHealth,
+        syncNow,
+        pullFromCloud,
+        pushToCloud,
         geminiApiKey,
         setGeminiApiKey,
         geminiModel,

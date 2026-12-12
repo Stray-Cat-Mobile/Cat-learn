@@ -37,6 +37,9 @@ public final class AppStore: ObservableObject {
         public static let elevenLabsModel = "bunpro_elevenlabs_model"
         public static let isFreshStart = "bunpro_fresh_start_v1"
         public static let streakDays = "bunpro_streak_days"
+        public static let autoSyncEnabled = "bunpro_auto_sync_enabled"
+        public static let lastSyncedAt = "bunpro_last_synced_at"
+        fileprivate static let cachedCurriculum = "catlearn_cached_curriculum_v1"
         fileprivate static let testSQLitePath = "catlearn_test_sqlite_path"
     }
 
@@ -51,6 +54,9 @@ public final class AppStore: ObservableObject {
     private let database: SQLiteDatabase
     private var toastWorkItem: DispatchWorkItem?
     private var isHydrating = false
+    private var hasPendingLocalChanges = false
+    private var autoPushTask: Task<Void, Never>?
+    private var didRunLaunchSync = false
 
     // Navigation state
     @Published public private(set) var routeStack: [RouteId] = [.review]
@@ -78,6 +84,16 @@ public final class AppStore: ObservableObject {
     @Published public private(set) var syncStatus: SyncStatus = .offline
     @Published public private(set) var lastSyncError: String?
     @Published public private(set) var lastHealthResult: BackendHealthResult?
+    @Published public private(set) var lastSyncedAt: String?
+    @Published public private(set) var syncedCurriculum: CurriculumBundle?
+    @Published public private(set) var curriculumSource: String = "local"
+    @Published public private(set) var curriculumUpdatedAt: String?
+    @Published public private(set) var isSyncingCurriculum: Bool = false
+    @Published public var autoSyncEnabled: Bool {
+        didSet {
+            defaults.set(autoSyncEnabled, forKey: StorageKey.autoSyncEnabled)
+        }
+    }
 
     // Domain & Persisted State (SQLite-backed)
     @Published public private(set) var activeTrack: TrackKey = .jlpt
@@ -120,6 +136,7 @@ public final class AppStore: ObservableObject {
                 defaultTrack: activeTrack,
                 messages: chatMessages
             )
+            markLocalMutationAndScheduleAutoPush()
         }
     }
     @Published public private(set) var toastMessage: String?
@@ -137,6 +154,7 @@ public final class AppStore: ObservableObject {
         didSet {
             defaults.set(aiServerURL, forKey: StorageKey.aiServerURL)
             if aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                autoPushTask?.cancel()
                 syncStatus = .offline
             }
         }
@@ -198,6 +216,15 @@ public final class AppStore: ObservableObject {
         self.elevenLabsVoiceId = defaults.string(forKey: StorageKey.elevenLabsVoiceId) ?? ""
         let savedElevenModel = defaults.string(forKey: StorageKey.elevenLabsModel) ?? "eleven_multilingual_v2"
         self.elevenLabsModel = savedElevenModel.isEmpty ? "eleven_multilingual_v2" : savedElevenModel
+        self.autoSyncEnabled = defaults.object(forKey: StorageKey.autoSyncEnabled) as? Bool ?? true
+        self.lastSyncedAt = defaults.string(forKey: StorageKey.lastSyncedAt)
+
+        if let cachedData = defaults.data(forKey: StorageKey.cachedCurriculum),
+           let cached = try? JSONDecoder().decode(CurriculumBundle.self, from: cachedData) {
+            self.syncedCurriculum = cached
+            self.curriculumSource = "cached"
+            self.curriculumUpdatedAt = cached.updatedAt.isEmpty ? nil : cached.updatedAt
+        }
 
         reloadFromDB()
         syncElevenLabsConfig()
@@ -265,20 +292,152 @@ public final class AppStore: ObservableObject {
         notifications = snap.notifications
         chatMessages = snap.chatMessages.isEmpty ? [Self.welcomeChatMessage] : snap.chatMessages
 
-        let currentTrackMatches = TracksData.grammarPoints.first(where: { $0.id == selectedGrammarId })?.track == activeTrack
+        let currentTrackMatches = curriculumGrammarPoints.first(where: { $0.id == selectedGrammarId })?.track == activeTrack
         if !currentTrackMatches {
-            selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == activeTrack })?.id ?? "jlpt-wake"
+            selectedGrammarId = curriculumGrammarPoints.first(where: { $0.track == activeTrack })?.id ?? "jlpt-wake"
         }
     }
 
-    // MARK: - Computed Properties
+    // MARK: - Dynamic Curriculum & Computed Properties
+
+    public func trackMeta(for track: TrackKey) -> TrackMeta {
+        let local = TracksData.trackMeta[track] ?? TracksData.trackMeta[.jlpt]!
+        guard let remote = syncedCurriculum?.trackMeta[track] else {
+            return local
+        }
+        return TrackMeta(
+            key: remote.key,
+            shortName: remote.shortName.isEmpty ? local.shortName : remote.shortName,
+            nativeLabel: remote.nativeLabel.isEmpty ? local.nativeLabel : remote.nativeLabel,
+            levelBadge: remote.levelBadge.isEmpty ? local.levelBadge : remote.levelBadge,
+            themeName: remote.themeName.isEmpty ? local.themeName : remote.themeName,
+            swatchHex: remote.swatchHex.isEmpty ? local.swatchHex : remote.swatchHex,
+            langCode: remote.langCode.isEmpty ? local.langCode : remote.langCode,
+            reviewSubtitle: remote.reviewSubtitle.isEmpty ? local.reviewSubtitle : remote.reviewSubtitle,
+            pendingHeading: remote.pendingHeading.isEmpty ? local.pendingHeading : remote.pendingHeading,
+            pendingCount: 0,
+            masteredCount: 0,
+            deckTitle: remote.deckTitle.isEmpty ? local.deckTitle : remote.deckTitle,
+            deckLearnedSummary: "",
+            deckPct: "0.0%",
+            newsCardSub: remote.newsCardSub.isEmpty ? local.newsCardSub : remote.newsCardSub,
+            kvTitle: remote.kvTitle.isEmpty ? local.kvTitle : remote.kvTitle,
+            kvSub: remote.kvSub.isEmpty ? local.kvSub : remote.kvSub,
+            kvBadge: remote.kvBadge.isEmpty ? local.kvBadge : remote.kvBadge,
+            kvTabLabel: remote.kvTabLabel.isEmpty ? local.kvTabLabel : remote.kvTabLabel,
+            listenCardSub: remote.listenCardSub.isEmpty ? local.listenCardSub : remote.listenCardSub,
+            statsPathLabel: remote.statsPathLabel.isEmpty ? local.statsPathLabel : remote.statsPathLabel,
+            statsPathTitle: remote.statsPathTitle.isEmpty ? local.statsPathTitle : remote.statsPathTitle,
+            statsLearned: "",
+            statsPassed: "0",
+            statsPending: "0",
+            dailyTestTitle: remote.dailyTestTitle.isEmpty ? local.dailyTestTitle : remote.dailyTestTitle,
+            dailyTestDesc: remote.dailyTestDesc.isEmpty ? local.dailyTestDesc : remote.dailyTestDesc,
+            srsSessionTitle: remote.srsSessionTitle.isEmpty ? local.srsSessionTitle : remote.srsSessionTitle,
+            srsInputLabel: remote.srsInputLabel.isEmpty ? local.srsInputLabel : remote.srsInputLabel,
+            aiTrackName: remote.aiTrackName.isEmpty ? local.aiTrackName : remote.aiTrackName,
+            aiLevels: remote.aiLevels.isEmpty ? local.aiLevels : remote.aiLevels,
+            aiDefaultLevel: remote.aiDefaultLevel.isEmpty ? local.aiDefaultLevel : remote.aiDefaultLevel,
+            aiPromptChips: remote.aiPromptChips.isEmpty ? local.aiPromptChips : remote.aiPromptChips
+        )
+    }
 
     public var currentTrackMeta: TrackMeta {
-        TracksData.trackMeta[activeTrack] ?? TracksData.trackMeta[.jlpt]!
+        trackMeta(for: activeTrack)
+    }
+
+    public var curriculumGrammarPoints: [GrammarPointItem] {
+        let local = TracksData.grammarPoints
+        guard let remote = syncedCurriculum?.grammarPoints, !remote.isEmpty else {
+            return local
+        }
+        return Self.mergeById(local: local, remote: remote, id: \.id)
+    }
+
+    public var curriculumGrammarCount: Int {
+        curriculumGrammarPoints.count
+    }
+
+    public func curriculumFlashcards(for track: TrackKey) -> [FlashcardItem] {
+        let local = TracksData.flashcardsByTrack[track] ?? []
+        guard let remote = syncedCurriculum?.flashcardsByTrack[track], !remote.isEmpty else {
+            return local
+        }
+        return Self.mergeById(local: local, remote: remote, id: \.id)
+    }
+
+    public func curriculumSRSPrompts(for track: TrackKey) -> [SRSPromptItem] {
+        let local = TracksData.srsItemsByTrack[track] ?? []
+        guard let remote = syncedCurriculum?.srsItemsByTrack[track], !remote.isEmpty else {
+            return local
+        }
+        return Self.mergeById(local: local, remote: remote, id: \.grammarId)
+    }
+
+    public func curriculumQuizzes(for track: TrackKey) -> TrackQuizzes {
+        let local = TracksData.quizzesByTrack[track] ?? TracksData.quizzesByTrack[.jlpt]!
+        guard let remote = syncedCurriculum?.quizzesByTrack[track] else {
+            return local
+        }
+        let remoteSQ = remote.sectionQuizzes
+        let hasRemoteSQ = !remoteSQ.verbs.isEmpty || !remoteSQ.particles.isEmpty || !remoteSQ.nuance.isEmpty
+        return TrackQuizzes(
+            daily: remote.daily.isEmpty ? local.daily : remote.daily,
+            mini: remote.mini.isEmpty ? local.mini : remote.mini,
+            sectionQuizzes: hasRemoteSQ ? remoteSQ : local.sectionQuizzes
+        )
+    }
+
+    public func curriculumNews(for track: TrackKey) -> [NewsArticle] {
+        let local = TracksData.newsByTrack[track] ?? []
+        guard let remote = syncedCurriculum?.newsByTrack[track], !remote.isEmpty else {
+            return local
+        }
+        return Self.mergeById(local: local, remote: remote, id: \.id)
+    }
+
+    public func curriculumKanjiVocab(for track: TrackKey) -> TrackKanjiVocab {
+        let local = TracksData.kanjiVocabByTrack[track] ?? TracksData.kanjiVocabByTrack[.jlpt]!
+        guard let remote = syncedCurriculum?.kanjiVocabByTrack[track] else {
+            return local
+        }
+        return TrackKanjiVocab(
+            chars: remote.chars.isEmpty ? local.chars : Self.mergeById(local: local.chars, remote: remote.chars, id: \.ch),
+            vocab: remote.vocab.isEmpty ? local.vocab : Self.mergeById(local: local.vocab, remote: remote.vocab, id: \.raw)
+        )
+    }
+
+    public func curriculumListening(for track: TrackKey) -> [ListeningExercise] {
+        let local = TracksData.listeningByTrack[track] ?? TracksData.listeningByTrack[.jlpt]!
+        guard let remote = syncedCurriculum?.listeningByTrack[track], !remote.isEmpty else {
+            return local
+        }
+        return Self.mergeById(local: local, remote: remote, id: \.badge)
+    }
+
+    private static func mergeById<T>(local: [T], remote: [T], id: KeyPath<T, String>) -> [T] {
+        var remoteById: [String: T] = [:]
+        for item in remote {
+            remoteById[item[keyPath: id]] = item
+        }
+        var seenIds = Set<String>()
+        var merged: [T] = local.map { item in
+            let key = item[keyPath: id]
+            seenIds.insert(key)
+            return remoteById[key] ?? item
+        }
+        for item in remote {
+            let key = item[keyPath: id]
+            if !seenIds.contains(key) {
+                merged.append(item)
+                seenIds.insert(key)
+            }
+        }
+        return merged
     }
 
     public var grammarPoints: [GrammarPointItem] {
-        TracksData.grammarPoints.map { gp in
+        curriculumGrammarPoints.map { gp in
             if let override = grammarProgress[gp.id] {
                 return SRSEngine.mergeGrammarWithProgress(gp, override: override)
             }
@@ -502,16 +661,18 @@ public final class AppStore: ObservableObject {
         haptic(.light)
         _ = try? database.updateProfile(activeProfileId, activeTrack: track)
         activeTrack = track
-        if let first = TracksData.grammarPoints.first(where: { $0.track == track }) {
+        if let first = curriculumGrammarPoints.first(where: { $0.track == track }) {
             selectedGrammarId = first.id
         }
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func setDarkMode(_ dark: Bool) {
         haptic(.light)
         _ = try? database.updateProfile(activeProfileId, darkMode: dark)
         darkMode = dark
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func addStudyHistory(
@@ -532,6 +693,7 @@ public final class AppStore: ObservableObject {
             kind: kind
         )
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     @discardableResult
@@ -544,6 +706,7 @@ public final class AppStore: ObservableObject {
             return nil
         }
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
         return updated
     }
 
@@ -554,6 +717,7 @@ public final class AppStore: ObservableObject {
             return false
         }
         savedGrammarIds = result.ids
+        markLocalMutationAndScheduleAutoPush()
         return result.added
     }
 
@@ -591,6 +755,7 @@ public final class AppStore: ObservableObject {
         )
         _ = try? database.addCustomFlashcard(profileId: activeProfileId, card: card)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     @discardableResult
@@ -619,6 +784,7 @@ public final class AppStore: ObservableObject {
             en: en
         )
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
         return updated
     }
 
@@ -626,6 +792,7 @@ public final class AppStore: ObservableObject {
         haptic(.warning)
         try? database.deleteCustomFlashcard(profileId: activeProfileId, id: id)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     @discardableResult
@@ -636,6 +803,7 @@ public final class AppStore: ObservableObject {
             rating: rating
         )
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
         return updated
     }
 
@@ -644,12 +812,14 @@ public final class AppStore: ObservableObject {
     public func addCustomNews(_ article: NewsArticle) {
         try? database.addCustomNews(profileId: activeProfileId, article: article)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func deleteCustomNews(_ id: String) {
         haptic(.warning)
         try? database.deleteCustomNews(profileId: activeProfileId, id: id)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     @discardableResult
@@ -669,6 +839,7 @@ public final class AppStore: ObservableObject {
             return (false, 0)
         }
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
         return (res.alreadyRead, res.xpDelta)
     }
 
@@ -682,12 +853,14 @@ public final class AppStore: ObservableObject {
             title: title
         )
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func deleteCustomQuiz(_ id: String) {
         haptic(.warning)
         try? database.deleteCustomQuiz(profileId: activeProfileId, id: id)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     @discardableResult
@@ -709,6 +882,7 @@ public final class AppStore: ObservableObject {
             durationSec: durationSec
         )
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
         return attempt
     }
 
@@ -733,6 +907,7 @@ public final class AppStore: ObservableObject {
             label: label
         )
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     @discardableResult
@@ -756,6 +931,7 @@ public final class AppStore: ObservableObject {
             return nil
         }
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
         return res
     }
 
@@ -764,12 +940,14 @@ public final class AppStore: ObservableObject {
     public func setVoicePreset(_ preset: VoicePreset) {
         _ = try? database.updateProfile(activeProfileId, voicePreset: preset)
         voicePreset = preset
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func setSRSMultiplier(_ mult: SRSMultiplier) {
         haptic(.light)
         _ = try? database.updateProfile(activeProfileId, srsMultiplier: mult)
         srsMultiplier = mult
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func setVacationMode(_ on: Bool) {
@@ -777,6 +955,7 @@ public final class AppStore: ObservableObject {
         _ = try? database.updateProfile(activeProfileId, vacationMode: on)
         vacationMode = on
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func setHapticsEnabled(_ on: Bool) {
@@ -785,18 +964,21 @@ public final class AppStore: ObservableObject {
         if on {
             HapticsService.trigger(.medium, enabled: true)
         }
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func setTranslationLang(_ lang: TranslationLang) {
         haptic(.light)
         _ = try? database.updateProfile(activeProfileId, translationLang: lang)
         translationLang = lang
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func setFuriganaOn(_ on: Bool) {
         haptic(.light)
         _ = try? database.updateProfile(activeProfileId, furiganaOn: on)
         furiganaOn = on
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func setLearnerName(_ name: String) {
@@ -805,6 +987,7 @@ public final class AppStore: ObservableObject {
         _ = try? database.updateProfile(activeProfileId, learnerName: next)
         learnerName = next
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func setDailyGoalMinutes(_ mins: Int) {
@@ -812,12 +995,14 @@ public final class AppStore: ObservableObject {
         let clamped = min(240, max(5, mins))
         _ = try? database.updateProfile(activeProfileId, dailyGoalMinutes: clamped)
         dailyGoalMinutes = clamped
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func toggleTodayCheckin(dateIso: String? = nil) {
         haptic(.success)
         _ = try? database.toggleDailyCheckin(profileId: activeProfileId, dateIso: dateIso)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     // MARK: - Notifications & Chat
@@ -826,23 +1011,27 @@ public final class AppStore: ObservableObject {
         haptic(.light)
         try? database.markAllNotificationsRead(profileId: activeProfileId)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func markNotificationRead(_ id: String) {
         try? database.markNotificationRead(profileId: activeProfileId, id: id)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func dismissNotification(_ id: String) {
         haptic(.light)
         try? database.dismissNotification(profileId: activeProfileId, id: id)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func clearChatMessages(track: TrackKey? = nil) {
         haptic(.light)
         try? database.clearChatMessages(profileId: activeProfileId, track: track)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     // MARK: - XP & Reviews
@@ -850,11 +1039,13 @@ public final class AppStore: ObservableObject {
     public func addXP(_ amount: Int) {
         _ = try? database.addXP(profileId: activeProfileId, amount: amount)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     public func incrementReviewsCompleted() {
         try? database.incrementReviewsCompleted(profileId: activeProfileId)
         reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
     }
 
     // MARK: - Export, Import & Reset
@@ -898,6 +1089,7 @@ public final class AppStore: ObservableObject {
             let snap = try database.importBackup(profileId: activeProfileId, payload: payload)
             applySnapshot(snap)
             haptic(.success)
+            markLocalMutationAndScheduleAutoPush()
             return (true, nil)
         } catch {
             return (false, error.localizedDescription)
@@ -914,6 +1106,7 @@ public final class AppStore: ObservableObject {
             StorageKey.elevenLabsAPIKey,
             StorageKey.elevenLabsVoiceId,
             StorageKey.elevenLabsModel,
+            StorageKey.autoSyncEnabled,
         ]
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("bunpro_") && !preservedKeys.contains(key) {
             defaults.removeObject(forKey: key)
@@ -921,12 +1114,14 @@ public final class AppStore: ObservableObject {
         if let snap = try? database.resetProfile(activeProfileId) {
             applySnapshot(snap)
         }
-        selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == activeTrack })?.id
-            ?? TracksData.grammarPoints.first?.id
+        selectedGrammarId = curriculumGrammarPoints.first(where: { $0.track == activeTrack })?.id
+            ?? curriculumGrammarPoints.first?.id
             ?? "jlpt-wake"
         flashcardSourceMode = .deck
         syncStatus = .offline
         lastSyncError = nil
+        lastSyncedAt = nil
+        markLocalMutationAndScheduleAutoPush()
     }
 
     @discardableResult
@@ -936,31 +1131,111 @@ public final class AppStore: ObservableObject {
             return false
         }
         applySnapshot(snap)
-        selectedGrammarId = TracksData.grammarPoints.first(where: { $0.track == activeTrack })?.id
-            ?? TracksData.grammarPoints.first?.id
+        selectedGrammarId = curriculumGrammarPoints.first(where: { $0.track == activeTrack })?.id
+            ?? curriculumGrammarPoints.first?.id
             ?? "jlpt-wake"
         flashcardSourceMode = .deck
         if aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             syncStatus = .offline
         }
+        markLocalMutationAndScheduleAutoPush()
         return true
     }
 
     // MARK: - Optional Server Sync (SyncService)
+
+    private func markLocalMutationAndScheduleAutoPush() {
+        guard !isHydrating else { return }
+        hasPendingLocalChanges = true
+        let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, autoSyncEnabled else { return }
+        autoPushTask?.cancel()
+        autoPushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled, let self = self else { return }
+            _ = await self.pushToServer()
+        }
+    }
+
+    public func applySyncedCurriculum(_ bundle: CurriculumBundle, sourceOverride: String? = nil) {
+        syncedCurriculum = bundle
+        curriculumSource = sourceOverride ?? bundle.source ?? "mongodb"
+        curriculumUpdatedAt = bundle.updatedAt.isEmpty ? nil : bundle.updatedAt
+        if let encoded = try? JSONEncoder().encode(bundle) {
+            defaults.set(encoded, forKey: StorageKey.cachedCurriculum)
+        }
+        let currentTrackMatches = curriculumGrammarPoints.first(where: { $0.id == selectedGrammarId })?.track == activeTrack
+        if !currentTrackMatches {
+            selectedGrammarId = curriculumGrammarPoints.first(where: { $0.track == activeTrack })?.id ?? "jlpt-wake"
+        }
+    }
+
+    private func isEffectivelyEmptyLocalState() -> Bool {
+        isFreshStart
+            && xpEarned == 0
+            && reviewsCompletedToday == 0
+            && grammarProgress.isEmpty
+            && customFlashcards.isEmpty
+            && customNews.isEmpty
+            && customQuizSets.isEmpty
+            && quizAttempts.isEmpty
+            && practicedChars.isEmpty
+            && listeningProgress.isEmpty
+            && studyHistory.isEmpty
+    }
+
+    private func hasRemoteProgressData(_ remote: ProgressBackupPayload) -> Bool {
+        !(remote.isFreshStart ?? true)
+            || remote.xpEarned > 0
+            || remote.reviewsCompletedToday > 0
+            || !remote.grammarProgress.isEmpty
+            || !remote.customFlashcards.isEmpty
+            || !remote.customNews.isEmpty
+            || !(remote.customQuizSets ?? []).isEmpty
+            || !remote.quizAttempts.isEmpty
+            || !remote.practicedChars.isEmpty
+            || !remote.listeningProgress.isEmpty
+            || !remote.studyHistory.isEmpty
+    }
 
     @MainActor
     @discardableResult
     public func checkBackendHealth() async -> Bool {
         let result = await SyncService.checkHealth(serverURL: aiServerURL)
         lastHealthResult = result
-        if result.ok {
+        if result.ok && result.db != "disconnected" {
             syncStatus = .synced
             lastSyncError = nil
+            return true
+        } else if result.ok && result.db == "disconnected" {
+            syncStatus = .offline
+            lastSyncError = result.errorMessage ?? "MongoDB disconnected on server."
+            return false
         } else {
             syncStatus = .offline
             lastSyncError = result.errorMessage
+            return false
         }
-        return result.ok
+    }
+
+    @MainActor
+    @discardableResult
+    public func fetchCurriculumFromServer() async -> Bool {
+        let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return false
+        }
+        isSyncingCurriculum = true
+        defer { isSyncingCurriculum = false }
+        let res = await SyncService.fetchCurriculum(serverURL: trimmed)
+        if res.ok, let bundle = res.bundle {
+            applySyncedCurriculum(bundle)
+            return true
+        }
+        if let err = res.errorMessage, !err.isEmpty {
+            lastSyncError = err
+        }
+        return false
     }
 
     @MainActor
@@ -979,6 +1254,10 @@ public final class AppStore: ObservableObject {
         syncStatus = .syncing
         let res = await SyncService.pushBackup(serverURL: trimmed, profileId: activeProfileId, payload: payload)
         if res.ok {
+            hasPendingLocalChanges = false
+            let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
+            lastSyncedAt = stamp
+            defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
             syncStatus = .synced
             lastSyncError = nil
             return true
@@ -1003,6 +1282,10 @@ public final class AppStore: ObservableObject {
         if res.ok, let payload = res.payload,
            let snap = try? database.importBackup(profileId: activeProfileId, payload: payload) {
             applySnapshot(snap)
+            hasPendingLocalChanges = false
+            let stamp = payload.updatedAt ?? SRSEngine.formatISO8601(Date())
+            lastSyncedAt = stamp
+            defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
             syncStatus = .synced
             lastSyncError = nil
             return true
@@ -1016,8 +1299,76 @@ public final class AppStore: ObservableObject {
     @MainActor
     @discardableResult
     public func syncWithServer() async -> Bool {
-        let healthy = await checkBackendHealth()
-        guard healthy else { return false }
+        let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            syncStatus = .offline
+            lastSyncError = "Server URL not configured."
+            return false
+        }
+        syncStatus = .syncing
+
+        let health = await SyncService.checkHealth(serverURL: trimmed)
+        lastHealthResult = health
+
+        if health.ok {
+            _ = await fetchCurriculumFromServer()
+        }
+
+        guard health.ok else {
+            syncStatus = .offline
+            lastSyncError = health.errorMessage
+            return false
+        }
+        if health.db == "disconnected" {
+            syncStatus = .offline
+            lastSyncError = health.errorMessage ?? "MongoDB disconnected on server."
+            return false
+        }
+
+        let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: activeProfileId)
+        guard pullRes.ok, let remote = pullRes.payload else {
+            syncStatus = .offline
+            lastSyncError = pullRes.errorMessage
+            return false
+        }
+
+        let shouldPullRemote: Bool
+        if isEffectivelyEmptyLocalState() && hasRemoteProgressData(remote) {
+            shouldPullRemote = true
+        } else if !hasPendingLocalChanges,
+                  let remoteUpdated = remote.updatedAt ?? (remote.exportedAt.isEmpty ? nil : remote.exportedAt),
+                  let localSynced = lastSyncedAt,
+                  remoteUpdated > localSynced {
+            shouldPullRemote = true
+        } else {
+            shouldPullRemote = false
+        }
+
+        if shouldPullRemote {
+            guard let snap = try? database.importBackup(profileId: activeProfileId, payload: remote) else {
+                syncStatus = .offline
+                lastSyncError = "Failed to save remote backup locally."
+                return false
+            }
+            applySnapshot(snap)
+            hasPendingLocalChanges = false
+            let stamp = remote.updatedAt ?? SRSEngine.formatISO8601(Date())
+            lastSyncedAt = stamp
+            defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
+            syncStatus = .synced
+            lastSyncError = nil
+            return true
+        }
+
         return await pushToServer()
+    }
+
+    @MainActor
+    public func performLaunchSyncIfNeeded() async {
+        guard !didRunLaunchSync else { return }
+        didRunLaunchSync = true
+        let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, autoSyncEnabled else { return }
+        _ = await syncWithServer()
     }
 }

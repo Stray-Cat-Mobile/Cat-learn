@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { MainAppBar } from '../components/AppBar';
 import { IosSheet } from '../components/IosSheet';
 import { useApp } from '../context/AppContext';
-import { KENJI_AVATAR_IMAGE, TRACK_META } from '../data/tracksData';
 import type { TrackKey } from '../types';
 import { calculateLearnerLevel, calculateRetentionBreakdown } from '../utils/srsEngine';
 
@@ -14,6 +13,7 @@ export function ProfileView() {
   const {
     activeTrack,
     setActiveTrack,
+    curriculum,
     grammarPoints,
     learnerName,
     setLearnerName,
@@ -32,7 +32,7 @@ export function ProfileView() {
     customNews,
   } = useApp();
 
-  const meta = TRACK_META[activeTrack];
+  const meta = curriculum.trackMeta[activeTrack];
   const levelInfo = calculateLearnerLevel(xpEarned);
   const trackGrammar = grammarPoints.filter((g) => g.track === activeTrack);
   const breakdown = calculateRetentionBreakdown(trackGrammar);
@@ -69,7 +69,7 @@ export function ProfileView() {
                   <div className="flex items-center gap-3 min-w-0">
                     {!avatarError ? (
                       <img
-                        src={KENJI_AVATAR_IMAGE}
+                        src={curriculum.assets.kenjiAvatarImage}
                         alt={`${learnerName} avatar`}
                         referrerPolicy="no-referrer"
                         onError={() => setAvatarError(true)}
@@ -155,7 +155,7 @@ export function ProfileView() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {TRACK_LIST.map((key) => {
-                  const t = TRACK_META[key];
+                  const t = curriculum.trackMeta[key];
                   const on = activeTrack === key;
                   return (
                     <button

@@ -66,6 +66,9 @@ public struct AppShellView: View {
             }
         }
         .tint(palette.primary)
+        .task {
+            await store.performLaunchSyncIfNeeded()
+        }
     }
 
     @ViewBuilder
@@ -87,8 +90,8 @@ public struct AppShellView: View {
         } else if store.syncStatus == .offline && hasConfiguredServer {
             Button {
                 Task {
-                    let ok = await store.checkBackendHealth()
-                    store.showToast(ok ? "Server connected" : (store.lastSyncError ?? "Server offline"))
+                    let ok = await store.syncWithServer()
+                    store.showToast(ok ? "Synced with server" : (store.lastSyncError ?? "Server offline"))
                 }
             } label: {
                 HStack(spacing: 6) {

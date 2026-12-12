@@ -32,6 +32,9 @@ public struct SettingsView: View {
 
     @State private var checkingHealth: Bool = false
     @State private var syncingServer: Bool = false
+    @State private var pullingServer: Bool = false
+    @State private var pushingServer: Bool = false
+    @State private var refreshingCurriculum: Bool = false
 
     @State private var showGeminiKey: Bool = false
     @State private var showElevenKey: Bool = false
@@ -47,13 +50,33 @@ public struct SettingsView: View {
     private var hasServerURL: Bool {
         !store.aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+    private var isSyncBusy: Bool {
+        checkingHealth || syncingServer || pullingServer || pushingServer || refreshingCurriculum
+    }
 
     private var syncBadgeLabel: String {
         switch store.syncStatus {
-        case .synced: return "Synced (SQLite)"
+        case .synced:
+            if store.lastHealthResult?.db == "mongodb" {
+                return "Synced (MongoDB)"
+            }
+            return hasServerURL ? "Synced" : "Synced (SQLite)"
         case .syncing: return "Syncing…"
         case .loading: return "Loading…"
-        case .offline: return hasServerURL ? "Server Offline" : "Local SQLite"
+        case .offline:
+            if let health = store.lastHealthResult, health.ok, health.db == "disconnected" {
+                return "MongoDB Disconnected"
+            }
+            return hasServerURL ? "Server Offline" : "Local SQLite"
+        }
+    }
+
+    private var curriculumSourceLabel: String {
+        switch store.curriculumSource {
+        case "mongodb": return "MongoDB"
+        case "fallback": return "Server Fallback"
+        case "cached": return "Cached Offline"
+        default: return "Bundled Local"
         }
     }
 
@@ -838,18 +861,81 @@ public struct SettingsView: View {
                             .foregroundColor(palette.ink2)
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Optional Remote Server Sync")
-                            .font(CatFont.labelSm)
-                            .foregroundColor(palette.ink2)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Cloud Sync (MongoDB)")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.ink2)
+                            Spacer()
+                            if let syncedAt = store.lastSyncedAt, !syncedAt.isEmpty {
+                                Text("Last sync: \(String(syncedAt.prefix(19)).replacingOccurrences(of: "T", with: " "))")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.ink2)
+                            }
+                        }
 
-                        Text(
-                            hasServerURL
-                                ? "Remote URL: \(store.aiServerURL)"
-                                : "No remote server configured — all progress is saved locally in SQLite."
+                        apiTextField(
+                            label: "Server URL",
+                            placeholder: "http://localhost:3000",
+                            text: $store.aiServerURL
                         )
-                        .font(CatFont.bodySm)
-                        .foregroundColor(palette.ink2)
+
+                        Toggle(isOn: $store.autoSyncEnabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Auto-Sync on Launch & Updates")
+                                    .font(CatFont.bodySm)
+                                    .foregroundColor(palette.ink)
+                                Text("Automatically pulls/pushes profile and curriculum when Server URL is set")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.ink2)
+                            }
+                        }
+                        .tint(palette.success)
+
+                        HStack(spacing: 8) {
+                            Button {
+                                Task { await handleSyncNow() }
+                            } label: {
+                                Text(syncingServer ? "Syncing…" : "Sync Now")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.onPrimary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .background(Capsule().fill(palette.primary))
+                            }
+                            .disabled(isSyncBusy)
+                            .opacity(isSyncBusy ? 0.6 : 1.0)
+                            .buttonStyle(PressScaleButtonStyle())
+
+                            Button {
+                                Task { await handlePullFromServer() }
+                            } label: {
+                                Text(pullingServer ? "Pulling…" : "Pull")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.onPrimarySoft)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .background(Capsule().fill(palette.primarySoft))
+                            }
+                            .disabled(isSyncBusy)
+                            .opacity(isSyncBusy ? 0.6 : 1.0)
+                            .buttonStyle(PressScaleButtonStyle())
+
+                            Button {
+                                Task { await handlePushToServer() }
+                            } label: {
+                                Text(pushingServer ? "Pushing…" : "Push")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.ink)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .background(Capsule().fill(palette.surface))
+                                    .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+                            }
+                            .disabled(isSyncBusy)
+                            .opacity(isSyncBusy ? 0.6 : 1.0)
+                            .buttonStyle(PressScaleButtonStyle())
+                        }
 
                         HStack(spacing: 8) {
                             Button {
@@ -858,28 +944,43 @@ public struct SettingsView: View {
                                 Text(checkingHealth ? "Checking…" : "Check Health")
                                     .font(CatFont.labelSm)
                                     .foregroundColor(palette.ink)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 9)
-                                    .background(Capsule().fill(palette.surface2))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(Capsule().fill(palette.surface))
                                     .overlay(Capsule().stroke(palette.line, lineWidth: 1))
                             }
-                            .disabled(checkingHealth || syncingServer)
-                            .opacity((checkingHealth || syncingServer) ? 0.6 : 1.0)
+                            .disabled(isSyncBusy)
+                            .opacity(isSyncBusy ? 0.6 : 1.0)
                             .buttonStyle(PressScaleButtonStyle())
 
                             Button {
-                                Task { await handleSyncNow() }
+                                Task { await handleRefreshCurriculum() }
                             } label: {
-                                Text(syncingServer ? "Syncing…" : "Sync Now")
+                                Text((refreshingCurriculum || store.isSyncingCurriculum) ? "Refreshing…" : "Refresh Curriculum")
                                     .font(CatFont.labelSm)
-                                    .foregroundColor(palette.onPrimarySoft)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 9)
-                                    .background(Capsule().fill(palette.primarySoft))
+                                    .foregroundColor(palette.onSecondary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(Capsule().fill(palette.secondary))
                             }
-                            .disabled(checkingHealth || syncingServer)
-                            .opacity((checkingHealth || syncingServer) ? 0.6 : 1.0)
+                            .disabled(isSyncBusy)
+                            .opacity(isSyncBusy ? 0.6 : 1.0)
                             .buttonStyle(PressScaleButtonStyle())
+                        }
+
+                        HStack(spacing: 6) {
+                            Image(systemName: "books.vertical.fill")
+                                .font(.system(size: 12))
+                                .foregroundColor(palette.primary)
+                            Text("Curriculum: \(curriculumSourceLabel) · \(store.curriculumGrammarCount) grammar pts")
+                                .font(CatFont.labelSm)
+                                .foregroundColor(palette.ink2)
+                            if let updatedAt = store.curriculumUpdatedAt, !updatedAt.isEmpty {
+                                Spacer()
+                                Text(String(updatedAt.prefix(10)))
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.ink2)
+                            }
                         }
                     }
                     .padding(12)
@@ -889,18 +990,26 @@ public struct SettingsView: View {
                     )
 
                     if let health = store.lastHealthResult {
-                        let statusText = health.ok
-                            ? "Healthy (\(health.db ?? "sqlite") · \(health.profileCount ?? store.profiles.count) profiles)"
-                            : (health.errorMessage ?? "Server unreachable")
+                        let isDbConnected = health.ok && health.db != "disconnected"
+                        let statusText: String = {
+                            if isDbConnected {
+                                let currInfo = health.curriculumCount.map { " · \($0) curriculum" } ?? ""
+                                return "Connected (\(health.db ?? "mongodb") · \(health.profileCount ?? store.profiles.count) profiles\(currInfo))"
+                            } else if health.ok {
+                                return health.errorMessage ?? "Server reachable, MongoDB disconnected"
+                            } else {
+                                return health.errorMessage ?? "Server unreachable"
+                            }
+                        }()
                         Text(statusText)
                             .font(CatFont.bodySm)
-                            .foregroundColor(health.ok ? palette.ink : palette.danger)
+                            .foregroundColor(isDbConnected ? palette.ink : palette.danger)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(health.ok ? palette.success.opacity(0.15) : palette.danger.opacity(0.12))
+                                    .fill(isDbConnected ? palette.success.opacity(0.15) : palette.danger.opacity(0.12))
                             )
                     } else if let syncErr = store.lastSyncError, !syncErr.isEmpty {
                         Text(syncErr)
@@ -1140,7 +1249,7 @@ public struct SettingsView: View {
         let ok = await store.checkBackendHealth()
         checkingHealth = false
         if ok {
-            store.showToast("Backend & SQLite healthy")
+            store.showToast("Backend & MongoDB healthy")
         } else {
             store.showToast(store.lastSyncError ?? "Backend unreachable")
         }
@@ -1152,9 +1261,45 @@ public struct SettingsView: View {
         let ok = await store.syncWithServer()
         syncingServer = false
         if ok {
-            store.showToast("Synced profile to server")
+            store.showToast("Synced progress & curriculum")
         } else {
             store.showToast(store.lastSyncError ?? "Server sync failed")
+        }
+    }
+
+    @MainActor
+    private func handlePullFromServer() async {
+        pullingServer = true
+        let ok = await store.pullFromServer()
+        pullingServer = false
+        if ok {
+            store.showToast("Pulled progress from MongoDB")
+        } else {
+            store.showToast(store.lastSyncError ?? "Pull failed")
+        }
+    }
+
+    @MainActor
+    private func handlePushToServer() async {
+        pushingServer = true
+        let ok = await store.pushToServer()
+        pushingServer = false
+        if ok {
+            store.showToast("Pushed progress to MongoDB")
+        } else {
+            store.showToast(store.lastSyncError ?? "Push failed")
+        }
+    }
+
+    @MainActor
+    private func handleRefreshCurriculum() async {
+        refreshingCurriculum = true
+        let ok = await store.fetchCurriculumFromServer()
+        refreshingCurriculum = false
+        if ok {
+            store.showToast("Curriculum synced (\(store.curriculumGrammarCount) pts)")
+        } else {
+            store.showToast(store.lastSyncError ?? "Curriculum refresh failed")
         }
     }
 

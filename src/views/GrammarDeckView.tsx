@@ -2,12 +2,11 @@ import { useMemo, useState } from 'react';
 import { SubPageHeader } from '../components/AppBar';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
-import { TRACK_META } from '../data/tracksData';
 import { calculateRetentionBreakdown } from '../utils/srsEngine';
 
 export function GrammarDeckView() {
-  const { activeTrack, grammarPoints, haptic, navigate, isFreshStart } = useApp();
-  const meta = TRACK_META[activeTrack];
+  const { activeTrack, curriculum, grammarPoints, haptic, navigate, isFreshStart } = useApp();
+  const meta = curriculum.trackMeta[activeTrack];
   const [query, setQuery] = useState('');
 
   const trackAll = useMemo(

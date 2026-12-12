@@ -1,3 +1,9 @@
+import type {
+  GrammarProgressEntry,
+  SrsMultiplierKey,
+  StudyHistoryEntry,
+} from './utils/srsEngine';
+
 export type TrackKey = 'jlpt' | 'toeic' | 'hsk' | 'topik';
 
 export type RouteId =
@@ -18,6 +24,44 @@ export type RouteId =
   | 'notifications';
 
 export type VoicePreset = 'keiko' | 'kenji' | 'haruka';
+export type TranslationLang = 'English' | 'Vietnamese' | 'Japanese';
+export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
+
+export interface TrackMetaInfo {
+  key: TrackKey;
+  shortName: string;
+  nativeLabel: string;
+  levelBadge: string;
+  themeName: string;
+  swatchColor: string;
+  langCode: string;
+  reviewSubtitle: string;
+  pendingHeading: string;
+  pendingCount: number;
+  masteredCount: number;
+  deckTitle: string;
+  deckLearnedSummary: string;
+  deckPct: string;
+  newsCardSub: string;
+  kvTitle: string;
+  kvSub: string;
+  kvBadge: string;
+  kvTabLabel: string;
+  listenCardSub: string;
+  statsPathLabel: string;
+  statsPathTitle: string;
+  statsLearned: string;
+  statsPassed: string;
+  statsPending: string;
+  dailyTestTitle: string;
+  dailyTestDesc: string;
+  srsSessionTitle: string;
+  srsInputLabel: string;
+  aiTrackName: string;
+  aiLevels: string[];
+  aiDefaultLevel: string;
+  aiPromptChips: string[];
+}
 
 export interface GrammarPointItem {
   id: string;
@@ -37,6 +81,8 @@ export interface GrammarPointItem {
   examples: string[];
   meaningShort: string;
   reviewsCount: number;
+  correctCount?: number;
+  dueAt?: string;
   retention: string;
 }
 
@@ -52,6 +98,11 @@ export interface FlashcardItem {
   jp: string;
   en: string;
   isCustom?: boolean;
+  srsStageNum?: number;
+  reviewsCount?: number;
+  correctCount?: number;
+  lastReviewedAt?: string;
+  dueAt?: string;
 }
 
 export interface SrsPromptItem {
@@ -78,6 +129,26 @@ export interface QuizSet {
   key: string;
   title: string;
   questions: QuizQuestion[];
+}
+
+export interface CustomQuizSet {
+  id: string;
+  track: TrackKey;
+  title: string;
+  questions: QuizQuestion[];
+  createdAt: string;
+}
+
+export interface QuizAttempt {
+  id: string;
+  track: TrackKey;
+  quizKey: string;
+  title: string;
+  score: number;
+  total: number;
+  pct: number;
+  durationSec: number;
+  completedAt: string;
 }
 
 export interface NewsSegment {
@@ -113,6 +184,13 @@ export interface CharPracticeItem {
   speak: string;
 }
 
+export interface PracticedCharEntry {
+  track: TrackKey;
+  charKey: string;
+  strokeCount: number;
+  practicedAt: string;
+}
+
 export interface VocabItem {
   word: string;
   sub: string;
@@ -133,6 +211,22 @@ export interface ListeningExercise {
   shadow: string;
 }
 
+export interface ListeningProgress {
+  track: TrackKey;
+  episodeId: string;
+  comprehensionPassed: boolean;
+  selectedAnswer?: number | null;
+  bestShadowScore: number;
+  attemptsCount: number;
+  updatedAt: string;
+}
+
+export interface DailyCheckin {
+  dateIso: string;
+  completedMinutes: number;
+  reviewsCount: number;
+}
+
 export interface NotificationItem {
   id: string;
   section: 'today' | 'earlier';
@@ -142,6 +236,11 @@ export interface NotificationItem {
   body: string;
   time: string;
   unread: boolean;
+  sfSymbol?: string;
+  iconStyle?: string;
+  targetRoute?: RouteId;
+  targetGrammarId?: string;
+  createdAt?: string;
 }
 
 export interface ChatMessage {
@@ -149,4 +248,94 @@ export interface ChatMessage {
   sender: string;
   text: string;
   isUser: boolean;
+  track?: TrackKey;
+  createdAt?: string;
+}
+
+export interface ProfileRecord {
+  id: string;
+  learnerName: string;
+  activeTrack: TrackKey;
+  darkMode: boolean;
+  voicePreset: VoicePreset;
+  srsMultiplier: SrsMultiplierKey;
+  vacationMode: boolean;
+  hapticsEnabled: boolean;
+  translationLang: TranslationLang;
+  furiganaOn: boolean;
+  dailyGoalMinutes: number;
+  xpEarned: number;
+  streakDays: number;
+  reviewsCompletedToday: number;
+  lastActiveDate: string;
+  isFreshStart: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProgressBackupPayload {
+  version: number;
+  exportedAt: string;
+  updatedAt?: string;
+  learnerName: string;
+  activeTrack: TrackKey;
+  xpEarned: number;
+  reviewsCompletedToday: number;
+  srsMultiplier: SrsMultiplierKey;
+  dailyGoalMinutes: number;
+  savedGrammarIds: string[];
+  grammarProgress: Record<string, GrammarProgressEntry>;
+  customFlashcards: FlashcardItem[];
+  customNews: NewsArticle[];
+  customQuizzes: Partial<Record<TrackKey, QuizQuestion[]>>;
+  customQuizSets?: CustomQuizSet[];
+  readNewsIds: string[];
+  quizAttempts: QuizAttempt[];
+  listeningProgress: ListeningProgress[];
+  practicedChars: string[];
+  practicedCharDetails?: PracticedCharEntry[];
+  studyHistory: StudyHistoryEntry[];
+  dailyCheckins?: DailyCheckin[];
+  weeklyCheckins: boolean[];
+  notifications: NotificationItem[];
+  chatMessages: ChatMessage[];
+  streakDays: number;
+  isFreshStart: boolean;
+  darkMode: boolean;
+  voicePreset: VoicePreset;
+  vacationMode: boolean;
+  hapticsEnabled: boolean;
+  translationLang: TranslationLang;
+  furiganaOn: boolean;
+  profile?: ProfileRecord;
+}
+
+export interface CurriculumBundle {
+  id: string;
+  version: number;
+  updatedAt: string;
+  source?: 'mongodb' | 'fallback';
+  trackMeta: Record<TrackKey, TrackMetaInfo>;
+  grammarPoints: GrammarPointItem[];
+  flashcardsByTrack: Record<TrackKey, FlashcardItem[]>;
+  srsItemsByTrack: Record<TrackKey, SrsPromptItem[]>;
+  quizzesByTrack: Record<TrackKey, { daily: QuizQuestion[]; mini: QuizQuestion[] }>;
+  newsByTrack: Record<TrackKey, NewsArticle[]>;
+  kanjiVocabByTrack: Record<TrackKey, { chars: CharPracticeItem[]; vocab: VocabItem[] }>;
+  listeningByTrack: Record<TrackKey, ListeningExercise>;
+  defaultSavedIds: string[];
+  initialNotifications: NotificationItem[];
+  assets: {
+    heroNewsImage: string;
+    kenjiAvatarImage: string;
+  };
+}
+
+export interface CloudHealthInfo {
+  ok: boolean;
+  status: string;
+  db: 'mongodb' | 'disconnected';
+  profileCount: number;
+  curriculumCount: number;
+  error?: string;
 }

@@ -3,7 +3,6 @@ import { MainAppBar } from '../components/AppBar';
 import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
-import { TRACK_META } from '../data/tracksData';
 import { calculateRetentionBreakdown } from '../utils/srsEngine';
 import { speakUtterance } from '../utils/speech';
 
@@ -12,6 +11,7 @@ type PendingFilter = 'all' | 'focus' | 'near';
 export function ReviewView() {
   const {
     activeTrack,
+    curriculum,
     grammarPoints,
     learnerName,
     vacationMode,
@@ -24,7 +24,7 @@ export function ReviewView() {
     isFreshStart,
     streakDays,
   } = useApp();
-  const meta = TRACK_META[activeTrack];
+  const meta = curriculum.trackMeta[activeTrack];
   const [filterOpen, setFilterOpen] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<PendingFilter>('all');
 

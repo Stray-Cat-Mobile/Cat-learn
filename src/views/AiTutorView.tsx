@@ -3,7 +3,6 @@ import { SubPageHeader } from '../components/AppBar';
 import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
-import { TRACK_META } from '../data/tracksData';
 import type { NewsSegment, QuizQuestion, RouteId } from '../types';
 
 type AiTab = 'ask' | 'gen';
@@ -103,6 +102,7 @@ async function callDirectGeminiApi(params: {
 export function AiTutorView() {
   const {
     activeTrack,
+    curriculum,
     learnerName,
     translationLang,
     chatMessages,
@@ -120,7 +120,7 @@ export function AiTutorView() {
     setGeminiModel,
   } = useApp();
 
-  const meta = TRACK_META[activeTrack];
+  const meta = curriculum.trackMeta[activeTrack];
   const [tab, setTab] = useState<AiTab>('ask');
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
