@@ -1,18 +1,201 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#E5147E"/>
-      <stop offset="100%" stop-color="#9E0052"/>
+    <radialGradient id="bg" cx="50%" cy="52%" r="58%">
+      <stop offset="0%" stop-color="#FBCCB2"/>
+      <stop offset="52%" stop-color="#F8B4AA"/>
+      <stop offset="100%" stop-color="#F69C9C"/>
+    </radialGradient>
+    <radialGradient id="headBase" cx="50%" cy="42%" r="56%">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="70%" stop-color="#FFF8F0"/>
+      <stop offset="100%" stop-color="#EFE0D2"/>
+    </radialGradient>
+    <linearGradient id="tabby" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EFE0CC"/>
+      <stop offset="100%" stop-color="#F5E9DA"/>
     </linearGradient>
-    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#FFFDFE"/>
-      <stop offset="100%" stop-color="#FFDEE7"/>
+    <linearGradient id="earInner" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#DBA092"/>
+      <stop offset="100%" stop-color="#EBB4A6"/>
     </linearGradient>
+    <linearGradient id="capTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A85375"/>
+      <stop offset="100%" stop-color="#702845"/>
+    </linearGradient>
+    <linearGradient id="capBand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#752B49"/>
+      <stop offset="48%" stop-color="#9B496A"/>
+      <stop offset="100%" stop-color="#6F2643"/>
+    </linearGradient>
+    <linearGradient id="collarGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#B6415F"/>
+      <stop offset="50%" stop-color="#D45977"/>
+      <stop offset="100%" stop-color="#B6415F"/>
+    </linearGradient>
+    <linearGradient id="bookPageL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F3E7D4"/>
+      <stop offset="100%" stop-color="#FFFDF8"/>
+    </linearGradient>
+    <linearGradient id="bookPageR" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="100%" stop-color="#F4E8D6"/>
+    </linearGradient>
+    <radialGradient id="blush" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F5A39B" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#F5A39B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sakuraPetal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFE6EC"/>
+      <stop offset="100%" stop-color="#F7B3C2"/>
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#8A3D4C" flood-opacity="0.22"/>
+    </filter>
+    <clipPath id="iconClip">
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
+    <clipPath id="headClip">
+      <path d="M256 168c74 0 132 42 138 102 10 26 16 54 4 82-14 34-66 56-142 56s-128-22-142-56c-12-28-6-56 4-82 6-60 64-102 138-102Z"/>
+    </clipPath>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect x="86" y="104" width="340" height="304" rx="56" fill="url(#card)"/>
-  <circle cx="152" cy="170" r="18" fill="#D70070"/>
-  <rect x="188" y="158" width="174" height="24" rx="12" fill="#EAD7DC"/>
-  <text x="256" y="320" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="148" font-weight="800" fill="#331820">文</text>
-  <circle cx="384" cy="368" r="34" fill="#7DC852" stroke="#FFFDFE" stroke-width="10"/>
+
+  <g clip-path="url(#iconClip)">
+    <!-- Background -->
+    <rect width="512" height="512" fill="url(#bg)"/>
+
+    <!-- Floating sakura petals -->
+    <path d="M420 144c10-6 23-2 27 6-6 9-18 11-27 2 3-3 3-5 0-8z" fill="#FFD9E1" opacity="0.75"/>
+    <path d="M446 244c12-10 22-8 25 2 2 10-8 22-22 24-6-6-8-16-3-26z" fill="#FFD3DC" opacity="0.85"/>
+    <path d="M70 390c11-11 24-11 26-1 2 9-7 21-20 23-6-5-9-13-6-22z" fill="#FFD8E1" opacity="0.8"/>
+
+    <!-- Shoulders / Torso -->
+    <path d="M126 512c0-78 44-126 130-126s130 48 130 126Z" fill="#FFF9F2"/>
+
+    <!-- Collar -->
+    <path d="M168 390c26 22 150 22 176 0l6 22c-30 22-158 22-188 0Z" fill="url(#collarGrad)"/>
+    <path d="M166 400c30 20 150 20 180 0" fill="none" stroke="#F0BE74" stroke-width="4.5" stroke-linecap="round"/>
+
+    <!-- Left & Right Ears -->
+    <path d="M114 252c-12-46-6-92 8-100 14-8 54 14 78 44Z" fill="#F2E2CE"/>
+    <path d="M124 240c-8-34-4-68 6-74 10-6 36 10 54 32Z" fill="url(#earInner)"/>
+    <path d="M125 196l15-3-7 9 13 2-11 7 8 4-15 3Z" fill="#F2E2CE"/>
+
+    <path d="M398 252c12-46 6-92-8-100-14-8-54 14-78 44Z" fill="#F2E2CE"/>
+    <path d="M388 240c8-34 4-68-6-74-10-6-36 10-54 32Z" fill="url(#earInner)"/>
+    <path d="M387 196l-15-3 7 9-13 2 11 7-8 4 15 3Z" fill="#F2E2CE"/>
+
+    <!-- Cat Head (chubby cheeks silhouette) -->
+    <path d="M256 168c74 0 132 42 138 102 10 26 16 54 4 82-14 34-66 56-142 56s-128-22-142-56c-12-28-6-56 4-82 6-60 64-102 138-102Z" fill="url(#headBase)" filter="url(#softShadow)"/>
+
+    <!-- Tabby patches + forehead blaze -->
+    <g clip-path="url(#headClip)">
+      <path d="M98 164h128c6 34-6 66-28 90-26 26-66 36-104 32Z" fill="url(#tabby)"/>
+      <path d="M414 164H286c-6 34 6 66 28 90 26 26 66 36 104 32Z" fill="url(#tabby)"/>
+      <!-- Subtle tabby forehead stripes -->
+      <path d="M196 182c6 12 9 22 11 30M215 178c4 11 6 20 7 28" stroke="#E5CEB2" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.85"/>
+      <path d="M316 182c-6 12-9 22-11 30M297 178c-4 11-6 20-7 28" stroke="#E5CEB2" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.85"/>
+      <!-- Soft cheek stripes -->
+      <path d="M116 290c16 2 28 6 38 12" stroke="#E5CEB2" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.7"/>
+      <path d="M396 290c-16 2-28 6-38 12" stroke="#E5CEB2" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.7"/>
+    </g>
+
+    <!-- Cheek Blush -->
+    <ellipse cx="162" cy="338" rx="34" ry="22" fill="url(#blush)"/>
+    <ellipse cx="350" cy="338" rx="34" ry="22" fill="url(#blush)"/>
+
+    <!-- Eyes -->
+    <g>
+      <circle cx="192" cy="298" r="29" fill="#341F1C"/>
+      <path d="M168 306a25 25 0 0 0 48 0 23 19 0 0 1-48 0Z" fill="#F4C98E"/>
+      <circle cx="192" cy="295" r="21.5" fill="#3B211E"/>
+      <circle cx="182" cy="285" r="7.8" fill="#FFFFFF"/>
+      <circle cx="204" cy="307" r="3.4" fill="#FFFFFF" opacity="0.75"/>
+
+      <circle cx="320" cy="298" r="29" fill="#341F1C"/>
+      <path d="M296 306a25 25 0 0 0 48 0 23 19 0 0 1-48 0Z" fill="#F4C98E"/>
+      <circle cx="320" cy="295" r="21.5" fill="#3B211E"/>
+      <circle cx="310" cy="285" r="7.8" fill="#FFFFFF"/>
+      <circle cx="332" cy="307" r="3.4" fill="#FFFFFF" opacity="0.75"/>
+    </g>
+
+    <!-- Nose & Mouth -->
+    <path d="M245 326c0-4 22-4 22 0 0 6-7 13-11 13s-11-7-11-13Z" fill="#EC9E98"/>
+    <path d="M256 338v10c0 9-11 14-20 12-7-1-12-6-13-10M256 348c0 9 11 14 20 12 7-1 12-6 13-10" fill="none" stroke="#9C6E68" stroke-width="4.5" stroke-linecap="round"/>
+
+    <!-- Whiskers -->
+    <g stroke="#B89485" stroke-width="3" stroke-linecap="round" fill="none">
+      <path d="M134 320c-22-4-42-3-58 2"/>
+      <path d="M132 334c-24 0-46 4-62 11"/>
+      <path d="M136 348c-20 4-38 11-52 20"/>
+      <path d="M378 320c22-4 42-3 58 2"/>
+      <path d="M380 334c24 0 46 4 62 11"/>
+      <path d="M376 348c20 4 38 11 52 20"/>
+    </g>
+
+    <!-- Mortarboard Graduation Cap -->
+    <g filter="url(#softShadow)">
+      <path d="M194 128h124v44c-24 14-100 14-124 0Z" fill="url(#capBand)"/>
+      <path d="M256 64l118 44c5 2 5 7 0 9l-118 44c-4 1.5-8 1.5-12 0l-118-44c-5-2-5-7 0-9l118-44c4-1.5 8-1.5 12 0Z" fill="url(#capTop)"/>
+      <!-- Gold tassel -->
+      <path d="M256 106c-38 4-66 16-68 48v24" fill="none" stroke="#F3C26B" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="188" cy="178" r="7" fill="#F3C26B"/>
+      <path d="M180 184h16l4 28c-6 4-18 4-24 0Z" fill="#EBB454"/>
+    </g>
+
+    <!-- Sakura Flower at right ear base -->
+    <g transform="translate(326, 184)" filter="url(#softShadow)">
+      <g fill="url(#sakuraPetal)" stroke="#F1A7B8" stroke-width="1">
+        <path d="M0 0c-10-16-14-30-6-35 4-2 6 3 6 3s2-5 6-3c8 5 4 19-6 35Z" transform="rotate(0)"/>
+        <path d="M0 0c-10-16-14-30-6-35 4-2 6 3 6 3s2-5 6-3c8 5 4 19-6 35Z" transform="rotate(72)"/>
+        <path d="M0 0c-10-16-14-30-6-35 4-2 6 3 6 3s2-5 6-3c8 5 4 19-6 35Z" transform="rotate(144)"/>
+        <path d="M0 0c-10-16-14-30-6-35 4-2 6 3 6 3s2-5 6-3c8 5 4 19-6 35Z" transform="rotate(216)"/>
+        <path d="M0 0c-10-16-14-30-6-35 4-2 6 3 6 3s2-5 6-3c8 5 4 19-6 35Z" transform="rotate(288)"/>
+      </g>
+      <circle cx="0" cy="0" r="6" fill="#E87A90"/>
+      <g stroke="#F7D07A" stroke-width="1.6" stroke-linecap="round">
+        <line x1="0" y1="0" x2="0" y2="-13"/>
+        <line x1="0" y1="0" x2="12" y2="-4"/>
+        <line x1="0" y1="0" x2="8" y2="10"/>
+        <line x1="0" y1="0" x2="-8" y2="10"/>
+        <line x1="0" y1="0" x2="-12" y2="-4"/>
+      </g>
+      <g fill="#FFE69A">
+        <circle cx="0" cy="-14" r="2"/>
+        <circle cx="13" cy="-4" r="2"/>
+        <circle cx="8" cy="11" r="2"/>
+        <circle cx="-8" cy="11" r="2"/>
+        <circle cx="-13" cy="-4" r="2"/>
+      </g>
+    </g>
+
+    <!-- Open Study Book with "文" -->
+    <g filter="url(#softShadow)">
+      <!-- Outer cover -->
+      <path d="M150 426c0-4 3-7 7-6l99 18 99-18c4-1 7 2 7 6v86H150Z" fill="#B94462"/>
+      <!-- Left page -->
+      <path d="M158 415c34 2 70 10 98 22v75H158Z" fill="url(#bookPageL)"/>
+      <!-- Right page -->
+      <path d="M354 415c-34 2-70 10-98 22v75h98Z" fill="url(#bookPageR)"/>
+      <!-- Center spine shadow -->
+      <line x1="256" y1="437" x2="256" y2="512" stroke="#DECBB8" stroke-width="3"/>
+      <!-- Left page subtle text bars -->
+      <rect x="174" y="439" width="16" height="14" rx="3" fill="#DECBB8"/>
+      <rect x="196" y="441" width="38" height="5" rx="2.5" fill="#DECBB8"/>
+      <rect x="196" y="450" width="30" height="5" rx="2.5" fill="#DECBB8"/>
+      <rect x="174" y="464" width="60" height="5" rx="2.5" fill="#DECBB8"/>
+      <rect x="174" y="476" width="48" height="5" rx="2.5" fill="#DECBB8"/>
+      <!-- Right page crisp vector "文" -->
+      <g stroke="#7A2F4D" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M306 437v10"/>
+        <path d="M279 449h54"/>
+        <path d="M321 449c-5 20-18 35-40 44"/>
+        <path d="M291 457c8 16 21 28 40 36"/>
+      </g>
+      <!-- Cute rounded paws gripping book -->
+      <ellipse cx="160" cy="469" rx="22" ry="18" fill="#D8C2B2" opacity="0.55"/>
+      <ellipse cx="158" cy="466" rx="22" ry="18" fill="#FFFDF8"/>
+      <ellipse cx="352" cy="469" rx="22" ry="18" fill="#D8C2B2" opacity="0.55"/>
+      <ellipse cx="354" cy="466" rx="22" ry="18" fill="#FFFDF8"/>
+    </g>
+  </g>
 </svg>
