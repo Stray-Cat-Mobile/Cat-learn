@@ -32,16 +32,46 @@ public struct TestsView: View {
     private var meta: TrackMeta { store.currentTrackMeta }
     private var streakDays: Int { store.streakDays }
 
+    private func filterQuestions(_ list: [QuizQuestion]) -> [QuizQuestion] {
+        let unlocked = list.filter {
+            store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+        }
+        return unlocked.isEmpty ? list : unlocked
+    }
+
     private var baseQuizzes: TrackQuizzes {
-        TracksData.quizzesByTrack[store.activeTrack] ?? TracksData.quizzesByTrack[.jlpt]!
+        let raw = store.curriculumQuizzes(for: store.activeTrack)
+        return TrackQuizzes(
+            daily: filterQuestions(raw.daily),
+            mini: filterQuestions(raw.mini),
+            sectionQuizzes: SectionQuizzes(
+                verbs: filterQuestions(raw.sectionQuizzes.verbs),
+                particles: filterQuestions(raw.sectionQuizzes.particles),
+                nuance: filterQuestions(raw.sectionQuizzes.nuance)
+            )
+        )
     }
 
     private var trackCustomSets: [CustomQuizSet] {
-        store.customQuizSets.filter { $0.track == store.activeTrack }
+        store.customQuizSets.filter { $0.track == store.activeTrack }.compactMap { set in
+            let unlocked = set.questions.filter {
+                store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+            }
+            guard !unlocked.isEmpty else { return nil }
+            return CustomQuizSet(
+                id: set.id,
+                track: set.track,
+                title: set.title,
+                questions: unlocked,
+                createdAt: set.createdAt
+            )
+        }
     }
 
     private var aiQuestions: [QuizQuestion] {
-        store.customQuizzes[store.activeTrack] ?? []
+        (store.customQuizzes[store.activeTrack] ?? []).filter {
+            store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+        }
     }
 
     private var trackAttempts: [QuizAttempt] {
@@ -66,7 +96,7 @@ public struct TestsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             SubPageHeaderView(
                 title: "Daily & Mini Tests",
-                subtitle: "\(meta.levelBadge) Practice & Section Checks",
+                subtitle: "\(store.currentTrackLevel) Practice & Section Checks",
                 store: store,
                 palette: palette
             ) {
@@ -80,6 +110,9 @@ public struct TestsView: View {
             }
         }
         .onChange(of: store.activeTrack) { _ in
+            activeQuiz = nil
+        }
+        .onChange(of: store.currentLevelByTrack) { _ in
             activeQuiz = nil
         }
         .onReceive(ticker) { _ in
@@ -275,7 +308,7 @@ public struct TestsView: View {
                         Image(systemName: "doc.text.magnifyingglass")
                             .font(.system(size: 24))
                             .foregroundColor(palette.ink2)
-                        Text("No attempts recorded yet for \(meta.levelBadge). Complete any quiz to save your score history.")
+                        Text("No attempts recorded yet for \(store.currentTrackLevel). Complete any quiz to save your score history.")
                             .font(CatFont.bodySm)
                             .foregroundColor(palette.ink2)
                             .multilineTextAlignment(.center)

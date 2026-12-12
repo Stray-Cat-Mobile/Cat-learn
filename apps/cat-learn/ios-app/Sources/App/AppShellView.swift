@@ -9,6 +9,7 @@ public struct AppShellView: View {
 
     private let primaryTabs: [(id: RouteId, label: String, icon: String, activeIcon: String)] = [
         (.review, "Review", "rectangle.stack", "rectangle.stack.fill"),
+        (.roadmap, "Roadmap", "map", "map.fill"),
         (.stats, "Stats", "chart.bar", "chart.bar.fill"),
         (.profile, "Profile", "person", "person.fill"),
         (.settings, "Settings", "gearshape", "gearshape.fill"),
@@ -135,6 +136,8 @@ public struct AppShellView: View {
         switch store.route {
         case .review:
             ReviewView(store: store, palette: palette)
+        case .roadmap:
+            RoadmapView(store: store, palette: palette)
         case .stats:
             StatsView(store: store, palette: palette)
         case .profile:

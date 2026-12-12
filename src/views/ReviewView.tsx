@@ -3,6 +3,7 @@ import { MainAppBar } from '../components/AppBar';
 import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
+import { getLevelIndex, getTrackLevels } from '../utils/levelRoadmap';
 import { calculateRetentionBreakdown } from '../utils/srsEngine';
 import { speakUtterance } from '../utils/speech';
 
@@ -11,6 +12,8 @@ type PendingFilter = 'all' | 'focus' | 'near';
 export function ReviewView() {
   const {
     activeTrack,
+    currentTrackLevel,
+    isGrammarUnlocked,
     curriculum,
     grammarPoints,
     learnerName,
@@ -18,17 +21,20 @@ export function ReviewView() {
     setVacationMode,
     navigate,
     setFlashcardSourceMode,
-    reviewsCompletedToday,
     voicePreset,
     showToast,
-    isFreshStart,
     streakDays,
   } = useApp();
   const meta = curriculum.trackMeta[activeTrack];
   const [filterOpen, setFilterOpen] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<PendingFilter>('all');
 
-  const trackGrammar = grammarPoints.filter((g) => g.track === activeTrack);
+  const trackLevels = getTrackLevels(activeTrack);
+  const currentLevelIdx = Math.max(0, getLevelIndex(activeTrack, currentTrackLevel));
+
+  const trackGrammar = grammarPoints.filter(
+    (g) => g.track === activeTrack && isGrammarUnlocked(g)
+  );
   const breakdown = calculateRetentionBreakdown(trackGrammar);
 
   const allPending = trackGrammar.filter((g) => g.status === 'pending');
@@ -42,17 +48,12 @@ export function ReviewView() {
 
   const masteredItems = trackGrammar.filter((g) => g.status === 'mastered').slice(0, 3);
 
-  const remainingItems = isFreshStart
-    ? breakdown.pendingCount
-    : Math.max(0, meta.pendingCount - Math.max(0, reviewsCompletedToday - 18));
-  const progressPct = isFreshStart
-    ? trackGrammar.length > 0
+  const remainingItems = breakdown.pendingCount;
+  const progressPct =
+    trackGrammar.length > 0
       ? Math.round((breakdown.masteredCount / trackGrammar.length) * 100)
-      : 0
-    : Math.min(100, Math.round(64 + (reviewsCompletedToday - 18) * 1.5));
-  const masteredBadge = isFreshStart
-    ? breakdown.masteredCount
-    : meta.masteredCount + Math.max(0, breakdown.masteredCount - 1);
+      : 0;
+  const masteredBadge = breakdown.masteredCount;
 
   return (
     <div className="flex flex-col">
@@ -62,6 +63,42 @@ export function ReviewView() {
         {/* Language Track Switcher */}
         <section aria-label="Language Track">
           <TrackSwitcher ariaLabel="Select exam track" />
+        </section>
+
+        {/* Roadmap Progress Banner */}
+        <section aria-label="Level Roadmap Shortcut">
+          <button
+            type="button"
+            onClick={() => navigate('roadmap')}
+            className="w-full text-left bg-surface border border-line hover:border-primary rounded-3xl p-4 shadow-sm flex items-center justify-between gap-3 transition-colors cursor-pointer ios-press"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  route
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-title text-title-md text-ink">
+                    {currentTrackLevel} Roadmap
+                  </span>
+                  <span className="font-label text-label-sm bg-primary text-on-primary px-2 py-0.5 rounded-full tabular-nums">
+                    Level {currentLevelIdx + 1}/{trackLevels.length}
+                  </span>
+                </div>
+                <span className="font-body text-body-sm text-ink-2 truncate">
+                  {trackGrammar.length} unlocked grammar points · {masteredBadge} mastered ({progressPct}%)
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 text-primary shrink-0">
+              <span className="font-label text-label-md hidden sm:inline">Roadmap</span>
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                chevron_right
+              </span>
+            </div>
+          </button>
         </section>
 
         {/* Vacation Mode Banner */}
@@ -98,7 +135,7 @@ export function ReviewView() {
                   <span className="font-label text-label-sm text-ink-2">Bunpro Daily Session</span>
                   <h2 className="font-headline text-headline-md text-ink">SRS Review Queue</h2>
                   <p className="font-body text-body-sm text-ink-2 truncate">
-                    {learnerName} · {meta.levelBadge} ({meta.nativeLabel.split('·')[1]?.trim() || meta.shortName})
+                    {learnerName} · {currentTrackLevel} ({meta.nativeLabel.split('·')[1]?.trim() || meta.shortName})
                   </p>
                 </div>
                 <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -241,7 +278,9 @@ export function ReviewView() {
           <section aria-label="Pending Reviews" className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="font-headline text-headline-sm text-ink truncate">{meta.pendingHeading}</h2>
+                <h2 className="font-headline text-headline-sm text-ink truncate">
+                  Pending {currentTrackLevel} Reviews
+                </h2>
                 <span className="font-label text-label-md bg-primary-soft text-on-primary-soft px-2 py-0.5 rounded-full tabular-nums shrink-0">
                   {remainingItems}
                 </span>
@@ -372,7 +411,7 @@ export function ReviewView() {
         open={filterOpen}
         onClose={() => setFilterOpen(false)}
         title="Filter Pending Queue"
-        subtitle={`${meta.levelBadge} Grammar Points`}
+        subtitle={`${currentTrackLevel} Grammar Points`}
       >
         <div className="flex flex-col gap-3">
           {(

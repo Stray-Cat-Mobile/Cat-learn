@@ -14,6 +14,7 @@ public enum TrackKey: String, Codable, CaseIterable, Identifiable, Sendable {
 
 public enum RouteId: String, Codable, CaseIterable, Identifiable, Sendable {
     case review
+    case roadmap
     case stats
     case profile
     case settings
@@ -34,7 +35,7 @@ public enum RouteId: String, Codable, CaseIterable, Identifiable, Sendable {
     // Evidence: src/context/AppContext.tsx PRIMARY_TAB_ROUTES (L57)
     public var isPrimaryTab: Bool {
         switch self {
-        case .review, .stats, .profile, .settings:
+        case .review, .roadmap, .stats, .profile, .settings:
             return true
         default:
             return false
@@ -44,7 +45,7 @@ public enum RouteId: String, Codable, CaseIterable, Identifiable, Sendable {
     // Evidence: src/App.tsx BOTTOM_NAV_ROUTES (L21-27)
     public var showsBottomNav: Bool {
         switch self {
-        case .review, .stats, .profile, .settings, .grammarPoint:
+        case .review, .roadmap, .stats, .profile, .settings, .grammarPoint:
             return true
         default:
             return false
@@ -55,6 +56,7 @@ public enum RouteId: String, Codable, CaseIterable, Identifiable, Sendable {
     public var routeTitle: String {
         switch self {
         case .review: return "Review"
+        case .roadmap: return "Roadmap"
         case .stats: return "Stats"
         case .profile: return "Profile"
         case .settings: return "Settings"
@@ -435,6 +437,7 @@ public struct FlashcardItem: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public let track: TrackKey
     public let lang: String
+    public let level: String?
     public let stage: String
     public let pattern: String
     public let pos: String
@@ -453,6 +456,7 @@ public struct FlashcardItem: Identifiable, Codable, Equatable, Sendable {
         id: String,
         track: TrackKey,
         lang: String,
+        level: String? = nil,
         stage: String,
         pattern: String,
         pos: String,
@@ -470,6 +474,7 @@ public struct FlashcardItem: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.track = track
         self.lang = lang
+        self.level = level
         self.stage = stage
         self.pattern = pattern
         self.pos = pos
@@ -514,6 +519,7 @@ public struct FlashcardProgressEntry: Codable, Equatable, Sendable {
 public struct SRSPromptItem: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public let grammarId: String
+    public let level: String?
     public let stage: String
     public let before: String
     public let blank: String
@@ -525,6 +531,7 @@ public struct SRSPromptItem: Identifiable, Codable, Equatable, Sendable {
     public init(
         id: String,
         grammarId: String,
+        level: String? = nil,
         stage: String,
         before: String,
         blank: String,
@@ -535,6 +542,7 @@ public struct SRSPromptItem: Identifiable, Codable, Equatable, Sendable {
     ) {
         self.id = id
         self.grammarId = grammarId
+        self.level = level
         self.stage = stage
         self.before = before
         self.blank = blank
@@ -548,17 +556,19 @@ public struct SRSPromptItem: Identifiable, Codable, Equatable, Sendable {
 public struct QuizQuestion: Identifiable, Codable, Equatable, Sendable {
     public var id: String { "\(cat)-\(prompt)-\(answer)" }
     public let cat: String
+    public let level: String?
     public let prompt: String
     public let en: String
     public let options: [String]
     public let answer: Int
 
     enum CodingKeys: String, CodingKey {
-        case cat, prompt, en, options, answer
+        case cat, level, prompt, en, options, answer
     }
 
-    public init(cat: String, prompt: String, en: String, options: [String], answer: Int) {
+    public init(cat: String, level: String? = nil, prompt: String, en: String, options: [String], answer: Int) {
         self.cat = cat
+        self.level = level
         self.prompt = prompt
         self.en = en
         self.options = options
@@ -719,6 +729,7 @@ public struct NewsArticle: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public let track: TrackKey
     public let lang: String
+    public let level: String?
     public let badge: String
     public let date: String
     public let readTime: String
@@ -730,13 +741,14 @@ public struct NewsArticle: Identifiable, Codable, Equatable, Sendable {
     public var isCustom: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, track, lang, badge, date, readTime, titleSegments, paragraphs, translation, speech, grammarIds, isCustom
+        case id, track, lang, level, badge, date, readTime, titleSegments, paragraphs, translation, speech, grammarIds, isCustom
     }
 
     public init(
         id: String,
         track: TrackKey,
         lang: String,
+        level: String? = nil,
         badge: String,
         date: String,
         readTime: String,
@@ -750,6 +762,7 @@ public struct NewsArticle: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.track = track
         self.lang = lang
+        self.level = level
         self.badge = badge
         self.date = date
         self.readTime = readTime
@@ -766,6 +779,7 @@ public struct NewsArticle: Identifiable, Codable, Equatable, Sendable {
         id = try c.decode(String.self, forKey: .id)
         track = (try? c.decode(TrackKey.self, forKey: .track)) ?? .jlpt
         lang = (try? c.decode(String.self, forKey: .lang)) ?? "ja-JP"
+        level = try? c.decodeIfPresent(String.self, forKey: .level)
         badge = (try? c.decode(String.self, forKey: .badge)) ?? "AI Read"
         date = (try? c.decode(String.self, forKey: .date)) ?? "Just now"
         readTime = (try? c.decode(String.self, forKey: .readTime)) ?? "2 min"
@@ -781,9 +795,22 @@ public struct NewsArticle: Identifiable, Codable, Equatable, Sendable {
 public struct CharPracticeItem: Identifiable, Codable, Equatable, Sendable {
     public var id: String { ch }
     public let ch: String
+    public let level: String?
     public let meaning: String
     public let readings: String
     public let speak: String
+
+    enum CodingKeys: String, CodingKey {
+        case ch, level, meaning, readings, speak
+    }
+
+    public init(ch: String, level: String? = nil, meaning: String, readings: String, speak: String) {
+        self.ch = ch
+        self.level = level
+        self.meaning = meaning
+        self.readings = readings
+        self.speak = speak
+    }
 }
 
 public struct PracticedCharEntry: Identifiable, Codable, Equatable, Sendable {
@@ -808,11 +835,26 @@ public struct PracticedCharEntry: Identifiable, Codable, Equatable, Sendable {
 public struct VocabItem: Identifiable, Codable, Equatable, Sendable {
     public var id: String { raw }
     public let word: String
+    public let level: String?
     public let sub: String
     public let speak: String
     public let raw: String
     public let reading: String
     public let meaning: String
+
+    enum CodingKeys: String, CodingKey {
+        case word, level, sub, speak, raw, reading, meaning
+    }
+
+    public init(word: String, level: String? = nil, sub: String, speak: String, raw: String, reading: String, meaning: String) {
+        self.word = word
+        self.level = level
+        self.sub = sub
+        self.speak = speak
+        self.raw = raw
+        self.reading = reading
+        self.meaning = meaning
+    }
 }
 
 public struct TrackKanjiVocab: Codable, Equatable, Sendable {
@@ -839,10 +881,20 @@ public struct ListeningOption: Identifiable, Codable, Equatable, Sendable {
     public var id: String { text }
     public let text: String
     public let ok: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case text, ok
+    }
+
+    public init(text: String, ok: Bool) {
+        self.text = text
+        self.ok = ok
+    }
 }
 
 public struct ListeningExercise: Identifiable, Codable, Equatable, Sendable {
     public var id: String { badge }
+    public let level: String?
     public let badge: String
     public let topic: String
     public let native: String
@@ -851,6 +903,32 @@ public struct ListeningExercise: Identifiable, Codable, Equatable, Sendable {
     public let q: String
     public let opts: [ListeningOption]
     public let shadow: String
+
+    enum CodingKeys: String, CodingKey {
+        case level, badge, topic, native, trans, speech, q, opts, shadow
+    }
+
+    public init(
+        level: String? = nil,
+        badge: String,
+        topic: String,
+        native: String,
+        trans: String,
+        speech: String,
+        q: String,
+        opts: [ListeningOption],
+        shadow: String
+    ) {
+        self.level = level
+        self.badge = badge
+        self.topic = topic
+        self.native = native
+        self.trans = trans
+        self.speech = speech
+        self.q = q
+        self.opts = opts
+        self.shadow = shadow
+    }
 }
 
 public struct ListeningProgress: Identifiable, Codable, Equatable, Sendable {
@@ -932,6 +1010,7 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public var learnerName: String
     public var activeTrack: TrackKey
+    public var currentLevelByTrack: [TrackKey: String]?
     public var darkMode: Bool
     public var voicePreset: VoicePreset
     public var srsMultiplier: SRSMultiplier
@@ -948,6 +1027,13 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
     public var createdAt: String
     public var updatedAt: String
 
+    enum CodingKeys: String, CodingKey {
+        case id, learnerName, activeTrack, currentLevelByTrack, darkMode, voicePreset
+        case srsMultiplier, vacationMode, hapticsEnabled, translationLang, furiganaOn
+        case dailyGoalMinutes, xpEarned, streakDays, reviewsCompletedToday, lastActiveDate
+        case isFreshStart, createdAt, updatedAt
+    }
+
     public var summary: ProfileSummary {
         ProfileSummary(
             id: id,
@@ -963,6 +1049,7 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
         id: String,
         learnerName: String,
         activeTrack: TrackKey,
+        currentLevelByTrack: [TrackKey: String]? = nil,
         darkMode: Bool,
         voicePreset: VoicePreset,
         srsMultiplier: SRSMultiplier,
@@ -982,6 +1069,7 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.learnerName = learnerName
         self.activeTrack = activeTrack
+        self.currentLevelByTrack = currentLevelByTrack
         self.darkMode = darkMode
         self.voicePreset = voicePreset
         self.srsMultiplier = srsMultiplier
@@ -997,6 +1085,61 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
         self.isFreshStart = isFreshStart
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? "default"
+        learnerName = (try? c.decodeIfPresent(String.self, forKey: .learnerName)) ?? "Kenji"
+        activeTrack = (try? c.decodeIfPresent(TrackKey.self, forKey: .activeTrack)) ?? .jlpt
+        if let strLevels = try? c.decodeIfPresent([String: String].self, forKey: .currentLevelByTrack) {
+            currentLevelByTrack = TrackRoadmap.normalizeLevelMap(fromStringDict: strLevels)
+        } else if let typedLevels = try? c.decodeIfPresent([TrackKey: String].self, forKey: .currentLevelByTrack) {
+            currentLevelByTrack = TrackRoadmap.normalizeLevelMap(typedLevels)
+        } else {
+            currentLevelByTrack = nil
+        }
+        darkMode = (try? c.decodeIfPresent(Bool.self, forKey: .darkMode)) ?? false
+        voicePreset = (try? c.decodeIfPresent(VoicePreset.self, forKey: .voicePreset)) ?? .keiko
+        srsMultiplier = (try? c.decodeIfPresent(SRSMultiplier.self, forKey: .srsMultiplier)) ?? .standard
+        vacationMode = (try? c.decodeIfPresent(Bool.self, forKey: .vacationMode)) ?? false
+        hapticsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)) ?? true
+        translationLang = (try? c.decodeIfPresent(TranslationLang.self, forKey: .translationLang)) ?? .english
+        furiganaOn = (try? c.decodeIfPresent(Bool.self, forKey: .furiganaOn)) ?? true
+        dailyGoalMinutes = (try? c.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes)) ?? 20
+        xpEarned = (try? c.decodeIfPresent(Int.self, forKey: .xpEarned)) ?? 0
+        streakDays = (try? c.decodeIfPresent(Int.self, forKey: .streakDays)) ?? 0
+        reviewsCompletedToday = (try? c.decodeIfPresent(Int.self, forKey: .reviewsCompletedToday)) ?? 0
+        lastActiveDate = (try? c.decodeIfPresent(String.self, forKey: .lastActiveDate)) ?? ""
+        isFreshStart = (try? c.decodeIfPresent(Bool.self, forKey: .isFreshStart)) ?? false
+        createdAt = (try? c.decodeIfPresent(String.self, forKey: .createdAt)) ?? ""
+        updatedAt = (try? c.decodeIfPresent(String.self, forKey: .updatedAt)) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(learnerName, forKey: .learnerName)
+        try c.encode(activeTrack, forKey: .activeTrack)
+        if let levels = currentLevelByTrack {
+            let strDict = Dictionary(uniqueKeysWithValues: levels.map { ($0.key.rawValue, $0.value) })
+            try c.encode(strDict, forKey: .currentLevelByTrack)
+        }
+        try c.encode(darkMode, forKey: .darkMode)
+        try c.encode(voicePreset, forKey: .voicePreset)
+        try c.encode(srsMultiplier, forKey: .srsMultiplier)
+        try c.encode(vacationMode, forKey: .vacationMode)
+        try c.encode(hapticsEnabled, forKey: .hapticsEnabled)
+        try c.encode(translationLang, forKey: .translationLang)
+        try c.encode(furiganaOn, forKey: .furiganaOn)
+        try c.encode(dailyGoalMinutes, forKey: .dailyGoalMinutes)
+        try c.encode(xpEarned, forKey: .xpEarned)
+        try c.encode(streakDays, forKey: .streakDays)
+        try c.encode(reviewsCompletedToday, forKey: .reviewsCompletedToday)
+        try c.encode(lastActiveDate, forKey: .lastActiveDate)
+        try c.encode(isFreshStart, forKey: .isFreshStart)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
     }
 }
 
@@ -1297,6 +1440,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public let updatedAt: String?
     public let learnerName: String
     public let activeTrack: TrackKey
+    public let currentLevelByTrack: [TrackKey: String]?
     public let xpEarned: Int
     public let reviewsCompletedToday: Int
     public let srsMultiplier: SRSMultiplier
@@ -1328,7 +1472,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public let profile: ProfileRecord?
 
     enum CodingKeys: String, CodingKey {
-        case version, exportedAt, updatedAt, learnerName, activeTrack, xpEarned, reviewsCompletedToday
+        case version, exportedAt, updatedAt, learnerName, activeTrack, currentLevelByTrack, xpEarned, reviewsCompletedToday
         case srsMultiplier, dailyGoalMinutes, savedGrammarIds, grammarProgress, customFlashcards
         case customNews, customQuizzes, customQuizSets, readNewsIds, quizAttempts, listeningProgress
         case practicedChars, practicedCharDetails, studyHistory, dailyCheckins, weeklyCheckins
@@ -1342,6 +1486,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         updatedAt: String? = nil,
         learnerName: String,
         activeTrack: TrackKey,
+        currentLevelByTrack: [TrackKey: String]? = nil,
         xpEarned: Int,
         reviewsCompletedToday: Int,
         srsMultiplier: SRSMultiplier,
@@ -1377,6 +1522,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
         self.learnerName = learnerName
         self.activeTrack = activeTrack
+        self.currentLevelByTrack = currentLevelByTrack
         self.xpEarned = xpEarned
         self.reviewsCompletedToday = reviewsCompletedToday
         self.srsMultiplier = srsMultiplier
@@ -1420,6 +1566,13 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
             ?? nestedProfile?.learnerName ?? "Kenji"
         activeTrack = (try? c.decodeIfPresent(TrackKey.self, forKey: .activeTrack))
             ?? nestedProfile?.activeTrack ?? .jlpt
+        if let strLevels = try? c.decodeIfPresent([String: String].self, forKey: .currentLevelByTrack) {
+            currentLevelByTrack = TrackRoadmap.normalizeLevelMap(fromStringDict: strLevels)
+        } else if let typedLevels = try? c.decodeIfPresent([TrackKey: String].self, forKey: .currentLevelByTrack) {
+            currentLevelByTrack = TrackRoadmap.normalizeLevelMap(typedLevels)
+        } else {
+            currentLevelByTrack = nestedProfile?.currentLevelByTrack
+        }
         xpEarned = (try? c.decodeIfPresent(Int.self, forKey: .xpEarned))
             ?? nestedProfile?.xpEarned ?? 0
         reviewsCompletedToday = (try? c.decodeIfPresent(Int.self, forKey: .reviewsCompletedToday))
@@ -1477,6 +1630,10 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
         try c.encode(learnerName, forKey: .learnerName)
         try c.encode(activeTrack, forKey: .activeTrack)
+        if let levels = currentLevelByTrack {
+            let strDict = Dictionary(uniqueKeysWithValues: levels.map { ($0.key.rawValue, $0.value) })
+            try c.encode(strDict, forKey: .currentLevelByTrack)
+        }
         try c.encode(xpEarned, forKey: .xpEarned)
         try c.encode(reviewsCompletedToday, forKey: .reviewsCompletedToday)
         try c.encode(srsMultiplier, forKey: .srsMultiplier)

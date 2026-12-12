@@ -11,7 +11,9 @@ public struct StatsView: View {
     private var stats: TrackStatsSummary { store.trackStats }
 
     private var trackGrammar: [GrammarPointItem] {
-        store.grammarPoints.filter { $0.track == store.activeTrack }
+        store.grammarPoints.filter {
+            $0.track == store.activeTrack && store.isGrammarUnlocked($0)
+        }
     }
 
     private var isFreshEmpty: Bool {
@@ -31,7 +33,9 @@ public struct StatsView: View {
     }
 
     private var totalTrackChars: Int {
-        TracksData.kanjiVocabByTrack[store.activeTrack]?.chars.count ?? 0
+        let raw = store.curriculumKanjiVocab(for: store.activeTrack).chars
+        let unlocked = raw.filter { store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level) }
+        return unlocked.isEmpty ? raw.count : unlocked.count
     }
 
     private var trackPracticedCount: Int {
@@ -87,10 +91,14 @@ public struct StatsView: View {
     }
 
     private var pathMasteryCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let levels = TrackRoadmap.getTrackLevels(store.activeTrack)
+        let lvl = store.currentTrackLevel
+        let idx = max(0, TrackRoadmap.getLevelIndex(store.activeTrack, level: lvl))
+
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(meta.statsPathLabel)
+                    Text("\(meta.shortName) · \(lvl) (Level \(idx + 1)/\(levels.count))")
                         .font(CatFont.labelSm)
                         .foregroundColor(palette.primary)
                     Text(meta.statsPathTitle)
@@ -101,17 +109,31 @@ public struct StatsView: View {
                         .foregroundColor(palette.ink2)
                 }
                 Spacer()
-                Button {
-                    store.navigate(to: .srsSession)
-                } label: {
-                    Text("Review SRS")
-                        .font(CatFont.labelMd)
-                        .foregroundColor(palette.onPrimarySoft)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(palette.primarySoft))
+                VStack(alignment: .trailing, spacing: 6) {
+                    Button {
+                        store.navigate(to: .srsSession)
+                    } label: {
+                        Text("Review SRS")
+                            .font(CatFont.labelMd)
+                            .foregroundColor(palette.onPrimarySoft)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(palette.primarySoft))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+
+                    Button {
+                        store.navigate(to: .roadmap)
+                    } label: {
+                        Text("Roadmap")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.onSurface2)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(palette.surface2))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
                 }
-                .buttonStyle(PressScaleButtonStyle())
             }
 
             HStack(spacing: 8) {

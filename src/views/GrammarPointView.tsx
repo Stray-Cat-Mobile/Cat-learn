@@ -1,11 +1,14 @@
 import { MainAppBar } from '../components/AppBar';
 import { useApp } from '../context/AppContext';
+import { normalizeTrackLevel } from '../utils/levelRoadmap';
 import { speakUtterance } from '../utils/speech';
 
 export function GrammarPointView() {
   const {
     curriculum,
     selectedGrammar,
+    currentLevelByTrack,
+    isGrammarUnlocked,
     savedGrammarIds,
     toggleSavedGrammar,
     voicePreset,
@@ -17,14 +20,21 @@ export function GrammarPointView() {
 
   const meta = curriculum.trackMeta[selectedGrammar.track];
   const isSaved = savedGrammarIds.includes(selectedGrammar.id);
+  const isUnlocked = isGrammarUnlocked(selectedGrammar);
+  const currentLevel = normalizeTrackLevel(
+    selectedGrammar.track,
+    currentLevelByTrack[selectedGrammar.track]
+  );
 
   const handleFavorite = () => {
+    if (!isUnlocked) return;
     haptic('light');
     const added = toggleSavedGrammar(selectedGrammar.id);
     showToast(added ? 'Saved to bookmarks' : 'Removed from Saved');
   };
 
   const handlePlayAudio = (text: string) => {
+    if (!isUnlocked) return;
     haptic('selection');
     speakUtterance(text, meta.langCode, voicePreset);
     showToast(`Playing ${meta.langCode} audio…`);
@@ -48,6 +58,36 @@ export function GrammarPointView() {
       <MainAppBar title="Grammar Point" showBack />
 
       <main className="px-4 md:px-6 pt-4 flex flex-col gap-6">
+        {!isUnlocked && (
+          <div
+            role="status"
+            className="bg-surface-2 border border-primary/50 rounded-3xl p-4 flex items-center justify-between gap-3 flex-wrap shadow-sm"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  lock
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="font-title text-title-md text-ink">
+                  Requires {selectedGrammar.level} — currently at {currentLevel}
+                </span>
+                <span className="font-body text-body-sm text-ink-2 text-pretty">
+                  Study and review controls are locked until you unlock {selectedGrammar.level} in your Roadmap.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('roadmap')}
+              className="px-4 py-2 rounded-full bg-primary text-on-primary font-label text-label-md shrink-0 cursor-pointer ios-press"
+            >
+              Open Roadmap
+            </button>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left column: Detail Header & Properties */}
           <div className="lg:col-span-5 flex flex-col gap-6">
@@ -66,10 +106,11 @@ export function GrammarPointView() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
+                    disabled={!isUnlocked}
                     aria-label="Save grammar point"
                     aria-pressed={isSaved}
                     onClick={handleFavorite}
-                    className={`inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line hover:bg-primary-soft transition-colors cursor-pointer ios-press ${
+                    className={`inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line hover:bg-primary-soft transition-colors cursor-pointer ios-press disabled:opacity-40 disabled:cursor-not-allowed ${
                       isSaved ? 'text-primary' : 'text-ink'
                     }`}
                   >
@@ -84,11 +125,12 @@ export function GrammarPointView() {
                   </button>
                   <button
                     type="button"
+                    disabled={!isUnlocked}
                     aria-label="Play audio"
                     onClick={() =>
                       handlePlayAudio(selectedGrammar.examples[0] || selectedGrammar.title)
                     }
-                    className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors cursor-pointer ios-press"
+                    className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-primary-soft transition-colors cursor-pointer ios-press disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                       volume_up
@@ -106,16 +148,18 @@ export function GrammarPointView() {
                   </button>
                   <button
                     type="button"
+                    disabled={!isUnlocked}
                     onClick={() => {
+                      if (!isUnlocked) return;
                       haptic('medium');
                       navigate('srs-session');
                     }}
-                    className="ml-auto inline-flex items-center gap-1.5 px-4 h-10 rounded-full bg-primary text-on-primary font-label text-label-md hover:opacity-95 transition-opacity cursor-pointer ios-press"
+                    className="ml-auto inline-flex items-center gap-1.5 px-4 h-10 rounded-full bg-primary text-on-primary font-label text-label-md hover:opacity-95 transition-opacity cursor-pointer ios-press disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      play_arrow
+                      {isUnlocked ? 'play_arrow' : 'lock'}
                     </span>
-                    <span>Practice</span>
+                    <span>{isUnlocked ? 'Practice' : 'Locked'}</span>
                   </button>
                 </div>
 
@@ -203,14 +247,15 @@ export function GrammarPointView() {
                     <li key={idx}>
                       <button
                         type="button"
+                        disabled={!isUnlocked}
                         onClick={() => handlePlayAudio(ex)}
-                        className="w-full text-left bg-surface-2 hover:bg-primary-soft/60 rounded-2xl p-3 flex items-start gap-2.5 transition-colors cursor-pointer"
+                        className="w-full text-left bg-surface-2 hover:bg-primary-soft/60 rounded-2xl p-3 flex items-start gap-2.5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                       >
                         <span
                           className="material-symbols-outlined text-primary text-[18px] mt-0.5 shrink-0"
                           aria-hidden="true"
                         >
-                          volume_up
+                          {isUnlocked ? 'volume_up' : 'lock'}
                         </span>
                         <span className="font-body text-body-md text-ink">{ex}</span>
                       </button>
@@ -225,3 +270,4 @@ export function GrammarPointView() {
     </div>
   );
 }
+

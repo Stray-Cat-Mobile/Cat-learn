@@ -26,12 +26,17 @@ public struct FlashcardsView: View {
 
     private var savedForTrack: [GrammarPointItem] {
         store.grammarPoints.filter {
-            $0.track == store.activeTrack && store.savedGrammarIds.contains($0.id)
+            $0.track == store.activeTrack
+                && store.savedGrammarIds.contains($0.id)
+                && store.isGrammarUnlocked($0)
         }
     }
 
     private var customForTrack: [FlashcardItem] {
-        store.customFlashcards.filter { $0.track == store.activeTrack }
+        store.customFlashcards.filter {
+            $0.track == store.activeTrack
+                && store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+        }
     }
 
     private var cards: [FlashcardItem] {
@@ -44,6 +49,7 @@ public struct FlashcardsView: View {
                     id: "saved-\(g.id)",
                     track: g.track,
                     lang: TracksData.trackMeta[g.track]?.langCode ?? "ja-JP",
+                    level: g.level,
                     stage: "\(g.level) · \(g.srsStage)",
                     pattern: g.title,
                     pos: g.pos,
@@ -57,7 +63,10 @@ public struct FlashcardsView: View {
                 )
             }
         case .deck:
-            return customForTrack + (TracksData.flashcardsByTrack[store.activeTrack] ?? [])
+            let unlockedDeck = store.curriculumFlashcards(for: store.activeTrack).filter {
+                store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+            }
+            return customForTrack + unlockedDeck
         }
     }
 
@@ -119,6 +128,9 @@ public struct FlashcardsView: View {
         .onChange(of: store.activeTrack) { _ in
             resetDeckPosition()
         }
+        .onChange(of: store.currentLevelByTrack) { _ in
+            resetDeckPosition()
+        }
         .onChange(of: store.flashcardSourceMode) { _ in
             resetDeckPosition()
         }
@@ -153,7 +165,7 @@ public struct FlashcardsView: View {
 
                 VStack(spacing: 5) {
                     HStack {
-                        Text("\(meta.levelBadge) Flashcards")
+                        Text("\(store.currentTrackLevel) Flashcards")
                             .font(CatFont.labelSm)
                             .foregroundColor(palette.ink2)
                             .lineLimit(1)
@@ -466,7 +478,7 @@ public struct FlashcardsView: View {
             Text(
                 store.flashcardSourceMode == .custom
                     ? "Tap New above to create your own flashcard, or save words from Daily News and Kanji."
-                    : "Bookmark \(meta.levelBadge) grammar points to cram them here."
+                    : "Bookmark \(store.currentTrackLevel) grammar points to cram them here."
             )
             .font(CatFont.bodyMd)
             .foregroundColor(palette.ink2)
@@ -502,7 +514,7 @@ public struct FlashcardsView: View {
                 .font(CatFont.headlineMd)
                 .foregroundColor(palette.ink)
             Text(
-                "You reviewed all \(sessionQueue.count) \(meta.levelBadge) flashcards in this session\(requeuedCount > 0 ? " (\(requeuedCount) retried)" : "")."
+                "You reviewed all \(sessionQueue.count) \(store.currentTrackLevel) flashcards in this session\(requeuedCount > 0 ? " (\(requeuedCount) retried)" : "")."
             )
             .font(CatFont.bodyMd)
             .foregroundColor(palette.ink2)
@@ -741,7 +753,7 @@ public struct FlashcardsView: View {
         if nextIdx >= sessionQueue.count {
             store.addStudyHistory(
                 track: store.activeTrack,
-                title: "\(meta.levelBadge) Flashcard Deck",
+                title: "\(store.currentTrackLevel) Flashcard Deck",
                 subtitle: "Reviewed \(sessionQueue.count) cards",
                 xp: sessionQueue.count * 10,
                 kind: .flashcard
@@ -782,7 +794,7 @@ public struct FlashcardsView: View {
             store.addCustomFlashcard(
                 track: store.activeTrack,
                 lang: meta.langCode,
-                stage: "\(meta.levelBadge) · Custom",
+                stage: "\(store.currentTrackLevel) · Custom",
                 pattern: p,
                 pos: finalPos,
                 meaning: m,

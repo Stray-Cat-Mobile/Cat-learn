@@ -17,6 +17,8 @@ public struct GrammarPointView: View {
     private var isSaved: Bool { store.savedGrammarIds.contains(gp.id) }
     private var progressEntry: GrammarProgressEntry? { store.grammarProgress[gp.id] }
     private var correctCount: Int { progressEntry?.correctCount ?? gp.correctCount ?? 0 }
+    private var isLocked: Bool { !store.isGrammarUnlocked(gp) }
+    private var currentLevelForPointTrack: String { store.currentLevel(for: gp.track) }
 
     private var dueDisplay: String {
         if store.vacationMode { return "Paused (Vacation Mode)" }
@@ -56,6 +58,9 @@ public struct GrammarPointView: View {
     public var body: some View {
         ScrollView {
             VStack(spacing: 20) {
+                if isLocked {
+                    lockedBannerCard
+                }
                 detailHeaderCard
                 propertiesSection
                 usageConstructionCard
@@ -79,6 +84,40 @@ public struct GrammarPointView: View {
             Text(shareText)
             #endif
         }
+    }
+
+    private var lockedBannerCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(palette.ink2)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(palette.surface2))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Locked · Requires \(gp.level)")
+                    .font(CatFont.titleMd)
+                    .foregroundColor(palette.ink)
+                Text("Your current \(meta.shortName) level is \(currentLevelForPointTrack). Advance in Roadmap to practice.")
+                    .font(CatFont.bodySm)
+                    .foregroundColor(palette.ink2)
+            }
+
+            Spacer()
+
+            Button {
+                store.navigate(to: .roadmap)
+            } label: {
+                Text("Roadmap")
+                    .font(CatFont.labelSm)
+                    .foregroundColor(palette.onPrimary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(palette.primary))
+            }
+            .buttonStyle(PressScaleButtonStyle())
+        }
+        .catCard(palette: palette, cornerRadius: 18, padding: 14)
     }
 
     private var detailHeaderCard: some View {
@@ -137,18 +176,23 @@ public struct GrammarPointView: View {
                 Spacer()
 
                 Button {
+                    guard !isLocked else {
+                        store.showToast("Advance to \(gp.level) in Roadmap to practice")
+                        return
+                    }
                     store.haptic(.medium)
                     store.navigate(to: .srsSession, grammarId: gp.id)
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "play.fill").font(.system(size: 13))
-                        Text("Practice").font(CatFont.labelMd)
+                        Image(systemName: isLocked ? "lock.fill" : "play.fill").font(.system(size: 13))
+                        Text(isLocked ? "Locked" : "Practice").font(CatFont.labelMd)
                     }
-                    .foregroundColor(palette.onPrimary)
+                    .foregroundColor(isLocked ? palette.ink2 : palette.onPrimary)
                     .padding(.horizontal, 16)
                     .frame(height: 40)
-                    .background(Capsule().fill(palette.primary))
+                    .background(Capsule().fill(isLocked ? palette.surface2 : palette.primary))
                 }
+                .disabled(isLocked)
                 .buttonStyle(PressScaleButtonStyle())
             }
 

@@ -114,7 +114,7 @@ public struct ProfileView: View {
                         .foregroundColor(palette.ink)
                         .lineLimit(1)
                     HStack(spacing: 8) {
-                        Text(meta.levelBadge)
+                        Text(store.currentTrackLevel)
                             .font(CatFont.labelMd)
                             .foregroundColor(palette.onPrimarySoft)
                             .padding(.horizontal, 10)
@@ -356,7 +356,7 @@ public struct ProfileView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("\(meta.levelBadge) · \(store.dailyGoalMinutes) min/day")
+                    Text("\(store.currentTrackLevel) · \(store.dailyGoalMinutes) min/day")
                         .font(CatFont.titleMd)
                         .foregroundColor(palette.ink)
                     Spacer()

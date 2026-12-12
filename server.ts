@@ -58,7 +58,10 @@ const TRACK_LABELS: Record<string, string> = {
 
 app.get('/api/health', async (_req, res) => {
   const health = await getMongoHealth();
-  res.json(health);
+  res.json({
+    ...health,
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+  });
 });
 
 app.get('/api/bootstrap', async (req, res) => {
@@ -162,9 +165,8 @@ app.post('/api/ai/chat', async (req, res) => {
     const transLang = body.translationLang || 'English';
 
     const ai = getGeminiClient(body.apiKey);
-    const modelName =
-      (body.model || '').trim() ||
-      (body.apiKey?.trim() ? 'gemini-2.5-flash' : 'gemini-4-hydrogen');
+    const defaultModel = (process.env.GEMINI_MODEL || '').trim() || 'gemini-2.5-flash';
+    const modelName = (body.model || '').trim() || defaultModel;
     const recentHistory = (body.history || [])
       .slice(-6)
       .map((m) => `${m.sender === 'user' ? 'Learner' : 'Tutor'}: ${m.text}`)
@@ -267,9 +269,8 @@ app.post('/api/ai/generate', async (req, res) => {
     const transLang = body.translationLang || 'English';
 
     const ai = getGeminiClient(body.apiKey);
-    const modelName =
-      (body.model || '').trim() ||
-      (body.apiKey?.trim() ? 'gemini-2.5-flash' : 'gemini-4-hydrogen');
+    const defaultModel = (process.env.GEMINI_MODEL || '').trim() || 'gemini-2.5-flash';
+    const modelName = (body.model || '').trim() || defaultModel;
 
     if (type === 'flashcards') {
       const response = await ai.models.generateContent({

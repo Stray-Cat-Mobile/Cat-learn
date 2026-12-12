@@ -65,7 +65,17 @@ public struct AITutorView: View {
                 palette: palette
             ) {
                 HStack(spacing: 6) {
-                    Text(meta.levelBadge)
+                    let hasLocalKey = !store.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    if store.serverGeminiConfigured && !hasLocalKey {
+                        Text("Server AI")
+                            .font(CatFont.labelSm)
+                            .foregroundColor(palette.onSuccess)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(palette.success))
+                    }
+
+                    Text(store.currentTrackLevel)
                         .font(CatFont.labelSm)
                         .foregroundColor(palette.onPrimarySoft)
                         .padding(.horizontal, 10)
@@ -104,13 +114,16 @@ public struct AITutorView: View {
         .background(palette.background.ignoresSafeArea())
         .onAppear {
             if genLevel.isEmpty {
-                genLevel = meta.aiDefaultLevel
+                genLevel = store.currentTrackLevel
             }
         }
         .onChange(of: store.activeTrack) { _ in
-            genLevel = meta.aiDefaultLevel
+            genLevel = store.currentTrackLevel
             chatError = nil
             genError = nil
+        }
+        .onChange(of: store.currentLevelByTrack) { _ in
+            genLevel = store.currentTrackLevel
         }
         .sheet(isPresented: $configSheetOpen) {
             aiSettingsSheet
@@ -331,15 +344,20 @@ public struct AITutorView: View {
                             .font(CatFont.labelSm)
                             .foregroundColor(palette.ink2)
 
+                        let unlockedLevels = meta.aiLevels.filter {
+                            store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0)
+                        }
+                        let levelOptions = unlockedLevels.isEmpty ? [store.currentTrackLevel] : unlockedLevels
+
                         Menu {
-                            ForEach(meta.aiLevels, id: \.self) { lv in
+                            ForEach(levelOptions, id: \.self) { lv in
                                 Button(lv) {
                                     genLevel = lv
                                 }
                             }
                         } label: {
                             HStack {
-                                Text(genLevel.isEmpty ? meta.aiDefaultLevel : genLevel)
+                                Text(genLevel.isEmpty ? store.currentTrackLevel : genLevel)
                                     .font(CatFont.bodySm)
                                     .foregroundColor(palette.ink)
                                 Spacer()
@@ -644,7 +662,7 @@ public struct AITutorView: View {
     @MainActor
     private func handleGenerate() async {
         guard !genLoading else { return }
-        let level = genLevel.isEmpty ? meta.aiDefaultLevel : genLevel
+        let level = genLevel.isEmpty ? store.currentTrackLevel : genLevel
         let topic = genTopic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "Daily Life & Work"
             : genTopic.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -751,6 +769,7 @@ public struct AITutorView: View {
                     id: "custom-news-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))",
                     track: store.activeTrack,
                     lang: meta.langCode,
+                    level: level,
                     badge: "AI Read · \(level)",
                     date: "Just now",
                     readTime: "2 min",

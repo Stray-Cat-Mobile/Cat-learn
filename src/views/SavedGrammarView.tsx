@@ -5,6 +5,7 @@ export function SavedGrammarView() {
   const {
     grammarPoints,
     savedGrammarIds,
+    isGrammarUnlocked,
     toggleSavedGrammar,
     setFlashcardSourceMode,
     haptic,
@@ -13,11 +14,12 @@ export function SavedGrammarView() {
   } = useApp();
 
   const savedItems = grammarPoints.filter((g) => savedGrammarIds.includes(g.id));
+  const unlockedSavedItems = savedItems.filter((g) => isGrammarUnlocked(g));
 
   const handleCramSaved = () => {
     haptic('medium');
-    if (savedItems.length === 0) {
-      showToast('Bookmark at least one grammar point to cram');
+    if (unlockedSavedItems.length === 0) {
+      showToast('Bookmark an unlocked grammar point to cram');
       return;
     }
     setFlashcardSourceMode('saved');
@@ -51,7 +53,7 @@ export function SavedGrammarView() {
               Bookmarked for Quick Review
             </span>
             <span className="font-body text-body-sm text-ink-2">
-              Tap any grammar point to inspect nuance, or hit Cram to drill them as flashcards.
+              Tap any unlocked grammar point to inspect nuance, or hit Cram to drill them as flashcards.
             </span>
           </div>
           <div className="w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
@@ -67,37 +69,47 @@ export function SavedGrammarView() {
         {/* Saved List */}
         {savedItems.length > 0 ? (
           <ul className="flex flex-col gap-2.5">
-            {savedItems.map((gp) => (
-              <li
-                key={gp.id}
-                className="bg-surface border border-line rounded-3xl p-4 shadow-sm flex items-start justify-between gap-3 hover:border-primary transition-colors"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic('selection');
-                    navigate('grammar-point', gp.id);
-                  }}
-                  className="flex-1 text-left flex flex-col gap-1 min-w-0 cursor-pointer ios-press"
+            {savedItems.map((gp) => {
+              const unlocked = isGrammarUnlocked(gp);
+              return (
+                <li
+                  key={gp.id}
+                  className={`bg-surface border border-line rounded-3xl p-4 shadow-sm flex items-start justify-between gap-3 transition-colors ${
+                    unlocked ? 'hover:border-primary' : 'opacity-75'
+                  }`}
                 >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-title text-title-lg text-ink">{gp.title}</span>
-                    <span
-                      className={`font-label text-label-sm px-2.5 py-0.5 rounded-full ${
-                        gp.status === 'mastered'
-                          ? 'bg-success text-on-success'
-                          : gp.srsStageNum >= 7
-                            ? 'bg-secondary text-on-secondary'
-                            : 'bg-primary-soft text-on-primary-soft'
-                      }`}
-                    >
-                      {gp.srsStage}
-                    </span>
-                  </div>
-                  <p className="font-body text-body-sm text-ink-2 text-pretty">
-                    {gp.meaningShort}
-                  </p>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic('selection');
+                      navigate('grammar-point', gp.id);
+                    }}
+                    className="flex-1 text-left flex flex-col gap-1 min-w-0 cursor-pointer ios-press"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-title text-title-lg text-ink">{gp.title}</span>
+                      {unlocked ? (
+                        <span
+                          className={`font-label text-label-sm px-2.5 py-0.5 rounded-full ${
+                            gp.status === 'mastered'
+                              ? 'bg-success text-on-success'
+                              : gp.srsStageNum >= 7
+                                ? 'bg-secondary text-on-secondary'
+                                : 'bg-primary-soft text-on-primary-soft'
+                          }`}
+                        >
+                          {gp.srsStage}
+                        </span>
+                      ) : (
+                        <span className="font-label text-label-sm bg-surface-2 text-ink-2 px-2.5 py-0.5 rounded-full">
+                          🔒 Requires {gp.level}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-body text-body-sm text-ink-2 text-pretty">
+                      {gp.meaningShort}
+                    </p>
+                  </button>
                 <button
                   type="button"
                   aria-label={`Remove ${gp.title} from saved grammar`}
@@ -115,8 +127,9 @@ export function SavedGrammarView() {
                     bookmark
                   </span>
                 </button>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <div className="bg-surface border border-line rounded-3xl p-6 text-center flex flex-col items-center gap-3">

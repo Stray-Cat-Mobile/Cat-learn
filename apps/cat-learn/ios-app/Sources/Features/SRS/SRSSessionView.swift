@@ -45,6 +45,15 @@ public struct SRSSessionView: View {
         TracksData.trackMeta[sessionTrack] ?? store.currentTrackMeta
     }
 
+    private var sessionLevel: String {
+        store.currentLevel(for: sessionTrack)
+    }
+
+    private var isFocusedLocked: Bool {
+        guard let fg = focusedGrammar else { return false }
+        return !store.isGrammarUnlocked(fg)
+    }
+
     private var currentItem: SRSPromptItem? {
         guard !queue.isEmpty, idx >= 0, idx < queue.count else { return nil }
         return queue[idx]
@@ -81,7 +90,13 @@ public struct SRSSessionView: View {
         VStack(spacing: 0) {
             sessionHeader
 
-            if isEmptyCaughtUp {
+            if isFocusedLocked, let fg = focusedGrammar {
+                ScrollView {
+                    lockedNoticeCard(fg)
+                        .padding(16)
+                        .padding(.top, 32)
+                }
+            } else if isEmptyCaughtUp {
                 ScrollView {
                     caughtUpEmptyCard
                         .padding(16)
@@ -118,6 +133,59 @@ public struct SRSSessionView: View {
             practiceAll = false
             resetSession(includeAllFallback: false)
         }
+        .onChange(of: store.currentLevelByTrack) { _ in
+            practiceAll = false
+            resetSession(includeAllFallback: false)
+        }
+    }
+
+    private func lockedNoticeCard(_ fg: GrammarPointItem) -> some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(palette.surface2)
+                    .frame(width: 56, height: 56)
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(palette.ink2)
+            }
+
+            Text("\(fg.title) is Locked")
+                .font(CatFont.headlineMd)
+                .foregroundColor(palette.ink)
+
+            Text("This grammar point belongs to \(fg.level). Your current \(meta.shortName) level is \(sessionLevel). Open the Roadmap to advance your level before practicing it.")
+                .font(CatFont.bodyMd)
+                .foregroundColor(palette.ink2)
+                .multilineTextAlignment(.center)
+
+            VStack(spacing: 10) {
+                Button {
+                    store.navigate(to: .roadmap)
+                } label: {
+                    Text("Open Roadmap")
+                        .font(CatFont.labelLg)
+                        .foregroundColor(palette.onPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Capsule().fill(palette.primary))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+
+                Button {
+                    store.goBack()
+                } label: {
+                    Text("Go Back")
+                        .font(CatFont.labelLg)
+                        .foregroundColor(palette.onSurface2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Capsule().fill(palette.surface2))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+            }
+        }
+        .catCard(palette: palette, padding: 24)
     }
 
     private var sessionHeader: some View {
@@ -138,7 +206,7 @@ public struct SRSSessionView: View {
 
                 VStack(spacing: 5) {
                     HStack {
-                        Text(focusedGrammar != nil ? "Practice · \(focusedGrammar!.title)" : meta.srsSessionTitle)
+                        Text(focusedGrammar != nil ? "Practice · \(focusedGrammar!.title)" : "\(sessionLevel) SRS")
                             .font(CatFont.labelSm)
                             .foregroundColor(palette.ink2)
                             .lineLimit(1)
@@ -189,7 +257,10 @@ public struct SRSSessionView: View {
 
     private var caughtUpEmptyCard: some View {
         let isFreshStartEmpty = store.isFreshStart && store.trackStats.totalReviews == 0 && !store.vacationMode
-        let trackItemCount = store.grammarPoints.filter { $0.track == sessionTrack }.count
+        let trackItemCount = store.grammarPoints.filter {
+            $0.track == sessionTrack && store.isGrammarUnlocked($0)
+        }.count
+        let nextLvl = TrackRoadmap.getNextLevel(sessionTrack, currentLevel: sessionLevel)
 
         return VStack(spacing: 16) {
             ZStack {
@@ -215,10 +286,10 @@ public struct SRSSessionView: View {
 
             Text(
                 store.vacationMode
-                    ? "Reviews for \(meta.levelBadge) are paused while Vacation Mode is enabled."
+                    ? "Reviews for \(sessionLevel) are paused while Vacation Mode is enabled."
                     : (isFreshStartEmpty
-                        ? "You have 0 due grammar items right now. Start practicing all \(trackItemCount) \(meta.levelBadge) grammar items to save SRS progress in local SQLite."
-                        : "You have 0 due grammar items right now for \(meta.levelBadge).")
+                        ? "You have 0 due grammar items right now. Start practicing all \(trackItemCount) \(sessionLevel) grammar items to save SRS progress in local SQLite."
+                        : "You have 0 due grammar items right now for \(sessionLevel).")
             )
             .font(CatFont.bodyMd)
             .foregroundColor(palette.ink2)
@@ -230,7 +301,7 @@ public struct SRSSessionView: View {
                     practiceAll = true
                     resetSession(includeAllFallback: true)
                 } label: {
-                    Text(isFreshStartEmpty ? "Start First Lesson" : "Practice All Track Items")
+                    Text(isFreshStartEmpty ? "Start First Lesson" : "Practice Unlocked Items (\(trackItemCount))")
                         .font(CatFont.labelLg)
                         .foregroundColor(palette.onPrimary)
                         .frame(maxWidth: .infinity)
@@ -238,6 +309,24 @@ public struct SRSSessionView: View {
                         .background(Capsule().fill(palette.primary))
                 }
                 .buttonStyle(PressScaleButtonStyle())
+
+                if let next = nextLvl, !isFreshStartEmpty {
+                    Button {
+                        if let advanced = store.advanceLevel(for: sessionTrack) {
+                            store.showToast("Advanced to \(advanced)!")
+                            practiceAll = false
+                            resetSession(includeAllFallback: false)
+                        }
+                    } label: {
+                        Text("Advance to \(next)")
+                            .font(CatFont.labelLg)
+                            .foregroundColor(palette.onSecondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Capsule().fill(palette.secondary))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                }
 
                 if isFreshStartEmpty {
                     Button {
@@ -606,7 +695,7 @@ public struct SRSSessionView: View {
                 .foregroundColor(palette.ink)
 
             Text(
-                "Completed \(reviewsInSession) \(meta.levelBadge) \(reviewsInSession == 1 ? "review" : "reviews") (\(correctCount) verified\(requeuedCount > 0 ? ", \(requeuedCount) retried" : "")). SRS stages and next due schedules have been saved."
+                "Completed \(reviewsInSession) \(sessionLevel) \(reviewsInSession == 1 ? "review" : "reviews") (\(correctCount) verified\(requeuedCount > 0 ? ", \(requeuedCount) retried" : "")). SRS stages and next due schedules have been saved."
             )
             .font(CatFont.bodyMd)
             .foregroundColor(palette.ink2)
@@ -646,6 +735,7 @@ public struct SRSSessionView: View {
 
     private func buildSessionQueue(includeAllFallback: Bool) -> [SRSPromptItem] {
         if let focused = focusedGrammar {
+            guard store.isGrammarUnlocked(focused) else { return [] }
             let trackDue = store.dueGrammarPoints(for: focused.track).filter { $0.id != focused.id }
             return ([focused] + trackDue).map(promptForGrammar)
         }
@@ -656,7 +746,9 @@ public struct SRSSessionView: View {
         }
 
         if includeAllFallback {
-            let trackAll = store.grammarPoints.filter { $0.track == store.activeTrack }
+            let trackAll = store.grammarPoints.filter {
+                $0.track == store.activeTrack && store.isGrammarUnlocked($0)
+            }
             return trackAll.map(promptForGrammar)
         }
 
@@ -664,12 +756,13 @@ public struct SRSSessionView: View {
     }
 
     private func promptForGrammar(_ gp: GrammarPointItem) -> SRSPromptItem {
-        if let match = TracksData.srsItemsByTrack[gp.track]?.first(where: { $0.grammarId == gp.id }) {
+        if let match = store.curriculumSRSPrompts(for: gp.track).first(where: { $0.grammarId == gp.id }) {
             return match
         }
         return SRSPromptItem(
             id: "srs-dyn-\(gp.id)",
             grammarId: gp.id,
+            level: gp.level,
             stage: gp.srsStage,
             before: "",
             blank: gp.title,

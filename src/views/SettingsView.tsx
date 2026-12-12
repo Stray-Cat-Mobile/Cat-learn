@@ -219,6 +219,7 @@ export function SettingsView() {
   };
 
   const hasGeminiKey = Boolean(geminiApiKey.trim());
+  const serverGeminiActive = Boolean(cloudHealth?.geminiConfigured);
   const hasElevenKey = Boolean(elevenLabsApiKey.trim());
   const isSyncing = syncStatus === 'syncing';
   const dbConnected = cloudHealth?.db === 'mongodb';
@@ -390,14 +391,24 @@ export function SettingsView() {
                 </div>
                 <span
                   className={`font-label text-label-sm px-2.5 py-0.5 rounded-full shrink-0 ${
-                    hasGeminiKey
+                    hasGeminiKey || serverGeminiActive
                       ? 'bg-success text-on-success'
                       : 'bg-surface-2 text-on-surface-2'
                   }`}
                 >
-                  {hasGeminiKey ? 'Key Set' : 'Not Set'}
+                  {hasGeminiKey
+                    ? 'Key Set'
+                    : serverGeminiActive
+                      ? 'Connected (Project GEMINI_API_KEY)'
+                      : 'Not Set'}
                 </span>
               </div>
+
+              {serverGeminiActive && !hasGeminiKey && (
+                <p className="font-body text-body-sm text-ink-2 bg-surface-2 border border-line rounded-2xl px-3 py-2">
+                  Project <code>GEMINI_API_KEY</code> is active on the server. Enter a key below only if you want to override it.
+                </p>
+              )}
 
               <div className="flex flex-col gap-1">
                 <label htmlFor="settings-gemini-key" className="font-label text-label-sm text-ink-2">

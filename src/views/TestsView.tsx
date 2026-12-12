@@ -15,6 +15,8 @@ interface ActiveQuiz {
 export function TestsView() {
   const {
     activeTrack,
+    currentTrackLevel,
+    isItemLevelUnlocked,
     curriculum,
     customQuizzes,
     streakDays,
@@ -26,7 +28,17 @@ export function TestsView() {
   } = useApp();
   const meta = curriculum.trackMeta[activeTrack];
   const baseQuizzes = curriculum.quizzesByTrack[activeTrack];
-  const aiQuestions = customQuizzes[activeTrack] || [];
+  const dailyFiltered = baseQuizzes.daily.filter((q) =>
+    isItemLevelUnlocked(activeTrack, q.level)
+  );
+  const dailyQuestions = dailyFiltered.length > 0 ? dailyFiltered : baseQuizzes.daily;
+  const miniFiltered = baseQuizzes.mini.filter((q) =>
+    isItemLevelUnlocked(activeTrack, q.level)
+  );
+  const miniQuestions = miniFiltered.length > 0 ? miniFiltered : baseQuizzes.mini;
+  const aiQuestions = (customQuizzes[activeTrack] || []).filter((q) =>
+    isItemLevelUnlocked(activeTrack, q.level)
+  );
 
   const [activeQuiz, setActiveQuiz] = useState<ActiveQuiz | null>(null);
   const [qIdx, setQIdx] = useState(0);
@@ -36,7 +48,7 @@ export function TestsView() {
 
   useEffect(() => {
     setActiveQuiz(null);
-  }, [activeTrack]);
+  }, [activeTrack, currentTrackLevel]);
 
   useEffect(() => {
     if (!activeQuiz || !activeQuiz.isMock) return;
@@ -56,25 +68,25 @@ export function TestsView() {
 
   const startQuiz = (kind: 'daily' | 'mini' | 'mock' | 'verbs' | 'particles' | 'nuance' | 'ai') => {
     let title = `${meta.shortName} Daily Test`;
-    let questions = baseQuizzes.daily;
+    let questions = dailyQuestions;
     let isMock = false;
 
     if (kind === 'mini') {
       title = `${meta.shortName} Mini Test`;
-      questions = baseQuizzes.mini;
+      questions = miniQuestions;
     } else if (kind === 'mock') {
       title = `${meta.shortName} Mock Exam`;
-      questions = [...baseQuizzes.daily, ...baseQuizzes.mini];
+      questions = [...dailyQuestions, ...miniQuestions];
       isMock = true;
     } else if (kind === 'verbs') {
       title = 'Part 1 · Core Structures';
-      questions = baseQuizzes.daily;
+      questions = dailyQuestions;
     } else if (kind === 'particles') {
       title = 'Part 2 · Connectors & Clauses';
-      questions = baseQuizzes.mini;
+      questions = miniQuestions;
     } else if (kind === 'nuance') {
       title = 'Part 3 · Nuance & Usage';
-      questions = baseQuizzes.daily;
+      questions = dailyQuestions;
     } else if (kind === 'ai' && aiQuestions.length > 0) {
       title = `${meta.shortName} AI Mini Test`;
       questions = aiQuestions;
@@ -142,7 +154,7 @@ export function TestsView() {
     <div className="flex flex-col">
       <SubPageHeader
         title="Daily & Mini Tests"
-        subtitle={`${meta.levelBadge} Practice & Section Checks`}
+        subtitle={`${currentTrackLevel} Practice & Section Checks`}
         rightSlot={
           <span className="font-label text-label-md bg-secondary text-on-secondary px-3 py-1 rounded-full tabular-nums">
             Day {streakDays}
@@ -163,7 +175,9 @@ export function TestsView() {
                     <span className="font-label text-label-sm bg-primary text-on-primary px-3 py-1 rounded-full w-fit">
                       Today&apos;s Challenge
                     </span>
-                    <h2 className="font-headline text-headline-md mt-1">{meta.dailyTestTitle}</h2>
+                    <h2 className="font-headline text-headline-md mt-1">
+                      {currentTrackLevel} Daily Test
+                    </h2>
                     <p className="font-body text-body-sm opacity-90">{meta.dailyTestDesc}</p>
                   </div>
                   <div className="w-11 h-11 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
@@ -175,7 +189,7 @@ export function TestsView() {
                   <div className="bg-surface text-ink rounded-2xl p-2.5 flex flex-col">
                     <span className="font-label text-label-sm text-ink-2">Questions</span>
                     <span className="font-title text-title-lg tabular-nums">
-                      {baseQuizzes.daily.length}
+                      {dailyQuestions.length}
                     </span>
                   </div>
                   <div className="bg-surface text-ink rounded-2xl p-2.5 flex flex-col">

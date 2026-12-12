@@ -171,12 +171,13 @@ public struct SettingsView: View {
                             .foregroundColor(palette.ink2)
                     }
                     Spacer()
-                    Text(hasGeminiKey ? "Key Set" : "Not Set")
+                    let geminiActive = hasGeminiKey || store.serverGeminiConfigured
+                    Text(hasGeminiKey ? "Key Set" : (store.serverGeminiConfigured ? "Server Gemini" : "Not Set"))
                         .font(CatFont.labelSm)
-                        .foregroundColor(hasGeminiKey ? palette.onSuccess : palette.onSurface2)
+                        .foregroundColor(geminiActive ? palette.onSuccess : palette.onSurface2)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(hasGeminiKey ? palette.success : palette.surface2))
+                        .background(Capsule().fill(geminiActive ? palette.success : palette.surface2))
                 }
 
                 apiSecretField(
@@ -994,7 +995,8 @@ public struct SettingsView: View {
                         let statusText: String = {
                             if isDbConnected {
                                 let currInfo = health.curriculumCount.map { " · \($0) curriculum" } ?? ""
-                                return "Connected (\(health.db ?? "mongodb") · \(health.profileCount ?? store.profiles.count) profiles\(currInfo))"
+                                let gemInfo = health.geminiConfigured == true ? " · Gemini Ready" : ""
+                                return "Connected (\(health.db ?? "mongodb") · \(health.profileCount ?? store.profiles.count) profiles\(currInfo)\(gemInfo))"
                             } else if health.ok {
                                 return health.errorMessage ?? "Server reachable, MongoDB disconnected"
                             } else {

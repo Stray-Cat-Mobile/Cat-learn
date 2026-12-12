@@ -49,13 +49,13 @@ public struct SavedGrammarView: View {
                     VStack(spacing: 10) {
                         ForEach(savedItems) { gp in
                             let isDue = dueSet.contains(gp.id)
+                            let isLocked = !store.isGrammarUnlocked(gp)
                             let progressEntry = store.grammarProgress[gp.id]
                             let dueLabel = formatDueBadge(
                                 isDue: isDue,
                                 dueAt: progressEntry?.dueAt ?? gp.dueAt,
                                 nextDueLabel: progressEntry?.nextDueLabel
                             )
-                            let levelBadge = TracksData.trackMeta[gp.track]?.levelBadge ?? gp.track.rawValue.uppercased()
 
                             HStack(alignment: .top, spacing: 10) {
                                 Button {
@@ -65,10 +65,10 @@ public struct SavedGrammarView: View {
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(gp.title)
                                             .font(CatFont.titleLg)
-                                            .foregroundColor(palette.ink)
+                                            .foregroundColor(isLocked ? palette.ink2 : palette.ink)
 
                                         HStack(spacing: 6) {
-                                            Text(levelBadge)
+                                            Text(gp.level)
                                                 .font(CatFont.labelSm)
                                                 .foregroundColor(palette.ink2)
                                                 .padding(.horizontal, 8)
@@ -82,12 +82,12 @@ public struct SavedGrammarView: View {
                                                 .padding(.vertical, 3)
                                                 .background(Capsule().fill(stageBg(gp)))
 
-                                            Text(dueLabel)
+                                            Text(isLocked ? "Locked" : dueLabel)
                                                 .font(CatFont.labelSm)
-                                                .foregroundColor(isDue ? palette.onPrimary : palette.ink2)
+                                                .foregroundColor(isLocked ? palette.ink2 : (isDue ? palette.onPrimary : palette.ink2))
                                                 .padding(.horizontal, 8)
                                                 .padding(.vertical, 3)
-                                                .background(Capsule().fill(isDue ? palette.primary : palette.surface2))
+                                                .background(Capsule().fill(isLocked ? palette.surface2 : (isDue ? palette.primary : palette.surface2)))
                                         }
 
                                         Text(gp.meaningShort)
@@ -101,22 +101,27 @@ public struct SavedGrammarView: View {
 
                                 VStack(spacing: 6) {
                                     Button {
+                                        guard !isLocked else {
+                                            store.showToast("Advance to \(gp.level) in Roadmap to practice")
+                                            return
+                                        }
                                         store.haptic(.medium)
                                         store.navigate(to: .srsSession, grammarId: gp.id)
                                     } label: {
                                         HStack(spacing: 3) {
-                                            Image(systemName: "play.fill")
+                                            Image(systemName: isLocked ? "lock.fill" : "play.fill")
                                                 .font(.system(size: 11))
-                                            Text("Practice")
+                                            Text(isLocked ? "Locked" : "Practice")
                                                 .font(CatFont.labelSm)
                                         }
-                                        .foregroundColor(palette.onPrimarySoft)
+                                        .foregroundColor(isLocked ? palette.ink2 : palette.onPrimarySoft)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 6)
-                                        .background(Capsule().fill(palette.primarySoft))
+                                        .background(Capsule().fill(isLocked ? palette.surface2 : palette.primarySoft))
                                     }
+                                    .disabled(isLocked)
                                     .buttonStyle(PressScaleButtonStyle())
-                                    .accessibilityLabel("Practice \(gp.title)")
+                                    .accessibilityLabel(isLocked ? "Locked \(gp.title)" : "Practice \(gp.title)")
 
                                     Button {
                                         store.haptic(.light)
@@ -132,6 +137,7 @@ public struct SavedGrammarView: View {
                                     .accessibilityLabel("Remove \(gp.title) from saved grammar")
                                 }
                             }
+                            .opacity(isLocked ? 0.8 : 1.0)
                             .catCard(palette: palette)
                         }
                     }
@@ -312,13 +318,20 @@ public struct SavedGrammarView: View {
 
     private func handleCramSaved() {
         store.haptic(.medium)
-        guard !savedItems.isEmpty else {
-            store.showToast("Bookmark at least one grammar point to cram")
+        let unlockedSaved = savedItems.filter { store.isGrammarUnlocked($0) }
+        guard !unlockedSaved.isEmpty else {
+            store.showToast(
+                savedItems.isEmpty
+                    ? "Bookmark at least one grammar point to cram"
+                    : "Bookmarked items require advancing your level in Roadmap"
+            )
             return
         }
         if case .track(let tk) = trackFilter, tk != store.activeTrack {
             store.setActiveTrack(tk)
-        } else if trackFilter == .all, !savedAll.contains(where: { $0.track == store.activeTrack }), let first = savedAll.first {
+        } else if trackFilter == .all,
+                  !unlockedSaved.contains(where: { $0.track == store.activeTrack }),
+                  let first = unlockedSaved.first {
             store.setActiveTrack(first.track)
         }
         store.flashcardSourceMode = .saved

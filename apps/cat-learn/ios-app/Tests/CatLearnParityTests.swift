@@ -322,7 +322,7 @@ final class CatLearnParityTests: XCTestCase {
     // MARK: - TracksData Completeness & Parity
 
     func testAllFourTracksDatasetCompletenessAndLiveMetricDefaults() {
-        XCTAssertEqual(TracksData.grammarPoints.count, 32)
+        XCTAssertEqual(TracksData.grammarPoints.count, 74)
         XCTAssertEqual(TracksData.defaultSavedIds.count, 4)
         XCTAssertEqual(TracksData.initialNotifications.count, 4)
         XCTAssertEqual(TracksData.initialStudyHistory.count, 3)
@@ -333,6 +333,10 @@ final class CatLearnParityTests: XCTestCase {
         var totalChars = 0
         var totalVocab = 0
         var totalListening = 0
+
+        let expectedGrammarCounts: [TrackKey: Int] = [.jlpt: 20, .toeic: 17, .hsk: 23, .topik: 14]
+        let expectedCharCounts: [TrackKey: Int] = [.jlpt: 12, .toeic: 10, .hsk: 10, .topik: 9]
+        let expectedVocabCounts: [TrackKey: Int] = [.jlpt: 8, .toeic: 7, .hsk: 9, .topik: 8]
 
         for track in TrackKey.allCases {
             let meta = TracksData.trackMeta[track]
@@ -352,14 +356,14 @@ final class CatLearnParityTests: XCTestCase {
             let trackVocab = TracksData.kanjiVocabByTrack[track]?.vocab ?? []
             let trackListening = TracksData.listeningByTrack[track] ?? []
 
-            XCTAssertEqual(trackGrammar.count, 8)
-            XCTAssertEqual(trackFlashcards.count, 8)
-            XCTAssertEqual(trackSRS.count, 8)
+            XCTAssertEqual(trackGrammar.count, expectedGrammarCounts[track])
+            XCTAssertEqual(trackFlashcards.count, expectedGrammarCounts[track])
+            XCTAssertEqual(trackSRS.count, expectedGrammarCounts[track])
             XCTAssertFalse((TracksData.quizzesByTrack[track]?.daily ?? []).isEmpty)
             XCTAssertFalse((TracksData.quizzesByTrack[track]?.mini ?? []).isEmpty)
-            XCTAssertEqual(trackNews.count, 3)
-            XCTAssertEqual(trackChars.count, 8)
-            XCTAssertEqual(trackVocab.count, 6)
+            XCTAssertEqual(trackNews.count, 4)
+            XCTAssertEqual(trackChars.count, expectedCharCounts[track])
+            XCTAssertEqual(trackVocab.count, expectedVocabCounts[track])
             XCTAssertEqual(trackListening.count, 4)
 
             totalFlashcards += trackFlashcards.count
@@ -370,24 +374,25 @@ final class CatLearnParityTests: XCTestCase {
             totalListening += trackListening.count
         }
 
-        XCTAssertEqual(totalFlashcards, 32)
-        XCTAssertEqual(totalSRSPrompts, 32)
-        XCTAssertEqual(totalNews, 12)
-        XCTAssertEqual(totalChars, 32)
-        XCTAssertEqual(totalVocab, 24)
+        XCTAssertEqual(totalFlashcards, 74)
+        XCTAssertEqual(totalSRSPrompts, 74)
+        XCTAssertEqual(totalNews, 16)
+        XCTAssertEqual(totalChars, 41)
+        XCTAssertEqual(totalVocab, 32)
         XCTAssertEqual(totalListening, 16)
     }
 
-    func testAllThirtyTwoGrammarPointsHaveMatchingSRSPrompts() {
+    func testAllSeventyFourGrammarPointsHaveMatchingSRSPrompts() {
         let allGrammarIds = Set(TracksData.grammarPoints.map(\.id))
-        XCTAssertEqual(allGrammarIds.count, 32)
+        XCTAssertEqual(allGrammarIds.count, 74)
 
+        let expectedCounts: [TrackKey: Int] = [.jlpt: 20, .toeic: 17, .hsk: 23, .topik: 14]
         var coveredGrammarIds = Set<String>()
         for track in TrackKey.allCases {
             let trackGrammarIds = Set(TracksData.grammarPoints.filter { $0.track == track }.map(\.id))
-            XCTAssertEqual(trackGrammarIds.count, 8)
+            XCTAssertEqual(trackGrammarIds.count, expectedCounts[track])
             let promptItems = TracksData.srsItemsByTrack[track] ?? []
-            XCTAssertEqual(promptItems.count, 8)
+            XCTAssertEqual(promptItems.count, expectedCounts[track])
             let promptGrammarIds = Set(promptItems.map(\.grammarId))
 
             XCTAssertEqual(promptGrammarIds, trackGrammarIds, "Track \(track.rawValue) SRS prompts must cover every grammar point")
@@ -411,17 +416,17 @@ final class CatLearnParityTests: XCTestCase {
                 XCTFail("Missing sectionQuizzes for \(track.rawValue)")
                 continue
             }
-            XCTAssertEqual(sq.verbs.count, 3)
-            XCTAssertEqual(sq.particles.count, 3)
-            XCTAssertEqual(sq.nuance.count, 3)
+            XCTAssertEqual(sq.verbs.count, 4)
+            XCTAssertEqual(sq.particles.count, 4)
+            XCTAssertEqual(sq.nuance.count, 4)
 
             let verbsPrompts = Set(sq.verbs.map(\.prompt))
             let particlesPrompts = Set(sq.particles.map(\.prompt))
             let nuancePrompts = Set(sq.nuance.map(\.prompt))
 
-            XCTAssertEqual(verbsPrompts.count, 3)
-            XCTAssertEqual(particlesPrompts.count, 3)
-            XCTAssertEqual(nuancePrompts.count, 3)
+            XCTAssertEqual(verbsPrompts.count, 4)
+            XCTAssertEqual(particlesPrompts.count, 4)
+            XCTAssertEqual(nuancePrompts.count, 4)
 
             // Sections within the same track must be distinct
             XCTAssertTrue(verbsPrompts.isDisjoint(with: particlesPrompts))
@@ -443,9 +448,9 @@ final class CatLearnParityTests: XCTestCase {
             allNuancePrompts.formUnion(nuancePrompts)
         }
 
-        XCTAssertEqual(allVerbsPrompts.count, 12)
-        XCTAssertEqual(allParticlesPrompts.count, 12)
-        XCTAssertEqual(allNuancePrompts.count, 12)
+        XCTAssertEqual(allVerbsPrompts.count, 16)
+        XCTAssertEqual(allParticlesPrompts.count, 16)
+        XCTAssertEqual(allNuancePrompts.count, 16)
     }
 
     // MARK: - SQLiteDatabase Persistence, Migration & Multi-Profile Isolation
@@ -698,7 +703,8 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertTrue(store.isFreshStart)
         XCTAssertTrue(store.dueGrammarPoints.isEmpty)
         XCTAssertTrue(store.dueGrammarIds.isEmpty)
-        XCTAssertEqual(store.trackStats.totalCount, 8)
+        XCTAssertEqual(store.currentTrackLevel, "JLPT N5")
+        XCTAssertEqual(store.trackStats.totalCount, 3)
         XCTAssertEqual(store.trackStats.dueCount, 0)
         XCTAssertEqual(store.trackStats.pendingCount, 0)
         XCTAssertEqual(store.trackStats.masteredCount, 0)
@@ -721,6 +727,7 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertTrue(reopened.isFreshStart)
         XCTAssertTrue(reopened.dueGrammarPoints.isEmpty)
         XCTAssertTrue(reopened.dueGrammarIds.isEmpty)
+        XCTAssertEqual(reopened.currentTrackLevel, "JLPT N5")
         XCTAssertEqual(reopened.trackStats.dueCount, 0)
         XCTAssertEqual(reopened.trackStats.pendingCount, 0)
         XCTAssertEqual(reopened.trackStats.masteredCount, 0)
@@ -735,8 +742,8 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertTrue(reopened.studyHistory.isEmpty)
         XCTAssertTrue(reopened.notifications.isEmpty)
 
-        // Reviewing 1 item after reset increments only tracked progress cleanly from 0
-        let firstReview = reopened.recordSRSReview(grammarId: "jlpt-wake", rating: .good)
+        // Reviewing 1 unlocked N5 item after reset increments only tracked progress cleanly from 0
+        let firstReview = reopened.recordSRSReview(grammarId: "jlpt-n5-wa", rating: .good)
         XCTAssertNotNil(firstReview)
         XCTAssertEqual(reopened.grammarProgress.count, 1)
         XCTAssertEqual(firstReview?.srsStageNum, 2)
@@ -769,14 +776,16 @@ final class CatLearnParityTests: XCTestCase {
         let didLoad = store.loadLocalSampleData()
         XCTAssertTrue(didLoad)
         XCTAssertFalse(store.isFreshStart)
+        XCTAssertEqual(store.currentTrackLevel, "JLPT N3")
         XCTAssertGreaterThan(store.xpEarned, 0)
         XCTAssertGreaterThan(store.streakDays, 0)
         XCTAssertGreaterThan(store.reviewsCompletedToday, 0)
-        XCTAssertEqual(store.grammarProgress.count, 32)
+        XCTAssertEqual(store.grammarProgress.count, 74)
         XCTAssertFalse(store.dueGrammarPoints.isEmpty)
+        XCTAssertEqual(store.trackStats.totalCount, 14)
         XCTAssertEqual(store.trackStats.dueCount, 3)
         XCTAssertEqual(store.trackStats.masteredCount, 2)
-        XCTAssertEqual(store.trackStats.learningCount, 6)
+        XCTAssertEqual(store.trackStats.learningCount, 12)
         XCTAssertFalse(store.customFlashcards.isEmpty)
         XCTAssertFalse(store.quizAttempts.isEmpty)
         XCTAssertFalse(store.practicedChars.isEmpty)
@@ -789,13 +798,14 @@ final class CatLearnParityTests: XCTestCase {
         let reopened = AppStore(defaults: env.defaults, database: db2)
 
         XCTAssertFalse(reopened.isFreshStart)
+        XCTAssertEqual(reopened.currentTrackLevel, "JLPT N3")
         XCTAssertEqual(reopened.xpEarned, store.xpEarned)
         XCTAssertEqual(reopened.streakDays, store.streakDays)
         XCTAssertEqual(reopened.reviewsCompletedToday, store.reviewsCompletedToday)
-        XCTAssertEqual(reopened.grammarProgress.count, 32)
+        XCTAssertEqual(reopened.grammarProgress.count, 74)
         XCTAssertEqual(reopened.dueGrammarPoints.count, 3)
         XCTAssertEqual(reopened.trackStats.masteredCount, 2)
-        XCTAssertEqual(reopened.trackStats.learningCount, 6)
+        XCTAssertEqual(reopened.trackStats.learningCount, 12)
         XCTAssertEqual(reopened.customFlashcards.count, 4)
         XCTAssertEqual(reopened.quizAttempts.count, 4)
         XCTAssertEqual(reopened.practicedChars.count, 8)
@@ -810,6 +820,7 @@ final class CatLearnParityTests: XCTestCase {
 
         let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
         let store = AppStore(defaults: env.defaults, database: db)
+        store.setLevel("JLPT N3", for: .jlpt)
         let startXP = store.xpEarned
         let startReviews = store.reviewsCompletedToday
 
@@ -1001,6 +1012,7 @@ final class CatLearnParityTests: XCTestCase {
 
         source.setLearnerName("Sora")
         source.setActiveTrack(.topik)
+        source.setLevel("TOPIK II (5-6)", for: .topik)
         source.setDarkMode(true)
         source.setDailyGoalMinutes(40)
         _ = source.recordSRSReview(grammarId: "topik-barame", rating: .easy)
@@ -1031,6 +1043,7 @@ final class CatLearnParityTests: XCTestCase {
 
         let exportedJSON = source.exportProgressJSON()
         XCTAssertTrue(exportedJSON.contains("\"Sora\""))
+        XCTAssertTrue(exportedJSON.contains("TOPIK II (5-6)"))
 
         let db2 = try SQLiteDatabase(path: env2.dbPath, migrationDefaults: env2.defaults)
         let dest = AppStore(defaults: env2.defaults, database: db2)
@@ -1045,6 +1058,7 @@ final class CatLearnParityTests: XCTestCase {
 
         XCTAssertEqual(dest.learnerName, "Sora")
         XCTAssertEqual(dest.activeTrack, .topik)
+        XCTAssertEqual(dest.currentLevel(for: .topik), "TOPIK II (5-6)")
         XCTAssertTrue(dest.darkMode)
         XCTAssertEqual(dest.dailyGoalMinutes, 40)
         XCTAssertEqual(dest.xpEarned, source.xpEarned)
@@ -1133,6 +1147,12 @@ final class CatLearnParityTests: XCTestCase {
           "updatedAt": "2026-12-12T10:05:00.000Z",
           "learnerName": "Kenji",
           "activeTrack": "jlpt",
+          "currentLevelByTrack": {
+            "jlpt": "JLPT N4",
+            "toeic": "TOEIC 600",
+            "hsk": "HSK 2",
+            "topik": "TOPIK II (3-4)"
+          },
           "xpEarned": 120,
           "reviewsCompletedToday": 4,
           "srsMultiplier": "1.25x",
@@ -1213,6 +1233,8 @@ final class CatLearnParityTests: XCTestCase {
         )
         XCTAssertEqual(decoded.version, 2)
         XCTAssertEqual(decoded.updatedAt, "2026-12-12T10:05:00.000Z")
+        XCTAssertEqual(decoded.currentLevelByTrack?[.jlpt], "JLPT N4")
+        XCTAssertEqual(decoded.currentLevelByTrack?[.topik], "TOPIK II (3-4)")
         XCTAssertEqual(decoded.srsMultiplier, .fast)
         XCTAssertEqual(decoded.translationLang, .vietnamese)
         XCTAssertEqual(decoded.customQuizzes[.jlpt]?.count, 1)
@@ -1224,6 +1246,7 @@ final class CatLearnParityTests: XCTestCase {
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
         XCTAssertTrue(obj["customQuizzes"] is [String: Any], "customQuizzes must serialize as JSON object for server.ts")
         XCTAssertEqual(obj["updatedAt"] as? String, "2026-12-12T10:05:00.000Z")
+        XCTAssertNotNil(obj["currentLevelByTrack"])
     }
 
     func testCurriculumBundleDecodingAndAppStoreMergeCache() throws {
@@ -1349,19 +1372,125 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(store.currentTrackMeta.levelBadge, "JLPT N3+")
         // Deprecated demo counts remain zeroed for live trackStats parity
         XCTAssertEqual(store.currentTrackMeta.pendingCount, 0)
-        // Dynamic grammar point appended alongside bundled 32 fallback items
-        XCTAssertEqual(store.curriculumGrammarCount, 33)
+        // Dynamic grammar point appended alongside bundled 74 fallback items
+        XCTAssertEqual(store.curriculumGrammarCount, 75)
         XCTAssertTrue(store.grammarPoints.contains { $0.id == "jlpt-custom-sync-1" && $0.title == "～に違いない" })
         // Section quizzes preserved from local TracksData even when server omits sectionQuizzes
         XCTAssertEqual(store.curriculumQuizzes(for: .jlpt).daily.first?.prompt, "Server Daily Q")
-        XCTAssertEqual(store.curriculumQuizzes(for: .jlpt).sectionQuizzes.verbs.count, 3)
+        XCTAssertEqual(store.curriculumQuizzes(for: .jlpt).sectionQuizzes.verbs.count, 4)
         XCTAssertTrue(store.curriculumListening(for: .jlpt).contains { $0.badge == "Synced Episode" })
 
         // Cached curriculum persists across AppStore re-instantiation
         let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
         let reopened = AppStore(defaults: env.defaults, database: db2)
         XCTAssertEqual(reopened.curriculumSource, "cached")
-        XCTAssertEqual(reopened.curriculumGrammarCount, 33)
+        XCTAssertEqual(reopened.curriculumGrammarCount, 75)
         XCTAssertEqual(reopened.currentTrackMeta.levelBadge, "JLPT N3+")
+    }
+
+    // MARK: - Level Roadmap, Progression Gating & Server Gemini Status
+
+    func testLevelRoadmapOrderingUnlockingAndNormalization() {
+        XCTAssertEqual(TrackRoadmap.getTrackLevels(.jlpt), ["JLPT N5", "JLPT N4", "JLPT N3", "JLPT N2", "JLPT N1"])
+        XCTAssertEqual(TrackRoadmap.getTrackLevels(.toeic), ["TOEIC 450", "TOEIC 600", "TOEIC 750", "TOEIC 900"])
+        XCTAssertEqual(TrackRoadmap.getTrackLevels(.hsk), ["HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6"])
+        XCTAssertEqual(TrackRoadmap.getTrackLevels(.topik), ["TOPIK I (1-2)", "TOPIK II (3-4)", "TOPIK II (5-6)"])
+
+        XCTAssertEqual(TrackRoadmap.defaultLevelByTrack[.jlpt], "JLPT N5")
+        XCTAssertEqual(TrackRoadmap.defaultLevelByTrack[.toeic], "TOEIC 450")
+        XCTAssertEqual(TrackRoadmap.defaultLevelByTrack[.hsk], "HSK 1")
+        XCTAssertEqual(TrackRoadmap.defaultLevelByTrack[.topik], "TOPIK I (1-2)")
+
+        // Normalization handles legacy aliases and invalid levels
+        XCTAssertEqual(TrackRoadmap.normalizeTrackLevel(.topik, level: "TOPIK II"), "TOPIK II (3-4)")
+        XCTAssertEqual(TrackRoadmap.normalizeTrackLevel(.jlpt, level: "N3"), "JLPT N3")
+        XCTAssertEqual(TrackRoadmap.normalizeTrackLevel(.jlpt, level: "Unknown"), "JLPT N5")
+
+        // Strict unlocking rules
+        XCTAssertTrue(TrackRoadmap.isLevelUnlocked(track: .jlpt, itemLevel: "JLPT N5", currentLevel: "JLPT N5"))
+        XCTAssertFalse(TrackRoadmap.isLevelUnlocked(track: .jlpt, itemLevel: "JLPT N4", currentLevel: "JLPT N5"))
+        XCTAssertFalse(TrackRoadmap.isLevelUnlocked(track: .jlpt, itemLevel: "JLPT N3", currentLevel: "JLPT N5"))
+
+        XCTAssertTrue(TrackRoadmap.isLevelUnlocked(track: .jlpt, itemLevel: "JLPT N5", currentLevel: "JLPT N3"))
+        XCTAssertTrue(TrackRoadmap.isLevelUnlocked(track: .jlpt, itemLevel: "JLPT N4", currentLevel: "JLPT N3"))
+        XCTAssertTrue(TrackRoadmap.isLevelUnlocked(track: .jlpt, itemLevel: "JLPT N3", currentLevel: "JLPT N3"))
+        XCTAssertFalse(TrackRoadmap.isLevelUnlocked(track: .jlpt, itemLevel: "JLPT N2", currentLevel: "JLPT N3"))
+
+        // Next level progression
+        XCTAssertEqual(TrackRoadmap.getNextLevel(.jlpt, currentLevel: "JLPT N5"), "JLPT N4")
+        XCTAssertNil(TrackRoadmap.getNextLevel(.jlpt, currentLevel: "JLPT N1"))
+        XCTAssertEqual(TrackRoadmap.getNextLevel(.topik, currentLevel: "TOPIK I (1-2)"), "TOPIK II (3-4)")
+        XCTAssertNil(TrackRoadmap.getNextLevel(.topik, currentLevel: "TOPIK II (5-6)"))
+    }
+
+    func testAppStoreLevelGatingAdvanceAndSQLitePersistence() throws {
+        let env = makeTempDBEnvironment(prefix: "level-gating")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+
+        // Fresh profile starts at beginner level for each track
+        XCTAssertEqual(store.currentTrackLevel, "JLPT N5")
+        XCTAssertEqual(store.currentLevel(for: .toeic), "TOEIC 450")
+        XCTAssertEqual(store.currentLevel(for: .hsk), "HSK 1")
+        XCTAssertEqual(store.currentLevel(for: .topik), "TOPIK I (1-2)")
+
+        // Only JLPT N5 points are unlocked initially
+        XCTAssertEqual(store.trackStats.totalCount, 3)
+        XCTAssertTrue(store.dueGrammarPoints.allSatisfy { $0.level == "JLPT N5" })
+        XCTAssertFalse(store.dueGrammarPoints.contains { $0.id == "jlpt-wake" })
+
+        // Advance JLPT N5 -> JLPT N4
+        let next = store.advanceLevel(for: .jlpt)
+        XCTAssertEqual(next, "JLPT N4")
+        XCTAssertEqual(store.currentTrackLevel, "JLPT N4")
+        XCTAssertEqual(store.trackStats.totalCount, 6)
+
+        // Set HSK directly to HSK 4 and verify persistence across SQLite reopen
+        store.setLevel("HSK 4", for: .hsk)
+        XCTAssertEqual(store.currentLevel(for: .hsk), "HSK 4")
+        XCTAssertEqual(store.stats(for: .hsk).totalCount, 17)
+
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reopened = AppStore(defaults: env.defaults, database: db2)
+        XCTAssertEqual(reopened.currentLevel(for: .jlpt), "JLPT N4")
+        XCTAssertEqual(reopened.currentLevel(for: .hsk), "HSK 4")
+        XCTAssertEqual(reopened.stats(for: .jlpt).totalCount, 6)
+        XCTAssertEqual(reopened.stats(for: .hsk).totalCount, 17)
+
+        // Resetting progress restores beginner default levels
+        reopened.resetAllProgress()
+        XCTAssertEqual(reopened.currentLevel(for: .jlpt), "JLPT N5")
+        XCTAssertEqual(reopened.currentLevel(for: .hsk), "HSK 1")
+        XCTAssertEqual(reopened.trackStats.totalCount, 3)
+    }
+
+    func testServerHealthGeminiConfiguredDecoding() throws {
+        let json = """
+        {
+          "ok": true,
+          "db": "mongodb",
+          "profileCount": 2,
+          "curriculumCount": 1,
+          "geminiConfigured": true
+        }
+        """
+        let health = try JSONDecoder().decode(
+            BackendHealthResult.self,
+            from: XCTUnwrap(json.data(using: .utf8))
+        )
+        XCTAssertTrue(health.ok)
+        XCTAssertEqual(health.db, "mongodb")
+        XCTAssertEqual(health.geminiConfigured, true)
+
+        let env = makeTempDBEnvironment(prefix: "health-gemini")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+        XCTAssertFalse(store.serverGeminiConfigured)
+
+        store.updateHealthResult(health)
+        XCTAssertTrue(store.serverGeminiConfigured)
     }
 }

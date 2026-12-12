@@ -6,6 +6,7 @@ import { OfflineIndicator } from './OfflineIndicator';
 
 const PRIMARY_TABS: Array<{ id: RouteId; label: string; icon: string }> = [
   { id: 'review', label: 'Review', icon: 'style' },
+  { id: 'roadmap', label: 'Roadmap', icon: 'route' },
   { id: 'stats', label: 'Stats', icon: 'bar_chart' },
   { id: 'profile', label: 'Profile', icon: 'person' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
@@ -37,6 +38,7 @@ export function AppShell({
     goBack,
     canGoBack,
     activeTrack,
+    currentTrackLevel,
     unreadCount,
     toastMessage,
     savedGrammarIds,
@@ -97,7 +99,7 @@ export function AppShell({
             <div className="flex flex-col">
               <span className="font-display text-headline-md text-ink">Bunpro</span>
               <span className="font-label text-label-sm text-primary">
-                {meta.levelBadge} · {meta.themeName}
+                {currentTrackLevel} · {meta.themeName}
               </span>
             </div>
             <span className="w-3 h-3 rounded-full bg-primary shrink-0" aria-hidden="true" />
@@ -217,7 +219,7 @@ export function AppShell({
           aria-label="Primary navigation"
           className="md:hidden fixed bottom-0 inset-x-0 z-30 max-w-[440px] mx-auto ios-glass-bar ios-safe-bottom border-t border-line/70 px-3 pt-1.5"
         >
-          <div role="tablist" className="grid grid-cols-4 gap-1">
+          <div role="tablist" className="grid grid-cols-5 gap-1">
             {PRIMARY_TABS.map((tab) => {
               const active = isPrimaryActive(tab.id);
               return (

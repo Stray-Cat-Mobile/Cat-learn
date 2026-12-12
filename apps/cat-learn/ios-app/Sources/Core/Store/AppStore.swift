@@ -39,6 +39,7 @@ public final class AppStore: ObservableObject {
         public static let streakDays = "bunpro_streak_days"
         public static let autoSyncEnabled = "bunpro_auto_sync_enabled"
         public static let lastSyncedAt = "bunpro_last_synced_at"
+        public static let currentLevels = "bunpro_current_levels_v1"
         fileprivate static let cachedCurriculum = "catlearn_cached_curriculum_v1"
         fileprivate static let testSQLitePath = "catlearn_test_sqlite_path"
     }
@@ -97,8 +98,9 @@ public final class AppStore: ObservableObject {
 
     // Domain & Persisted State (SQLite-backed)
     @Published public private(set) var activeTrack: TrackKey = .jlpt
+    @Published public private(set) var currentLevelByTrack: [TrackKey: String] = TrackRoadmap.defaultLevelByTrack
     @Published public private(set) var darkMode: Bool = false
-    @Published public var selectedGrammarId: String = "jlpt-wake"
+    @Published public var selectedGrammarId: String = "jlpt-n5-wa"
     @Published public private(set) var grammarProgress: [String: GrammarProgressEntry] = [:]
     @Published public private(set) var dueGrammarIds: [String] = []
     @Published public private(set) var savedGrammarIds: [String] = []
@@ -258,6 +260,7 @@ public final class AppStore: ObservableObject {
         let p = snap.profile
         profiles = snap.profiles
         activeTrack = p.activeTrack
+        currentLevelByTrack = TrackRoadmap.normalizeLevelMap(p.currentLevelByTrack)
         darkMode = p.darkMode
         voicePreset = p.voicePreset
         srsMultiplier = p.srsMultiplier
@@ -294,8 +297,16 @@ public final class AppStore: ObservableObject {
 
         let currentTrackMatches = curriculumGrammarPoints.first(where: { $0.id == selectedGrammarId })?.track == activeTrack
         if !currentTrackMatches {
-            selectedGrammarId = curriculumGrammarPoints.first(where: { $0.track == activeTrack })?.id ?? "jlpt-wake"
+            selectedGrammarId = defaultGrammarId(for: activeTrack)
         }
+    }
+
+    private func defaultGrammarId(for track: TrackKey) -> String {
+        let trackItems = curriculumGrammarPoints.filter { $0.track == track }
+        return trackItems.first(where: { isLevelUnlocked(track: track, itemLevel: $0.level) })?.id
+            ?? trackItems.first?.id
+            ?? curriculumGrammarPoints.first?.id
+            ?? "jlpt-n5-wa"
     }
 
     // MARK: - Dynamic Curriculum & Computed Properties
@@ -457,9 +468,34 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    public var currentTrackLevel: String {
+        currentLevel(for: activeTrack)
+    }
+
+    public func currentLevel(for track: TrackKey) -> String {
+        TrackRoadmap.normalizeTrackLevel(track, level: currentLevelByTrack[track])
+    }
+
+    public func isLevelUnlocked(track: TrackKey, itemLevel: String?) -> Bool {
+        TrackRoadmap.isLevelUnlocked(
+            track: track,
+            itemLevel: itemLevel,
+            currentLevel: currentLevel(for: track)
+        )
+    }
+
+    public func isGrammarUnlocked(_ grammar: GrammarPointItem) -> Bool {
+        isLevelUnlocked(track: grammar.track, itemLevel: grammar.level)
+    }
+
+    public var serverGeminiConfigured: Bool {
+        lastHealthResult?.geminiConfigured == true
+    }
+
     public var selectedGrammar: GrammarPointItem {
         let all = grammarPoints
         return all.first(where: { $0.id == selectedGrammarId })
+            ?? all.first(where: { $0.track == activeTrack && isLevelUnlocked(track: activeTrack, itemLevel: $0.level) })
             ?? all.first(where: { $0.track == activeTrack })
             ?? all[0]
     }
@@ -469,7 +505,9 @@ public final class AppStore: ObservableObject {
     }
 
     public func dueGrammarPoints(for track: TrackKey) -> [GrammarPointItem] {
-        let trackItems = grammarPoints.filter { $0.track == track }
+        let trackItems = grammarPoints.filter {
+            $0.track == track && isLevelUnlocked(track: track, itemLevel: $0.level)
+        }
         return SRSEngine.getDueGrammarItems(
             trackItems,
             progress: grammarProgress,
@@ -485,7 +523,9 @@ public final class AppStore: ObservableObject {
 
     // Port of trackStats memo (src/context/AppContext.tsx L796-831)
     public func stats(for track: TrackKey) -> TrackStatsSummary {
-        let trackGrammar = grammarPoints.filter { $0.track == track }
+        let trackGrammar = grammarPoints.filter {
+            $0.track == track && isLevelUnlocked(track: track, itemLevel: $0.level)
+        }
         let dueForTrack = dueGrammarPoints(for: track)
         let dailyGoalReviewsTarget = max(10, Int((Double(dailyGoalMinutes) * 1.5).rounded()))
         let dailyGoalProgressPct = min(
@@ -661,11 +701,35 @@ public final class AppStore: ObservableObject {
         haptic(.light)
         _ = try? database.updateProfile(activeProfileId, activeTrack: track)
         activeTrack = track
-        if let first = curriculumGrammarPoints.first(where: { $0.track == track }) {
-            selectedGrammarId = first.id
+        selectedGrammarId = defaultGrammarId(for: track)
+        reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
+    }
+
+    public func setLevel(_ level: String, for track: TrackKey) {
+        haptic(.selection)
+        let normalized = TrackRoadmap.normalizeTrackLevel(track, level: level)
+        var next = TrackRoadmap.normalizeLevelMap(currentLevelByTrack)
+        next[track] = normalized
+        currentLevelByTrack = next
+        _ = try? database.updateProfile(activeProfileId, currentLevelByTrack: next)
+        if track == activeTrack {
+            let selected = curriculumGrammarPoints.first(where: { $0.id == selectedGrammarId })
+            if selected == nil || selected?.track != track || !isLevelUnlocked(track: track, itemLevel: selected?.level) {
+                selectedGrammarId = defaultGrammarId(for: track)
+            }
         }
         reloadFromDB()
         markLocalMutationAndScheduleAutoPush()
+    }
+
+    @discardableResult
+    public func advanceLevel(for track: TrackKey) -> String? {
+        guard let next = TrackRoadmap.getNextLevel(track, currentLevel: currentLevel(for: track)) else {
+            return nil
+        }
+        setLevel(next, for: track)
+        return next
     }
 
     public func setDarkMode(_ dark: Bool) {
@@ -1114,9 +1178,7 @@ public final class AppStore: ObservableObject {
         if let snap = try? database.resetProfile(activeProfileId) {
             applySnapshot(snap)
         }
-        selectedGrammarId = curriculumGrammarPoints.first(where: { $0.track == activeTrack })?.id
-            ?? curriculumGrammarPoints.first?.id
-            ?? "jlpt-wake"
+        selectedGrammarId = defaultGrammarId(for: activeTrack)
         flashcardSourceMode = .deck
         syncStatus = .offline
         lastSyncError = nil
@@ -1131,9 +1193,7 @@ public final class AppStore: ObservableObject {
             return false
         }
         applySnapshot(snap)
-        selectedGrammarId = curriculumGrammarPoints.first(where: { $0.track == activeTrack })?.id
-            ?? curriculumGrammarPoints.first?.id
-            ?? "jlpt-wake"
+        selectedGrammarId = defaultGrammarId(for: activeTrack)
         flashcardSourceMode = .deck
         if aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             syncStatus = .offline
@@ -1157,6 +1217,10 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    public func updateHealthResult(_ result: BackendHealthResult?) {
+        lastHealthResult = result
+    }
+
     public func applySyncedCurriculum(_ bundle: CurriculumBundle, sourceOverride: String? = nil) {
         syncedCurriculum = bundle
         curriculumSource = sourceOverride ?? bundle.source ?? "mongodb"
@@ -1166,7 +1230,7 @@ public final class AppStore: ObservableObject {
         }
         let currentTrackMatches = curriculumGrammarPoints.first(where: { $0.id == selectedGrammarId })?.track == activeTrack
         if !currentTrackMatches {
-            selectedGrammarId = curriculumGrammarPoints.first(where: { $0.track == activeTrack })?.id ?? "jlpt-wake"
+            selectedGrammarId = defaultGrammarId(for: activeTrack)
         }
     }
 

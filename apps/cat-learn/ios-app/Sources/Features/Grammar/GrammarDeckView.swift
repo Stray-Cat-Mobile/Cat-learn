@@ -34,11 +34,19 @@ public struct GrammarDeckView: View {
     }
 
     private var trackAll: [GrammarPointItem] {
-        store.grammarPoints.filter { $0.track == store.activeTrack }
+        store.grammarPoints.filter {
+            $0.track == store.activeTrack && store.isGrammarUnlocked($0)
+        }
+    }
+
+    private var lockedTrackAll: [GrammarPointItem] {
+        store.grammarPoints.filter {
+            $0.track == store.activeTrack && !store.isGrammarUnlocked($0)
+        }
     }
 
     private var deckSubtitle: String {
-        "\(stats.masteredCount) of \(stats.totalCount) mastered · \(stats.dueCount) due"
+        "\(store.currentTrackLevel) · \(stats.masteredCount) of \(stats.totalCount) mastered · \(stats.dueCount) due"
     }
 
     private var deckPctLabel: String {
@@ -63,6 +71,18 @@ public struct GrammarDeckView: View {
 
             guard !q.isEmpty else { return true }
             return g.title.lowercased().contains(q)
+                || g.meaningShort.lowercased().contains(q)
+                || g.nuance.lowercased().contains(q)
+                || g.pos.lowercased().contains(q)
+        }
+    }
+
+    private var lockedItems: [GrammarPointItem] {
+        guard srsFilter == .all else { return [] }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return lockedTrackAll }
+        return lockedTrackAll.filter { g in
+            g.title.lowercased().contains(q)
                 || g.meaningShort.lowercased().contains(q)
                 || g.nuance.lowercased().contains(q)
                 || g.pos.lowercased().contains(q)
@@ -142,8 +162,8 @@ public struct GrammarDeckView: View {
                             .foregroundColor(palette.ink2)
                         Text(
                             query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? "No \(srsFilter.label.lowercased()) grammar points in \(meta.deckTitle)."
-                                : "No grammar points match \"\(query)\"."
+                                ? "No \(srsFilter.label.lowercased()) grammar points in \(store.currentTrackLevel)."
+                                : "No unlocked grammar points match \"\(query)\"."
                         )
                         .font(CatFont.bodyMd)
                         .foregroundColor(palette.ink2)
@@ -219,6 +239,63 @@ public struct GrammarDeckView: View {
                             .buttonStyle(PressScaleButtonStyle())
                         }
                     }
+                }
+
+                if !lockedItems.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(palette.ink2)
+                            Text("Locked · Higher Levels (\(lockedItems.count))")
+                                .font(CatFont.headlineSm)
+                                .foregroundColor(palette.ink2)
+                            Spacer()
+                            Button {
+                                store.navigate(to: .roadmap)
+                            } label: {
+                                Text("Roadmap")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.onPrimarySoft)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule().fill(palette.primarySoft))
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+                        }
+
+                        ForEach(lockedItems) { item in
+                            HStack(spacing: 12) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(palette.ink2)
+                                    .frame(width: 32, height: 32)
+                                    .background(Circle().fill(palette.surface2))
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(item.title)
+                                        .font(CatFont.titleMd)
+                                        .foregroundColor(palette.ink2)
+                                    Text(item.meaningShort)
+                                        .font(CatFont.bodySm)
+                                        .foregroundColor(palette.ink2.opacity(0.85))
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Text("Requires \(item.level)")
+                                    .font(CatFont.labelSm)
+                                    .foregroundColor(palette.ink2)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(palette.surface2))
+                            }
+                            .opacity(0.75)
+                            .catCard(palette: palette, cornerRadius: 18, padding: 12)
+                        }
+                    }
+                    .padding(.top, 4)
                 }
             }
             .padding(16)

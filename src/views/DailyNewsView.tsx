@@ -9,6 +9,9 @@ import { speakUtterance } from '../utils/speech';
 export function DailyNewsView() {
   const {
     activeTrack,
+    currentTrackLevel,
+    isItemLevelUnlocked,
+    isGrammarUnlocked,
     curriculum,
     grammarPoints,
     customNews,
@@ -29,8 +32,10 @@ export function DailyNewsView() {
   const meta = curriculum.trackMeta[activeTrack];
   const articles = useMemo(() => {
     const customForTrack = customNews.filter((n) => n.track === activeTrack);
-    return [...customForTrack, ...(curriculum.newsByTrack[activeTrack] || [])];
-  }, [activeTrack, curriculum.newsByTrack, customNews]);
+    const all = [...customForTrack, ...(curriculum.newsByTrack[activeTrack] || [])];
+    const unlocked = all.filter((a) => isItemLevelUnlocked(activeTrack, a.level));
+    return unlocked.length > 0 ? unlocked : all;
+  }, [activeTrack, curriculum.newsByTrack, customNews, isItemLevelUnlocked]);
 
   const [selectedArticleId, setSelectedArticleId] = useState<string>(articles[0]?.id || '');
   const [showEn, setShowEn] = useState(false);
@@ -41,12 +46,14 @@ export function DailyNewsView() {
     setSelectedArticleId(articles[0]?.id || '');
     setShowEn(false);
     setDictWord(null);
-  }, [activeTrack, articles]);
+  }, [activeTrack, currentTrackLevel, articles]);
 
   const activeArticle: NewsArticle =
     articles.find((a) => a.id === selectedArticleId) || articles[0];
   const earlierArticles = articles.filter((a) => a.id !== activeArticle.id);
-  const matchedGrammar = grammarPoints.filter((g) => activeArticle.grammarIds.includes(g.id));
+  const matchedGrammar = grammarPoints.filter(
+    (g) => activeArticle.grammarIds.includes(g.id) && isGrammarUnlocked(g)
+  );
   const isArticleRead = readNewsIds.includes(activeArticle.id);
 
   const handleMarkRead = () => {
@@ -105,7 +112,7 @@ export function DailyNewsView() {
     <div className="flex flex-col">
       <SubPageHeader
         title="Daily News"
-        subtitle={`${meta.levelBadge} Graded Reading · ${activeArticle.date}`}
+        subtitle={`${currentTrackLevel} Graded Reading · ${activeArticle.date}`}
         rightSlot={
           <button
             type="button"
@@ -232,7 +239,7 @@ export function DailyNewsView() {
               <section aria-label="Grammar in this article" className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-headline text-headline-sm text-ink">
-                    {meta.levelBadge} Grammar in Article
+                    {currentTrackLevel} Grammar in Article
                   </h2>
                   <span className="font-label text-label-md bg-primary-soft text-on-primary-soft px-2 py-0.5 rounded-full tabular-nums">
                     {matchedGrammar.length}

@@ -91,6 +91,8 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 export function ListeningView() {
   const {
     activeTrack,
+    currentTrackLevel,
+    isItemLevelUnlocked,
     curriculum,
     voicePreset,
     showToast,
@@ -100,10 +102,14 @@ export function ListeningView() {
     haptic,
   } = useApp();
   const meta = curriculum.trackMeta[activeTrack];
-  const exercises = [
+  const allExercises = [
     curriculum.listeningByTrack[activeTrack],
     EXTRA_LISTENING_TRACKS[activeTrack],
   ];
+  const unlockedExercises = allExercises.filter((ex) =>
+    isItemLevelUnlocked(activeTrack, ex.level)
+  );
+  const exercises = unlockedExercises.length > 0 ? unlockedExercises : allExercises;
 
   const [episodeIdx, setEpisodeIdx] = useState(0);
   const [speedIdx, setSpeedIdx] = useState(1); // 1.0x default
@@ -124,7 +130,7 @@ export function ListeningView() {
 
   useEffect(() => {
     setEpisodeIdx(0);
-  }, [activeTrack]);
+  }, [activeTrack, currentTrackLevel]);
 
   useEffect(() => {
     setSelectedOptIdx(null);

@@ -8,6 +8,7 @@ export type TrackKey = 'jlpt' | 'toeic' | 'hsk' | 'topik';
 
 export type RouteId =
   | 'review'
+  | 'roadmap'
   | 'stats'
   | 'profile'
   | 'settings'
@@ -90,6 +91,7 @@ export interface FlashcardItem {
   id: string;
   track: TrackKey;
   lang: string;
+  level?: string;
   stage: string;
   pattern: string;
   pos: string;
@@ -108,6 +110,7 @@ export interface FlashcardItem {
 export interface SrsPromptItem {
   id: string;
   grammarId: string;
+  level?: string;
   stage: string;
   before: string;
   blank: string;
@@ -119,6 +122,7 @@ export interface SrsPromptItem {
 
 export interface QuizQuestion {
   cat: string;
+  level?: string;
   prompt: string;
   en: string;
   options: string[];
@@ -166,6 +170,7 @@ export interface NewsArticle {
   id: string;
   track: TrackKey;
   lang: string;
+  level?: string;
   badge: string;
   date: string;
   readTime: string;
@@ -179,6 +184,7 @@ export interface NewsArticle {
 
 export interface CharPracticeItem {
   ch: string;
+  level?: string;
   meaning: string;
   readings: string;
   speak: string;
@@ -193,6 +199,7 @@ export interface PracticedCharEntry {
 
 export interface VocabItem {
   word: string;
+  level?: string;
   sub: string;
   speak: string;
   raw: string;
@@ -201,6 +208,7 @@ export interface VocabItem {
 }
 
 export interface ListeningExercise {
+  level?: string;
   badge: string;
   topic: string;
   native: string;
@@ -256,6 +264,7 @@ export interface ProfileRecord {
   id: string;
   learnerName: string;
   activeTrack: TrackKey;
+  currentLevelByTrack?: Record<TrackKey, string>;
   darkMode: boolean;
   voicePreset: VoicePreset;
   srsMultiplier: SrsMultiplierKey;
@@ -279,6 +288,7 @@ export interface ProgressBackupPayload {
   updatedAt?: string;
   learnerName: string;
   activeTrack: TrackKey;
+  currentLevelByTrack?: Record<TrackKey, string>;
   xpEarned: number;
   reviewsCompletedToday: number;
   srsMultiplier: SrsMultiplierKey;
@@ -337,5 +347,6 @@ export interface CloudHealthInfo {
   db: 'mongodb' | 'disconnected';
   profileCount: number;
   curriculumCount: number;
+  geminiConfigured?: boolean;
   error?: string;
 }

@@ -12,6 +12,8 @@ interface StrokePoint {
 export function KanjiVocabView() {
   const {
     activeTrack,
+    currentTrackLevel,
+    isItemLevelUnlocked,
     curriculum,
     voicePreset,
     practicedChars,
@@ -25,6 +27,16 @@ export function KanjiVocabView() {
   const meta = curriculum.trackMeta[activeTrack];
   const trackData = curriculum.kanjiVocabByTrack[activeTrack];
 
+  const visibleChars = useMemo(() => {
+    const filtered = trackData.chars.filter((c) => isItemLevelUnlocked(activeTrack, c.level));
+    return filtered.length > 0 ? filtered : trackData.chars;
+  }, [activeTrack, isItemLevelUnlocked, trackData.chars]);
+
+  const visibleVocab = useMemo(() => {
+    const filtered = trackData.vocab.filter((v) => isItemLevelUnlocked(activeTrack, v.level));
+    return filtered.length > 0 ? filtered : trackData.vocab;
+  }, [activeTrack, isItemLevelUnlocked, trackData.vocab]);
+
   const [tab, setTab] = useState<'writing' | 'vocab'>('writing');
   const [charIdx, setCharIdx] = useState(0);
   const [showGuide, setShowGuide] = useState(true);
@@ -36,7 +48,7 @@ export function KanjiVocabView() {
   const strokesRef = useRef<StrokePoint[][]>([]);
   const currentStrokeRef = useRef<StrokePoint[]>([]);
 
-  const selectedChar = trackData.chars[charIdx] || trackData.chars[0];
+  const selectedChar = visibleChars[charIdx] || visibleChars[0];
   const charKey = `${activeTrack}:${selectedChar.ch}`;
   const isPracticed = practicedChars.includes(charKey);
 
@@ -87,7 +99,7 @@ export function KanjiVocabView() {
     setCharIdx(0);
     setVocabSearch('');
     clearCanvas();
-  }, [activeTrack, clearCanvas]);
+  }, [activeTrack, currentTrackLevel, clearCanvas]);
 
   useEffect(() => {
     clearCanvas();
@@ -184,23 +196,23 @@ export function KanjiVocabView() {
 
   const filteredVocab = useMemo(() => {
     const q = vocabSearch.trim().toLowerCase();
-    if (!q) return trackData.vocab;
-    return trackData.vocab.filter(
+    if (!q) return visibleVocab;
+    return visibleVocab.filter(
       (v) =>
         v.word.toLowerCase().includes(q) ||
         v.sub.toLowerCase().includes(q) ||
         v.meaning.toLowerCase().includes(q)
     );
-  }, [trackData.vocab, vocabSearch]);
+  }, [visibleVocab, vocabSearch]);
 
   return (
     <div className="flex flex-col">
       <SubPageHeader
         title={meta.kvTitle}
-        subtitle={meta.kvSub}
+        subtitle={`${currentTrackLevel} · ${meta.kvSub}`}
         rightSlot={
           <span className="font-label text-label-md bg-primary-soft text-on-primary-soft px-3 py-1 rounded-full">
-            {meta.kvBadge}
+            {currentTrackLevel}
           </span>
         }
       />
@@ -242,7 +254,7 @@ export function KanjiVocabView() {
           <section aria-label="Writing Practice" className="flex flex-col gap-4">
             {/* Character Selector with practiced badge */}
             <div className="grid grid-cols-4 gap-2">
-              {trackData.chars.map((c, i) => {
+              {visibleChars.map((c, i) => {
                 const active = i === charIdx;
                 const done = practicedChars.includes(`${activeTrack}:${c.ch}`);
                 return (

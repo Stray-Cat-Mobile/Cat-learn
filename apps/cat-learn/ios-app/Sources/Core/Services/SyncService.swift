@@ -9,6 +9,7 @@ public struct BackendHealthResult: Equatable, Sendable {
     public let db: String?
     public let profileCount: Int?
     public let curriculumCount: Int?
+    public let geminiConfigured: Bool?
     public let errorMessage: String?
 
     public init(
@@ -17,6 +18,7 @@ public struct BackendHealthResult: Equatable, Sendable {
         db: String? = nil,
         profileCount: Int? = nil,
         curriculumCount: Int? = nil,
+        geminiConfigured: Bool? = nil,
         errorMessage: String? = nil
     ) {
         self.ok = ok
@@ -24,6 +26,7 @@ public struct BackendHealthResult: Equatable, Sendable {
         self.db = db
         self.profileCount = profileCount
         self.curriculumCount = curriculumCount
+        self.geminiConfigured = geminiConfigured
         self.errorMessage = errorMessage
     }
 }
@@ -71,6 +74,7 @@ public enum SyncService {
         let db: String?
         let profileCount: Int?
         let curriculumCount: Int?
+        let geminiConfigured: Bool?
         let error: String?
     }
 
@@ -130,6 +134,7 @@ public enum SyncService {
                     db: decoded.db,
                     profileCount: decoded.profileCount,
                     curriculumCount: decoded.curriculumCount,
+                    geminiConfigured: decoded.geminiConfigured,
                     errorMessage: decoded.error
                 )
             }

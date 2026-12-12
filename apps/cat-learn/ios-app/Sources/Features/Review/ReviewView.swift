@@ -48,7 +48,9 @@ public struct ReviewView: View {
     private var stats: TrackStatsSummary { store.trackStats }
 
     private var trackGrammar: [GrammarPointItem] {
-        store.grammarPoints.filter { $0.track == store.activeTrack }
+        store.grammarPoints.filter {
+            $0.track == store.activeTrack && store.isGrammarUnlocked($0)
+        }
     }
 
     private var dueIds: Set<String> {
@@ -122,6 +124,7 @@ public struct ReviewView: View {
                     vacationBanner
                 }
 
+                roadmapBannerCard
                 statusCard
                 dailyPracticeSection
                 pendingSection
@@ -139,6 +142,55 @@ public struct ReviewView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    private var roadmapBannerCard: some View {
+        let levels = TrackRoadmap.getTrackLevels(store.activeTrack)
+        let current = store.currentTrackLevel
+        let idx = max(0, TrackRoadmap.getLevelIndex(store.activeTrack, level: current))
+        let next = TrackRoadmap.getNextLevel(store.activeTrack, currentLevel: current)
+
+        return Button {
+            store.navigate(to: .roadmap)
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(palette.primarySoft)
+                        .frame(width: 40, height: 40)
+                    Image(systemName: "map.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(palette.onPrimarySoft)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Level: \(current)")
+                            .font(CatFont.titleMd)
+                            .foregroundColor(palette.ink)
+                        Text("\(idx + 1)/\(levels.count)")
+                            .font(CatFont.labelSm)
+                            .monospacedDigit()
+                            .foregroundColor(palette.onPrimarySoft)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(palette.primarySoft))
+                    }
+                    Text(next != nil ? "Next unlock: \(next!) · Tap to open Roadmap" : "Top level unlocked · View full Roadmap")
+                        .font(CatFont.bodySm)
+                        .foregroundColor(palette.ink2)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(palette.ink2)
+            }
+            .catCard(palette: palette, cornerRadius: 20, padding: 14)
+        }
+        .buttonStyle(PressScaleButtonStyle())
     }
 
     private var vacationBanner: some View {
@@ -212,7 +264,7 @@ public struct ReviewView: View {
                     Text(queueHeadline)
                         .font(CatFont.headlineMd)
                         .foregroundColor(palette.ink)
-                    Text("\(store.learnerName) · \(meta.levelBadge) (\(trackLangPart))")
+                    Text("\(store.learnerName) · \(store.currentTrackLevel) (\(trackLangPart))")
                         .font(CatFont.bodySm)
                         .foregroundColor(palette.ink2)
                         .lineLimit(1)
@@ -554,7 +606,7 @@ public struct ReviewView: View {
                     .catCard(palette: palette, cornerRadius: 18)
                 } else if activePendingGrammar.isEmpty {
                     VStack(spacing: 10) {
-                        Text("No pending grammar points in \(meta.levelBadge). Browse the full deck to review.")
+                        Text("No pending grammar points in \(store.currentTrackLevel). Browse the full deck to review.")
                             .font(CatFont.bodyMd)
                             .foregroundColor(palette.ink2)
                             .multilineTextAlignment(.center)

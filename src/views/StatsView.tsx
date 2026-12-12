@@ -6,6 +6,8 @@ import { calculateRetentionBreakdown } from '../utils/srsEngine';
 export function StatsView() {
   const {
     activeTrack,
+    currentTrackLevel,
+    isGrammarUnlocked,
     curriculum,
     grammarPoints,
     navigate,
@@ -16,16 +18,14 @@ export function StatsView() {
   } = useApp();
   const meta = curriculum.trackMeta[activeTrack];
 
-  const trackGrammar = grammarPoints.filter((g) => g.track === activeTrack);
+  const trackGrammar = grammarPoints.filter(
+    (g) => g.track === activeTrack && isGrammarUnlocked(g)
+  );
   const breakdown = calculateRetentionBreakdown(trackGrammar);
 
-  const pendingNum = isFreshStart
-    ? breakdown.pendingCount
-    : Math.max(0, Number(meta.statsPending) - Math.max(0, reviewsCompletedToday - 18));
-  const learnedLabel = isFreshStart
-    ? `${breakdown.masteredCount} of ${trackGrammar.length} grammar points learned`
-    : meta.statsLearned;
-  const passedLabel = isFreshStart ? String(breakdown.masteredCount) : meta.statsPassed;
+  const pendingNum = breakdown.pendingCount;
+  const learnedLabel = `${breakdown.masteredCount} of ${trackGrammar.length} unlocked grammar points learned`;
+  const passedLabel = String(breakdown.masteredCount);
 
   // SVG Donut ring circumference for r=48 is ~301.59
   const circ = 2 * Math.PI * 48;
@@ -50,8 +50,8 @@ export function StatsView() {
               <article className="bg-surface border border-line rounded-3xl p-4 md:p-5 shadow-sm flex flex-col gap-3">
                 <header className="flex items-start justify-between gap-3">
                   <div className="flex flex-col gap-1">
-                    <span className="font-label text-label-sm text-primary">{meta.statsPathLabel}</span>
-                    <h2 className="font-headline text-headline-md text-ink">{meta.statsPathTitle}</h2>
+                    <span className="font-label text-label-sm text-primary">{currentTrackLevel}</span>
+                    <h2 className="font-headline text-headline-md text-ink">{currentTrackLevel} Mastery</h2>
                     <p className="font-body text-body-sm text-ink-2">
                       {reviewsCompletedToday} reviews completed today · {xpEarned} XP
                     </p>
@@ -131,7 +131,9 @@ export function StatsView() {
               <header className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="font-headline text-headline-sm text-ink">Retention by SRS Stage</h2>
-                  <p className="font-body text-body-sm text-ink-2">Live {meta.levelBadge} breakdown</p>
+                  <p className="font-body text-body-sm text-ink-2">
+                    Live {currentTrackLevel} ({meta.shortName}) breakdown
+                  </p>
                 </div>
                 <span className="font-label text-label-sm bg-secondary text-on-secondary px-3 py-1 rounded-full tabular-nums">
                   {isFreshStart ? `${breakdown.masteredPct}%` : '+2.1%'}

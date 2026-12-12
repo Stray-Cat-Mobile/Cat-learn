@@ -12,6 +12,7 @@ import { ListeningView } from './views/ListeningView';
 import { NotificationsView } from './views/NotificationsView';
 import { ProfileView } from './views/ProfileView';
 import { ReviewView } from './views/ReviewView';
+import { RoadmapView } from './views/RoadmapView';
 import { SavedGrammarView } from './views/SavedGrammarView';
 import { SettingsView } from './views/SettingsView';
 import { SrsSessionView } from './views/SrsSessionView';
@@ -20,6 +21,7 @@ import { TestsView } from './views/TestsView';
 
 const BOTTOM_NAV_ROUTES: RouteId[] = [
   'review',
+  'roadmap',
   'stats',
   'profile',
   'settings',
@@ -34,6 +36,8 @@ function BunproRouter() {
     switch (route) {
       case 'review':
         return <ReviewView />;
+      case 'roadmap':
+        return <RoadmapView />;
       case 'stats':
         return <StatsView />;
       case 'profile':

@@ -10,6 +10,9 @@ import { speakUtterance } from '../utils/speech';
 export function FlashcardsView() {
   const {
     activeTrack,
+    currentTrackLevel,
+    isGrammarUnlocked,
+    isItemLevelUnlocked,
     curriculum,
     grammarPoints,
     savedGrammarIds,
@@ -31,6 +34,14 @@ export function FlashcardsView() {
   const meta = curriculum.trackMeta[activeTrack];
   const intervals = getIntervalLabels(4, srsMultiplier);
 
+  const unlockedSavedIds = useMemo(
+    () =>
+      grammarPoints
+        .filter((g) => savedGrammarIds.includes(g.id) && isGrammarUnlocked(g))
+        .map((g) => g.id),
+    [grammarPoints, isGrammarUnlocked, savedGrammarIds]
+  );
+
   const cards = useMemo<FlashcardItem[]>(() => {
     const customForTrack = customFlashcards.filter((c) => c.track === activeTrack);
     if (flashcardSourceMode === 'custom') {
@@ -38,11 +49,12 @@ export function FlashcardsView() {
     }
     if (flashcardSourceMode === 'saved') {
       return grammarPoints
-        .filter((g) => savedGrammarIds.includes(g.id))
+        .filter((g) => savedGrammarIds.includes(g.id) && isGrammarUnlocked(g))
         .map((g) => ({
           id: `saved-${g.id}`,
           track: g.track,
           lang: curriculum.trackMeta[g.track].langCode,
+          level: g.level,
           stage: `${g.level} · Saved`,
           pattern: g.title,
           pos: g.pos,
@@ -52,7 +64,10 @@ export function FlashcardsView() {
           en: g.meaningShort,
         }));
     }
-    return [...customForTrack, ...(curriculum.flashcardsByTrack[activeTrack] || [])];
+    const unlockedDeck = (curriculum.flashcardsByTrack[activeTrack] || []).filter((c) =>
+      isItemLevelUnlocked(activeTrack, c.level)
+    );
+    return [...customForTrack, ...unlockedDeck];
   }, [
     activeTrack,
     curriculum.flashcardsByTrack,
@@ -60,6 +75,8 @@ export function FlashcardsView() {
     customFlashcards,
     flashcardSourceMode,
     grammarPoints,
+    isGrammarUnlocked,
+    isItemLevelUnlocked,
     savedGrammarIds,
   ]);
 
@@ -77,7 +94,7 @@ export function FlashcardsView() {
   useEffect(() => {
     setIdx(0);
     setFlipped(false);
-  }, [activeTrack, flashcardSourceMode, cards.length]);
+  }, [activeTrack, currentTrackLevel, flashcardSourceMode, cards.length]);
 
   const isEmpty = cards.length === 0;
   const isComplete = !isEmpty && idx >= cards.length;
@@ -96,7 +113,7 @@ export function FlashcardsView() {
     if (nextIdx >= cards.length) {
       addStudyHistory({
         track: activeTrack,
-        title: `${meta.levelBadge} Flashcard Deck`,
+        title: `${currentTrackLevel} Flashcard Deck`,
         subtitle: `Reviewed ${cards.length} cards`,
         xp: cards.length * 10,
         kind: 'flashcard',
@@ -116,7 +133,8 @@ export function FlashcardsView() {
     addCustomFlashcard({
       track: activeTrack,
       lang: meta.langCode,
-      stage: `${meta.levelBadge} · Custom`,
+      level: currentTrackLevel,
+      stage: `${currentTrackLevel} · Custom`,
       pattern: pattern.trim(),
       pos: pos.trim() || 'Custom Card',
       meaning: meaning.trim(),
@@ -150,7 +168,7 @@ export function FlashcardsView() {
 
         <div className="flex-1 flex flex-col gap-1 max-w-md min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-sm text-ink-2 truncate">{meta.levelBadge} Flashcards</span>
+            <span className="font-label text-label-sm text-ink-2 truncate">{currentTrackLevel} Flashcards</span>
             <span className="font-label text-label-md text-ink tabular-nums shrink-0">
               {isEmpty ? '0 / 0' : isComplete ? `${cards.length} / ${cards.length}` : `${idx + 1} / ${cards.length}`}
             </span>
@@ -196,7 +214,7 @@ export function FlashcardsView() {
           {(
             [
               { id: 'deck', label: 'Track Deck' },
-              { id: 'saved', label: `Saved (${savedGrammarIds.length})` },
+              { id: 'saved', label: `Saved (${unlockedSavedIds.length})` },
               {
                 id: 'custom',
                 label: `Custom (${customFlashcards.filter((c) => c.track === activeTrack).length})`,
@@ -353,7 +371,7 @@ export function FlashcardsView() {
               </div>
               <h2 className="font-headline text-headline-md text-ink">Deck Complete!</h2>
               <p className="font-body text-body-md text-ink-2 text-pretty">
-                You reviewed all {cards.length} {meta.levelBadge} flashcards in this session.
+                You reviewed all {cards.length} {currentTrackLevel} flashcards in this session.
               </p>
               <button
                 type="button"
@@ -417,7 +435,7 @@ export function FlashcardsView() {
           setFormError('');
         }}
         title="New Flashcard"
-        subtitle={`Added to ${meta.levelBadge} deck`}
+        subtitle={`Added to ${currentTrackLevel} deck`}
       >
         <form onSubmit={handleCreateCard} className="flex flex-col gap-3">
           {formError && (

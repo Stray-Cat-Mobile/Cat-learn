@@ -41,7 +41,17 @@ public struct KanjiVocabView: View {
     private var meta: TrackMeta { store.currentTrackMeta }
 
     private var trackData: TrackKanjiVocab {
-        TracksData.kanjiVocabByTrack[store.activeTrack] ?? TracksData.kanjiVocabByTrack[.jlpt]!
+        let raw = store.curriculumKanjiVocab(for: store.activeTrack)
+        let unlockedChars = raw.chars.filter {
+            store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+        }
+        let unlockedVocab = raw.vocab.filter {
+            store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+        }
+        return TrackKanjiVocab(
+            chars: unlockedChars.isEmpty ? raw.chars : unlockedChars,
+            vocab: unlockedVocab.isEmpty ? raw.vocab : unlockedVocab
+        )
     }
 
     private var practicedCountForTrack: Int {
@@ -119,7 +129,7 @@ public struct KanjiVocabView: View {
                 store: store,
                 palette: palette
             ) {
-                Text("\(meta.kvBadge) · \(practicedCountForTrack)/\(trackData.chars.count)")
+                Text("\(store.currentTrackLevel) · \(practicedCountForTrack)/\(trackData.chars.count)")
                     .font(CatFont.labelMd)
                     .monospacedDigit()
                     .foregroundColor(palette.onPrimarySoft)
@@ -140,6 +150,13 @@ public struct KanjiVocabView: View {
             vocabSearch = ""
             practicePrompt = nil
             clearCanvas()
+        }
+        .onChange(of: store.currentLevelByTrack) { _ in
+            if !trackData.chars.contains(where: { $0.ch == selectedCharValue }) {
+                selectedCharValue = trackData.chars.first?.ch ?? ""
+                practicePrompt = nil
+                clearCanvas()
+            }
         }
         .onChange(of: selectedCharValue) { _ in
             practicePrompt = nil

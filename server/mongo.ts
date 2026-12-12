@@ -14,6 +14,10 @@ import {
   TRACK_META,
   type TrackMeta,
 } from '../src/data/tracksData.ts';
+import {
+  DEFAULT_LEVEL_BY_TRACK,
+  normalizeTrackLevel,
+} from '../src/utils/levelRoadmap.ts';
 import type {
   CharPracticeItem,
   ChatMessage,
@@ -33,6 +37,8 @@ import type {
   SrsMultiplierKey,
   StudyHistoryEntry,
 } from '../src/utils/srsEngine';
+
+export const CURRICULUM_VERSION = 2;
 
 export type TranslationLang = 'English' | 'Vietnamese' | 'Japanese';
 
@@ -83,6 +89,7 @@ export interface ProfileRecord {
   id: string;
   learnerName: string;
   activeTrack: TrackKey;
+  currentLevelByTrack: Record<TrackKey, string>;
   darkMode: boolean;
   voicePreset: VoicePreset;
   srsMultiplier: SrsMultiplierKey;
@@ -106,6 +113,7 @@ export interface ProgressBackupPayload {
   updatedAt: string;
   learnerName: string;
   activeTrack: TrackKey;
+  currentLevelByTrack: Record<TrackKey, string>;
   xpEarned: number;
   reviewsCompletedToday: number;
   srsMultiplier: SrsMultiplierKey;
@@ -255,10 +263,27 @@ function asWeeklyCheckins(value: unknown, fallback?: boolean[]): boolean[] {
   return [false, false, false, false, false, false, false];
 }
 
+function asCurrentLevelByTrack(
+  value: unknown,
+  fallback?: Record<TrackKey, string>
+): Record<TrackKey, string> {
+  const base = fallback ?? DEFAULT_LEVEL_BY_TRACK;
+  const obj =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  return {
+    jlpt: normalizeTrackLevel('jlpt', typeof obj.jlpt === 'string' ? obj.jlpt : base.jlpt),
+    toeic: normalizeTrackLevel('toeic', typeof obj.toeic === 'string' ? obj.toeic : base.toeic),
+    hsk: normalizeTrackLevel('hsk', typeof obj.hsk === 'string' ? obj.hsk : base.hsk),
+    topik: normalizeTrackLevel('topik', typeof obj.topik === 'string' ? obj.topik : base.topik),
+  };
+}
+
 export function buildSeedCurriculum(nowIso: string = new Date().toISOString()): CurriculumBundle {
   return {
     id: 'default',
-    version: 1,
+    version: CURRICULUM_VERSION,
     updatedAt: nowIso,
     trackMeta: structuredClone(TRACK_META),
     grammarPoints: structuredClone(GRAMMAR_POINTS),
@@ -282,10 +307,12 @@ export function createDefaultBackupPayload(
   nowIso: string = new Date().toISOString()
 ): ProgressBackupPayload {
   const todayIso = nowIso.slice(0, 10);
+  const currentLevelByTrack: Record<TrackKey, string> = { ...DEFAULT_LEVEL_BY_TRACK };
   const profile: ProfileRecord = {
     id: profileId,
     learnerName: 'Kenji',
     activeTrack: 'jlpt',
+    currentLevelByTrack,
     darkMode: false,
     voicePreset: 'keiko',
     srsMultiplier: '1.0x',
@@ -309,6 +336,7 @@ export function createDefaultBackupPayload(
     updatedAt: nowIso,
     learnerName: profile.learnerName,
     activeTrack: profile.activeTrack,
+    currentLevelByTrack,
     xpEarned: profile.xpEarned,
     reviewsCompletedToday: profile.reviewsCompletedToday,
     srsMultiplier: profile.srsMultiplier,
@@ -362,6 +390,10 @@ export function normalizeBackupPayload(
   const learnerName = rawName.trim() || base.learnerName || 'Kenji';
 
   const activeTrack = asTrackKey(input.activeTrack ?? nested?.activeTrack, base.activeTrack);
+  const currentLevelByTrack = asCurrentLevelByTrack(
+    input.currentLevelByTrack ?? nested?.currentLevelByTrack,
+    base.currentLevelByTrack
+  );
   const xpEarned = asNonNegativeInt(input.xpEarned ?? nested?.xpEarned, base.xpEarned);
   const reviewsCompletedToday = asNonNegativeInt(
     input.reviewsCompletedToday ?? nested?.reviewsCompletedToday,
@@ -442,6 +474,7 @@ export function normalizeBackupPayload(
     id: profileId,
     learnerName,
     activeTrack,
+    currentLevelByTrack,
     darkMode,
     voicePreset,
     srsMultiplier,
@@ -465,6 +498,7 @@ export function normalizeBackupPayload(
     updatedAt: nowIso,
     learnerName,
     activeTrack,
+    currentLevelByTrack,
     xpEarned,
     reviewsCompletedToday,
     srsMultiplier,
@@ -527,7 +561,21 @@ function curriculumCollection(): Collection<CurriculumDoc> | null {
 
 function stripProfileDoc(doc: ProfileDoc): ProgressBackupPayload {
   const { _id: _omitId, profileId: _omitProfileId, ...rest } = doc;
-  return rest;
+  const currentLevelByTrack = asCurrentLevelByTrack(
+    rest.currentLevelByTrack ?? rest.profile?.currentLevelByTrack
+  );
+  return {
+    ...rest,
+    currentLevelByTrack,
+    ...(rest.profile
+      ? {
+          profile: {
+            ...rest.profile,
+            currentLevelByTrack,
+          },
+        }
+      : {}),
+  };
 }
 
 function stripCurriculumDoc(doc: CurriculumDoc): CurriculumBundle {
@@ -535,15 +583,117 @@ function stripCurriculumDoc(doc: CurriculumDoc): CurriculumBundle {
   return { ...rest, source: 'mongodb' };
 }
 
+function upgradeCurriculumPreservingCustom(
+  existing: CurriculumDoc,
+  seed: CurriculumBundle
+): Omit<CurriculumBundle, 'source'> {
+  const seedGrammarIds = new Set(seed.grammarPoints.map((g) => g.id));
+  const customGrammar = Array.isArray(existing.grammarPoints)
+    ? existing.grammarPoints.filter((g) => g && typeof g.id === 'string' && !seedGrammarIds.has(g.id))
+    : [];
+
+  const flashcardsByTrack = { ...seed.flashcardsByTrack };
+  const srsItemsByTrack = { ...seed.srsItemsByTrack };
+  const quizzesByTrack = { ...seed.quizzesByTrack };
+  const newsByTrack = { ...seed.newsByTrack };
+  const kanjiVocabByTrack = { ...seed.kanjiVocabByTrack };
+
+  for (const track of VALID_TRACKS) {
+    const seedFcIds = new Set(seed.flashcardsByTrack[track].map((f) => f.id));
+    const customFc = (existing.flashcardsByTrack?.[track] ?? []).filter(
+      (f) => f && typeof f.id === 'string' && !seedFcIds.has(f.id)
+    );
+    flashcardsByTrack[track] = [...seed.flashcardsByTrack[track], ...customFc];
+
+    const seedSrsIds = new Set(seed.srsItemsByTrack[track].map((s) => s.id));
+    const customSrs = (existing.srsItemsByTrack?.[track] ?? []).filter(
+      (s) => s && typeof s.id === 'string' && !seedSrsIds.has(s.id)
+    );
+    srsItemsByTrack[track] = [...seed.srsItemsByTrack[track], ...customSrs];
+
+    const seedDailyPrompts = new Set(seed.quizzesByTrack[track].daily.map((q) => q.prompt));
+    const customDaily = (existing.quizzesByTrack?.[track]?.daily ?? []).filter(
+      (q) => q && typeof q.prompt === 'string' && !seedDailyPrompts.has(q.prompt)
+    );
+    const seedMiniPrompts = new Set(seed.quizzesByTrack[track].mini.map((q) => q.prompt));
+    const customMini = (existing.quizzesByTrack?.[track]?.mini ?? []).filter(
+      (q) => q && typeof q.prompt === 'string' && !seedMiniPrompts.has(q.prompt)
+    );
+    quizzesByTrack[track] = {
+      daily: [...seed.quizzesByTrack[track].daily, ...customDaily],
+      mini: [...seed.quizzesByTrack[track].mini, ...customMini],
+    };
+
+    const seedNewsIds = new Set(seed.newsByTrack[track].map((n) => n.id));
+    const customNews = (existing.newsByTrack?.[track] ?? []).filter(
+      (n) => n && typeof n.id === 'string' && !seedNewsIds.has(n.id)
+    );
+    newsByTrack[track] = [...seed.newsByTrack[track], ...customNews];
+
+    const seedCharKeys = new Set(seed.kanjiVocabByTrack[track].chars.map((c) => c.ch));
+    const customChars = (existing.kanjiVocabByTrack?.[track]?.chars ?? []).filter(
+      (c) => c && typeof c.ch === 'string' && !seedCharKeys.has(c.ch)
+    );
+    const seedVocabWords = new Set(seed.kanjiVocabByTrack[track].vocab.map((v) => v.word));
+    const customVocab = (existing.kanjiVocabByTrack?.[track]?.vocab ?? []).filter(
+      (v) => v && typeof v.word === 'string' && !seedVocabWords.has(v.word)
+    );
+    kanjiVocabByTrack[track] = {
+      chars: [...seed.kanjiVocabByTrack[track].chars, ...customChars],
+      vocab: [...seed.kanjiVocabByTrack[track].vocab, ...customVocab],
+    };
+  }
+
+  const defaultSavedIds = Array.from(
+    new Set([...seed.defaultSavedIds, ...(Array.isArray(existing.defaultSavedIds) ? existing.defaultSavedIds : [])])
+  );
+  const seedNotifIds = new Set(seed.initialNotifications.map((n) => n.id));
+  const customNotifs = Array.isArray(existing.initialNotifications)
+    ? existing.initialNotifications.filter((n) => n && typeof n.id === 'string' && !seedNotifIds.has(n.id))
+    : [];
+
+  return {
+    id: 'default',
+    version: CURRICULUM_VERSION,
+    updatedAt: seed.updatedAt,
+    trackMeta: seed.trackMeta,
+    grammarPoints: [...seed.grammarPoints, ...customGrammar],
+    flashcardsByTrack,
+    srsItemsByTrack,
+    quizzesByTrack,
+    newsByTrack,
+    kanjiVocabByTrack,
+    listeningByTrack: seed.listeningByTrack,
+    defaultSavedIds,
+    initialNotifications: [...seed.initialNotifications, ...customNotifs],
+    assets: {
+      heroNewsImage: existing.assets?.heroNewsImage || seed.assets.heroNewsImage,
+      kenjiAvatarImage: existing.assets?.kenjiAvatarImage || seed.assets.kenjiAvatarImage,
+    },
+  };
+}
+
 export async function ensureCurriculumSeeded(): Promise<void> {
   const col = curriculumCollection();
   if (!col) return;
   const seed = buildSeedCurriculum();
-  await col.updateOne(
-    { _id: 'default' },
-    { $setOnInsert: { _id: 'default', ...seed } },
-    { upsert: true }
-  );
+  const existing = await col.findOne({ _id: 'default' });
+  if (!existing) {
+    await col.updateOne(
+      { _id: 'default' },
+      { $setOnInsert: { _id: 'default', ...seed } },
+      { upsert: true }
+    );
+    return;
+  }
+  if (typeof existing.version !== 'number' || existing.version < CURRICULUM_VERSION) {
+    const upgraded = upgradeCurriculumPreservingCustom(existing, seed);
+    await col.updateOne(
+      { _id: 'default' },
+      { $set: { _id: 'default', ...upgraded } },
+      { upsert: true }
+    );
+  }
 }
 
 export async function connectMongo(force: boolean = false): Promise<boolean> {

@@ -341,6 +341,20 @@ public final class SQLiteDatabase {
         return decoded
     }
 
+    private static func encodeLevelsJSON(_ map: [TrackKey: String]) -> String {
+        let normalized = TrackRoadmap.normalizeLevelMap(map)
+        let strDict = Dictionary(uniqueKeysWithValues: normalized.map { ($0.key.rawValue, $0.value) })
+        return encodeJSON(strDict, fallback: "{}")
+    }
+
+    private static func decodeLevelsJSON(_ raw: String?) -> [TrackKey: String] {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return TrackRoadmap.defaultLevelByTrack
+        }
+        let strDict: [String: String] = decodeJSON(raw, fallback: [:])
+        return TrackRoadmap.normalizeLevelMap(fromStringDict: strDict)
+    }
+
     // MARK: - Schema Initialization
 
     private func initSchema() throws {
@@ -349,6 +363,7 @@ public final class SQLiteDatabase {
             id TEXT PRIMARY KEY,
             learner_name TEXT NOT NULL DEFAULT 'Kenji',
             active_track TEXT NOT NULL DEFAULT 'jlpt',
+            current_levels_json TEXT,
             dark_mode INTEGER NOT NULL DEFAULT 0,
             voice_preset TEXT NOT NULL DEFAULT 'keiko',
             srs_multiplier TEXT NOT NULL DEFAULT '1.0x',
@@ -542,6 +557,12 @@ public final class SQLiteDatabase {
         CREATE INDEX IF NOT EXISTS idx_chat_messages_profile ON chat_messages(profile_id, created_at ASC);
         """
         try execute(schemaSQL)
+
+        // Ensure existing databases migrate seamlessly to include current_levels_json
+        let cols = try queryRows("PRAGMA table_info(profiles);")
+        if !cols.contains(where: { $0.string("name") == "current_levels_json" }) {
+            try execute("ALTER TABLE profiles ADD COLUMN current_levels_json TEXT;")
+        }
     }
 
     // MARK: - Initial Seed & One-Time UserDefaults Migration
@@ -607,23 +628,25 @@ public final class SQLiteDatabase {
         let studyHistory: [StudyHistoryEntry] = Self.readLegacyJSON(defaults, key: "bunpro_study_history_v1", fallback: isFreshStart ? [] : TracksData.initialStudyHistory)
         let notifications: [NotificationItem] = Self.readLegacyJSON(defaults, key: "bunpro_notifications_v2", fallback: isFreshStart ? [] : TracksData.initialNotifications)
         let weeklyCheckins: [Bool] = Self.readLegacyJSON(defaults, key: "bunpro_weekly_checkins", fallback: [])
+        let legacyLevelsDict: [String: String] = Self.readLegacyJSON(defaults, key: "bunpro_current_levels_v1", fallback: [:])
+        let currentLevelsJSON = Self.encodeLevelsJSON(TrackRoadmap.normalizeLevelMap(fromStringDict: legacyLevelsDict))
 
         try inTransaction {
             try runUpdate(
                 """
                 INSERT INTO profiles (
-                    id, learner_name, active_track, dark_mode, voice_preset, srs_multiplier,
+                    id, learner_name, active_track, current_levels_json, dark_mode, voice_preset, srs_multiplier,
                     vacation_mode, haptics_enabled, translation_lang, furigana_on,
                     daily_goal_minutes, xp_earned, streak_days, reviews_completed_today,
                     last_active_date, is_fresh_start, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 params: [
-                    .text("default"), .text(learnerName), .text(activeTrack.rawValue), .bool(darkMode),
-                    .text(voicePreset.rawValue), .text(srsMultiplier.rawValue), .bool(vacationMode),
-                    .bool(hapticsEnabled), .text(translationLang.rawValue), .bool(furiganaOn),
-                    .int(dailyGoal), .int(xpEarned), .int(streakDays), .int(reviewsToday),
-                    .text(todayIso), .bool(isFreshStart), .text(nowIso), .text(nowIso)
+                    .text("default"), .text(learnerName), .text(activeTrack.rawValue), .text(currentLevelsJSON),
+                    .bool(darkMode), .text(voicePreset.rawValue), .text(srsMultiplier.rawValue),
+                    .bool(vacationMode), .bool(hapticsEnabled), .text(translationLang.rawValue),
+                    .bool(furiganaOn), .int(dailyGoal), .int(xpEarned), .int(streakDays),
+                    .int(reviewsToday), .text(todayIso), .bool(isFreshStart), .text(nowIso), .text(nowIso)
                 ]
             )
 
@@ -736,18 +759,19 @@ public final class SQLiteDatabase {
         let now = Date()
         let nowIso = SRSEngine.formatISO8601(now)
         let todayIso = Self.todayDateISO(now: now)
+        let defaultLevelsJSON = Self.encodeLevelsJSON(TrackRoadmap.defaultLevelByTrack)
 
         try inTransaction {
             try runUpdate(
                 """
                 INSERT INTO profiles (
-                    id, learner_name, active_track, dark_mode, voice_preset, srs_multiplier,
+                    id, learner_name, active_track, current_levels_json, dark_mode, voice_preset, srs_multiplier,
                     vacation_mode, haptics_enabled, translation_lang, furigana_on,
                     daily_goal_minutes, xp_earned, streak_days, reviews_completed_today,
                     last_active_date, is_fresh_start, created_at, updated_at
-                ) VALUES (?, 'Kenji', 'jlpt', 0, 'keiko', '1.0x', 0, 1, 'English', 1, 20, 240, 28, 18, ?, 0, ?, ?)
+                ) VALUES (?, 'Kenji', 'jlpt', ?, 0, 'keiko', '1.0x', 0, 1, 'English', 1, 20, 240, 28, 18, ?, 0, ?, ?)
                 """,
-                params: [.text("default"), .text(todayIso), .text(nowIso), .text(nowIso)]
+                params: [.text("default"), .text(defaultLevelsJSON), .text(todayIso), .text(nowIso), .text(nowIso)]
             )
 
             for gid in TracksData.defaultSavedIds {
@@ -811,10 +835,12 @@ public final class SQLiteDatabase {
     // MARK: - Profiles
 
     private func mapProfile(_ row: SQLRow) -> ProfileRecord {
-        ProfileRecord(
+        let levels = Self.decodeLevelsJSON(row.optionalString("current_levels_json"))
+        return ProfileRecord(
             id: row.string("id"),
             learnerName: row.string("learner_name", fallback: "Kenji"),
             activeTrack: TrackKey(rawValue: row.string("active_track")) ?? .jlpt,
+            currentLevelByTrack: levels,
             darkMode: row.bool("dark_mode"),
             voicePreset: VoicePreset(rawValue: row.string("voice_preset")) ?? .keiko,
             srsMultiplier: SRSMultiplier(rawValue: row.string("srs_multiplier")) ?? .standard,
@@ -886,19 +912,20 @@ public final class SQLiteDatabase {
         }
 
         let clampedGoal = min(180, max(5, dailyGoalMinutes))
+        let defaultLevelsJSON = Self.encodeLevelsJSON(TrackRoadmap.defaultLevelByTrack)
 
         try inTransaction {
             try runUpdate(
                 """
                 INSERT INTO profiles (
-                    id, learner_name, active_track, dark_mode, voice_preset, srs_multiplier,
+                    id, learner_name, active_track, current_levels_json, dark_mode, voice_preset, srs_multiplier,
                     vacation_mode, haptics_enabled, translation_lang, furigana_on,
                     daily_goal_minutes, xp_earned, streak_days, reviews_completed_today,
                     last_active_date, is_fresh_start, created_at, updated_at
-                ) VALUES (?, ?, ?, 0, 'keiko', '1.0x', 0, 1, ?, 1, ?, 0, 0, 0, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, 0, 'keiko', '1.0x', 0, 1, ?, 1, ?, 0, 0, 0, ?, ?, ?, ?)
                 """,
                 params: [
-                    .text(id), .text(finalName), .text(activeTrack.rawValue),
+                    .text(id), .text(finalName), .text(activeTrack.rawValue), .text(defaultLevelsJSON),
                     .text(translationLang.rawValue), .int(clampedGoal), .text(todayIso),
                     .bool(freshStart), .text(nowIso), .text(nowIso)
                 ]
@@ -923,6 +950,7 @@ public final class SQLiteDatabase {
         _ profileId: String,
         learnerName: String? = nil,
         activeTrack: TrackKey? = nil,
+        currentLevelByTrack: [TrackKey: String]? = nil,
         darkMode: Bool? = nil,
         voicePreset: VoicePreset? = nil,
         srsMultiplier: SRSMultiplier? = nil,
@@ -948,6 +976,11 @@ public final class SQLiteDatabase {
                 nextName = current.learnerName
             }
 
+            let nextLevels = TrackRoadmap.normalizeLevelMap(
+                currentLevelByTrack ?? current.currentLevelByTrack
+            )
+            let nextLevelsJSON = Self.encodeLevelsJSON(nextLevels)
+
             let nextGoal = dailyGoalMinutes.map { min(240, max(5, $0)) } ?? current.dailyGoalMinutes
             var nextXp = current.xpEarned
             if let xpEarned = xpEarned {
@@ -966,7 +999,7 @@ public final class SQLiteDatabase {
             try runUpdate(
                 """
                 UPDATE profiles SET
-                    learner_name = ?, active_track = ?, dark_mode = ?, voice_preset = ?,
+                    learner_name = ?, active_track = ?, current_levels_json = ?, dark_mode = ?, voice_preset = ?,
                     srs_multiplier = ?, vacation_mode = ?, haptics_enabled = ?,
                     translation_lang = ?, furigana_on = ?, daily_goal_minutes = ?,
                     xp_earned = ?, reviews_completed_today = ?, updated_at = ?
@@ -975,6 +1008,7 @@ public final class SQLiteDatabase {
                 params: [
                     .text(nextName),
                     .text((activeTrack ?? current.activeTrack).rawValue),
+                    .text(nextLevelsJSON),
                     .bool(darkMode ?? current.darkMode),
                     .text((voicePreset ?? current.voicePreset).rawValue),
                     .text((srsMultiplier ?? current.srsMultiplier).rawValue),
@@ -2220,6 +2254,7 @@ public final class SQLiteDatabase {
             exportedAt: SRSEngine.formatISO8601(Date()),
             learnerName: p.learnerName,
             activeTrack: p.activeTrack,
+            currentLevelByTrack: TrackRoadmap.normalizeLevelMap(p.currentLevelByTrack),
             xpEarned: p.xpEarned,
             reviewsCompletedToday: p.reviewsCompletedToday,
             srsMultiplier: p.srsMultiplier,
@@ -2272,11 +2307,15 @@ public final class SQLiteDatabase {
             let cleanName = payload.learnerName.trimmingCharacters(in: .whitespacesAndNewlines)
             let finalName = cleanName.isEmpty ? existingProfile.learnerName : cleanName
             let p = payload.profile
+            let importedLevels = TrackRoadmap.normalizeLevelMap(
+                payload.currentLevelByTrack ?? p?.currentLevelByTrack ?? existingProfile.currentLevelByTrack
+            )
+            let importedLevelsJSON = Self.encodeLevelsJSON(importedLevels)
 
             try runUpdate(
                 """
                 UPDATE profiles SET
-                    learner_name = ?, active_track = ?, dark_mode = ?, voice_preset = ?,
+                    learner_name = ?, active_track = ?, current_levels_json = ?, dark_mode = ?, voice_preset = ?,
                     srs_multiplier = ?, vacation_mode = ?, haptics_enabled = ?,
                     translation_lang = ?, furigana_on = ?, daily_goal_minutes = ?,
                     xp_earned = ?, streak_days = ?, reviews_completed_today = ?,
@@ -2286,6 +2325,7 @@ public final class SQLiteDatabase {
                 params: [
                     .text(finalName),
                     .text(payload.activeTrack.rawValue),
+                    .text(importedLevelsJSON),
                     .bool(payload.darkMode ?? p?.darkMode ?? existingProfile.darkMode),
                     .text((payload.voicePreset ?? p?.voicePreset ?? existingProfile.voicePreset).rawValue),
                     .text(payload.srsMultiplier.rawValue),
@@ -2483,6 +2523,7 @@ public final class SQLiteDatabase {
         let now = Date()
         let nowIso = SRSEngine.formatISO8601(now)
         let todayIso = Self.todayDateISO(now: now)
+        let defaultLevelsJSON = Self.encodeLevelsJSON(TrackRoadmap.defaultLevelByTrack)
 
         try inTransaction {
             _ = try requireProfile(profileId)
@@ -2498,7 +2539,7 @@ public final class SQLiteDatabase {
             try runUpdate(
                 """
                 UPDATE profiles SET
-                    learner_name = 'Kenji', active_track = 'jlpt', dark_mode = 0,
+                    learner_name = 'Kenji', active_track = 'jlpt', current_levels_json = ?, dark_mode = 0,
                     voice_preset = 'keiko', srs_multiplier = '1.0x', vacation_mode = 0,
                     haptics_enabled = 1, translation_lang = 'English', furigana_on = 1,
                     daily_goal_minutes = 20, xp_earned = 0, streak_days = 0,
@@ -2506,7 +2547,7 @@ public final class SQLiteDatabase {
                     updated_at = ?
                 WHERE id = ?
                 """,
-                params: [.text(todayIso), .text(nowIso), .text(profileId)]
+                params: [.text(defaultLevelsJSON), .text(todayIso), .text(nowIso), .text(profileId)]
             )
         }
 
@@ -2517,6 +2558,12 @@ public final class SQLiteDatabase {
     public func seedLocalSampleData(profileId: String = "default", now: Date = Date()) throws -> DatabaseSnapshot {
         let nowIso = SRSEngine.formatISO8601(now)
         let todayIso = Self.todayDateISO(now: now)
+        let sampleLevelsJSON = Self.encodeLevelsJSON([
+            .jlpt: "JLPT N3",
+            .toeic: "TOEIC 750",
+            .hsk: "HSK 4",
+            .topik: "TOPIK II (3-4)",
+        ])
 
         try inTransaction {
             _ = try requireProfile(profileId)
@@ -2532,11 +2579,11 @@ public final class SQLiteDatabase {
             try runUpdate(
                 """
                 UPDATE profiles SET
-                    xp_earned = 240, streak_days = 7, reviews_completed_today = 12,
+                    current_levels_json = ?, xp_earned = 240, streak_days = 7, reviews_completed_today = 12,
                     last_active_date = ?, is_fresh_start = 0, updated_at = ?
                 WHERE id = ?
                 """,
-                params: [.text(todayIso), .text(nowIso), .text(profileId)]
+                params: [.text(sampleLevelsJSON), .text(todayIso), .text(nowIso), .text(profileId)]
             )
 
             let due14d = SRSEngine.formatISO8601(now.addingTimeInterval(14 * 86400))

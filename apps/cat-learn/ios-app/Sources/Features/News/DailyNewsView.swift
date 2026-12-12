@@ -22,8 +22,16 @@ public struct DailyNewsView: View {
     private var meta: TrackMeta { store.currentTrackMeta }
 
     private var articles: [NewsArticle] {
-        let customForTrack = store.customNews.filter { $0.track == store.activeTrack }
-        return customForTrack + (TracksData.newsByTrack[store.activeTrack] ?? [])
+        let customForTrack = store.customNews.filter {
+            $0.track == store.activeTrack
+                && store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+        }
+        let baseAll = store.curriculumNews(for: store.activeTrack)
+        let baseUnlocked = baseAll.filter {
+            store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+        }
+        let combined = customForTrack + (baseUnlocked.isEmpty ? baseAll : baseUnlocked)
+        return combined.isEmpty ? baseAll : combined
     }
 
     private var activeArticle: NewsArticle {
@@ -35,7 +43,9 @@ public struct DailyNewsView: View {
     }
 
     private var matchedGrammar: [GrammarPointItem] {
-        store.grammarPoints.filter { activeArticle.grammarIds.contains($0.id) }
+        store.grammarPoints.filter {
+            activeArticle.grammarIds.contains($0.id) && store.isGrammarUnlocked($0)
+        }
     }
 
     private var isArticleRead: Bool {
@@ -59,7 +69,7 @@ public struct DailyNewsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             SubPageHeaderView(
                 title: "Daily News",
-                subtitle: "\(meta.levelBadge) Graded Reading · \(activeArticle.date)",
+                subtitle: "\(store.currentTrackLevel) Graded Reading · \(activeArticle.date)",
                 store: store,
                 palette: palette
             ) {
@@ -82,7 +92,7 @@ public struct DailyNewsView: View {
             }
         }
         .onAppear {
-            if selectedArticleId.isEmpty {
+            if selectedArticleId.isEmpty || !articles.contains(where: { $0.id == selectedArticleId }) {
                 selectedArticleId = articles.first?.id ?? ""
             }
         }
@@ -91,6 +101,14 @@ public struct DailyNewsView: View {
             selectedArticleId = articles.first?.id ?? ""
             showTranslation = false
             dictWord = nil
+        }
+        .onChange(of: store.currentLevelByTrack) { _ in
+            SpeechSynthesizerService.shared.stop()
+            if !articles.contains(where: { $0.id == selectedArticleId }) {
+                selectedArticleId = articles.first?.id ?? ""
+                showTranslation = false
+                dictWord = nil
+            }
         }
         .onChange(of: store.customNews) { _ in
             if !articles.contains(where: { $0.id == selectedArticleId }) {

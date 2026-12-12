@@ -102,6 +102,9 @@ async function callDirectGeminiApi(params: {
 export function AiTutorView() {
   const {
     activeTrack,
+    currentTrackLevel,
+    isItemLevelUnlocked,
+    geminiConfigured,
     curriculum,
     learnerName,
     translationLang,
@@ -121,12 +124,17 @@ export function AiTutorView() {
   } = useApp();
 
   const meta = curriculum.trackMeta[activeTrack];
+  const unlockedLevels = meta.aiLevels.filter((lv) =>
+    isItemLevelUnlocked(activeTrack, lv)
+  );
+  const availableLevels = unlockedLevels.length > 0 ? unlockedLevels : [currentTrackLevel];
+
   const [tab, setTab] = useState<AiTab>('ask');
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
 
   const [genType, setGenType] = useState<GenType>('flashcards');
-  const [genLevel, setGenLevel] = useState<string>(meta.aiDefaultLevel);
+  const [genLevel, setGenLevel] = useState<string>(currentTrackLevel);
   const [genTopic, setGenTopic] = useState<string>('Daily Life & Work');
   const [genLoading, setGenLoading] = useState(false);
   const [genPreview, setGenPreview] = useState<{
@@ -138,8 +146,8 @@ export function AiTutorView() {
   const [showGeminiKey, setShowGeminiKey] = useState(false);
 
   useEffect(() => {
-    setGenLevel(meta.aiDefaultLevel);
-  }, [activeTrack, meta.aiDefaultLevel]);
+    setGenLevel(currentTrackLevel);
+  }, [activeTrack, currentTrackLevel]);
 
   const sendChat = async (rawText: string) => {
     const text = rawText.trim();
@@ -365,6 +373,7 @@ export function AiTutorView() {
             addCustomFlashcard({
               track: activeTrack,
               lang: meta.langCode,
+              level: genLevel,
               stage: `${genLevel} · AI Generated`,
               pattern: c.pattern,
               pos: c.pos,
@@ -391,7 +400,10 @@ export function AiTutorView() {
         showToast(`Added ${cards.length} AI flashcards!`);
       } else if (genType === 'quiz') {
         const questions =
-          ((generatedData as { questions?: QuizQuestion[] })?.questions || []);
+          ((generatedData as { questions?: QuizQuestion[] })?.questions || []).map((q) => ({
+            ...q,
+            level: genLevel,
+          }));
         if (questions.length > 0) {
           addCustomQuiz(activeTrack, questions);
         }
@@ -419,6 +431,7 @@ export function AiTutorView() {
         addCustomNews({
           track: activeTrack,
           lang: meta.langCode,
+          level: genLevel,
           badge: `AI Read · ${genLevel}`,
           date: 'Just now',
           readTime: '2 min',
@@ -456,8 +469,13 @@ export function AiTutorView() {
         subtitle={`Powered by Gemini · ${meta.aiTrackName}`}
         rightSlot={
           <div className="flex items-center gap-1.5 shrink-0">
+            {geminiConfigured && (
+              <span className="hidden sm:inline-flex font-label text-label-sm bg-success text-on-success px-2.5 py-1 rounded-full shrink-0 whitespace-nowrap">
+                Server Gemini Key Active
+              </span>
+            )}
             <span className="font-label text-label-sm bg-primary-soft text-on-primary-soft px-3 py-1 rounded-full shrink-0 whitespace-nowrap">
-              {meta.levelBadge}
+              {currentTrackLevel}
             </span>
             <button
               type="button"
@@ -475,6 +493,15 @@ export function AiTutorView() {
 
       <main className="px-4 md:px-6 pt-4 flex flex-col gap-4 max-w-3xl w-full mx-auto">
         <TrackSwitcher ariaLabel="AI language track" />
+
+        {geminiConfigured && (
+          <div className="sm:hidden flex items-center justify-between gap-2 bg-surface border border-line rounded-2xl px-3.5 py-2">
+            <span className="font-body text-body-sm text-ink-2">Gemini Server Status</span>
+            <span className="font-label text-label-sm bg-success text-on-success px-2.5 py-0.5 rounded-full">
+              Server Gemini Key Active
+            </span>
+          </div>
+        )}
 
         {/* Mode Switcher: Ask AI vs Generate Lesson */}
         <div
@@ -619,12 +646,15 @@ export function AiTutorView() {
                     onChange={(e) => setGenLevel(e.target.value)}
                     className="bg-surface-2 border border-line rounded-xl px-3 py-2 font-body text-body-sm text-ink focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    {meta.aiLevels.map((lv) => (
+                    {availableLevels.map((lv) => (
                       <option key={lv} value={lv}>
                         {lv}
                       </option>
                     ))}
                   </select>
+                  <span className="font-body text-body-sm text-ink-2">
+                    Unlocked up to {currentTrackLevel}
+                  </span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <label htmlFor="gen-topic" className="font-label text-label-sm text-ink-2">
@@ -691,6 +721,16 @@ export function AiTutorView() {
         subtitle="Configure your Google Gemini key & model"
       >
         <div className="flex flex-col gap-3.5">
+          {geminiConfigured && (
+            <div className="bg-success/10 border border-success/30 text-ink rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span className="font-body text-body-sm">
+                Project server key is configured and ready.
+              </span>
+              <span className="font-label text-label-sm bg-success text-on-success px-2.5 py-0.5 rounded-full shrink-0">
+                Server Gemini Key Active
+              </span>
+            </div>
+          )}
           <div className="flex flex-col gap-1">
             <label htmlFor="ai-sheet-gemini-key" className="font-label text-label-sm text-ink-2">
               Gemini API Key

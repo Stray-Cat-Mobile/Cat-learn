@@ -27,7 +27,11 @@ public struct ListeningView: View {
     private var meta: TrackMeta { store.currentTrackMeta }
 
     private var exercises: [ListeningExercise] {
-        TracksData.listeningByTrack[store.activeTrack] ?? TracksData.listeningByTrack[.jlpt]!
+        let all = store.curriculumListening(for: store.activeTrack)
+        let unlocked = all.filter {
+            store.isLevelUnlocked(track: store.activeTrack, itemLevel: $0.level)
+        }
+        return unlocked.isEmpty ? all : unlocked
     }
 
     private var exercise: ListeningExercise {
@@ -114,6 +118,10 @@ public struct ListeningView: View {
             syncSavedEpisodeState()
         }
         .onChange(of: store.activeTrack) { _ in
+            episodeIdx = 0
+            resetEpisodeState()
+        }
+        .onChange(of: store.currentLevelByTrack) { _ in
             episodeIdx = 0
             resetEpisodeState()
         }

@@ -39,6 +39,13 @@ import type {
   TranslationLang,
   VoicePreset,
 } from '../types';
+import {
+  DEFAULT_LEVEL_BY_TRACK,
+  getNextLevel,
+  isLevelUnlocked,
+  normalizeLevelMap,
+  normalizeTrackLevel,
+} from '../utils/levelRoadmap';
 import { triggerHaptic, type HapticStyle } from '../utils/haptics';
 import {
   applySrsReview,
@@ -56,10 +63,11 @@ export type NavDirection = 'push' | 'pop' | 'tab';
 export type FlashcardSourceMode = 'deck' | 'saved' | 'custom';
 
 const PROFILE_ID = 'default';
-const PRIMARY_TAB_ROUTES: RouteId[] = ['review', 'stats', 'profile', 'settings'];
+const PRIMARY_TAB_ROUTES: RouteId[] = ['review', 'roadmap', 'stats', 'profile', 'settings'];
 
 const ROUTE_TITLES: Record<RouteId, string> = {
   review: 'Review',
+  roadmap: 'Roadmap',
   stats: 'Stats',
   profile: 'Profile',
   settings: 'Settings',
@@ -283,6 +291,12 @@ interface AppContextValue {
   goBack: () => void;
   activeTrack: TrackKey;
   setActiveTrack: (track: TrackKey) => void;
+  currentLevelByTrack: Record<TrackKey, string>;
+  currentTrackLevel: string;
+  setCurrentLevelForTrack: (track: TrackKey, level: string) => void;
+  advanceTrackLevel: (track: TrackKey) => string | null;
+  isGrammarUnlocked: (grammar: GrammarPointItem) => boolean;
+  isItemLevelUnlocked: (track: TrackKey, level?: string | null) => boolean;
   darkMode: boolean;
   setDarkMode: (dark: boolean) => void;
   selectedGrammarId: string;
@@ -358,6 +372,7 @@ interface AppContextValue {
   lastSyncedAt: string | null;
   lastSyncError: string | null;
   cloudHealth: CloudHealthInfo | null;
+  geminiConfigured: boolean;
   syncNow: () => Promise<boolean>;
   pullFromCloud: () => Promise<boolean>;
   pushToCloud: () => Promise<boolean>;
@@ -457,10 +472,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeTrack, setActiveTrackState] = useState<TrackKey>(() =>
     normalizeTrackKey(readStringStorage('bunpro_active_track', 'jlpt'))
   );
+  const [currentLevelByTrack, setCurrentLevelByTrackState] = useState<Record<TrackKey, string>>(() =>
+    normalizeLevelMap(readStorage<Partial<Record<TrackKey, string>> | null>('bunpro_current_levels_v1', null))
+  );
   const [darkMode, setDarkModeState] = useState<boolean>(
     () => readStringStorage('bunpro_dark_mode', 'false') === 'true'
   );
-  const [selectedGrammarId, setSelectedGrammarId] = useState<string>('jlpt-wake');
+  const [selectedGrammarId, setSelectedGrammarId] = useState<string>(() => {
+    const initialTrack = normalizeTrackKey(readStringStorage('bunpro_active_track', 'jlpt'));
+    const initialLevels = normalizeLevelMap(
+      readStorage<Partial<Record<TrackKey, string>> | null>('bunpro_current_levels_v1', null)
+    );
+    const firstUnlocked = curriculum.grammarPoints.find(
+      (g) => g.track === initialTrack && isLevelUnlocked(initialTrack, g.level, initialLevels[initialTrack])
+    );
+    return firstUnlocked?.id || 'jlpt-n5-wa';
+  });
   const [grammarProgress, setGrammarProgress] = useState<Record<string, GrammarProgressEntry>>(() =>
     readStorage<Record<string, GrammarProgressEntry>>('bunpro_grammar_progress_v1', {})
   );
@@ -633,6 +660,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       version: 2,
       learnerName,
       activeTrack,
+      currentLevelByTrack,
       xpEarned,
       reviewsCompletedToday,
       srsMultiplier,
@@ -662,6 +690,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [
       learnerName,
       activeTrack,
+      currentLevelByTrack,
       xpEarned,
       reviewsCompletedToday,
       srsMultiplier,
@@ -713,6 +742,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? rawInput.learnerName.trim()
           : 'Kenji';
       const nextActiveTrack = normalizeTrackKey(rawInput.activeTrack, 'jlpt');
+      const profileRecord =
+        rawInput.profile && typeof rawInput.profile === 'object' && !Array.isArray(rawInput.profile)
+          ? (rawInput.profile as Record<string, unknown>)
+          : null;
+      const rawLevels =
+        (rawInput.currentLevelByTrack as Partial<Record<TrackKey, string>> | undefined) ??
+        (profileRecord?.currentLevelByTrack as Partial<Record<TrackKey, string>> | undefined) ??
+        null;
+      const nextCurrentLevelByTrack = normalizeLevelMap(rawLevels);
       const nextXpEarned =
         typeof rawInput.xpEarned === 'number' && Number.isFinite(rawInput.xpEarned)
           ? Math.max(0, Math.round(rawInput.xpEarned))
@@ -796,6 +834,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         version: 2,
         learnerName: nextLearnerName,
         activeTrack: nextActiveTrack,
+        currentLevelByTrack: nextCurrentLevelByTrack,
         xpEarned: nextXpEarned,
         reviewsCompletedToday: nextReviewsCompletedToday,
         srsMultiplier: nextSrsMultiplier,
@@ -827,6 +866,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       writeStorage('bunpro_learner_name', nextLearnerName);
       writeStorage('bunpro_active_track', nextActiveTrack);
+      writeStorage('bunpro_current_levels_v1', nextCurrentLevelByTrack);
       writeStorage('bunpro_xp_earned', nextXpEarned);
       writeStorage('bunpro_reviews_today', nextReviewsCompletedToday);
       writeStorage('bunpro_srs_multiplier', nextSrsMultiplier);
@@ -856,6 +896,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       setLearnerNameState(nextLearnerName);
       setActiveTrackState(nextActiveTrack);
+      setCurrentLevelByTrackState(nextCurrentLevelByTrack);
       setXpEarned(nextXpEarned);
       setReviewsCompletedToday(nextReviewsCompletedToday);
       setSrsMultiplierState(nextSrsMultiplier);
@@ -882,7 +923,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setTranslationLangState(nextTranslationLang);
       setFuriganaOnState(nextFuriganaOn);
 
-      const firstForTrack = curriculum.grammarPoints.find((g) => g.track === nextActiveTrack);
+      const firstForTrack =
+        curriculum.grammarPoints.find(
+          (g) =>
+            g.track === nextActiveTrack &&
+            isLevelUnlocked(nextActiveTrack, g.level, nextCurrentLevelByTrack[nextActiveTrack])
+        ) || curriculum.grammarPoints.find((g) => g.track === nextActiveTrack);
       if (firstForTrack) {
         setSelectedGrammarId(firstForTrack.id);
       }
@@ -1198,17 +1244,74 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [payloadSignature, pushPayloadToCloud]);
 
+  const currentTrackLevel = normalizeTrackLevel(activeTrack, currentLevelByTrack[activeTrack]);
+
+  const setCurrentLevelForTrack = useCallback(
+    (track: TrackKey, level: string) => {
+      const normalized = normalizeTrackLevel(track, level);
+      haptic('light');
+      setCurrentLevelByTrackState((prev) => {
+        const next = { ...prev, [track]: normalized };
+        writeStorage('bunpro_current_levels_v1', next);
+        return next;
+      });
+      if (track === activeTrack) {
+        const currentSelected = curriculum.grammarPoints.find((g) => g.id === selectedGrammarId);
+        if (
+          currentSelected &&
+          currentSelected.track === track &&
+          !isLevelUnlocked(track, currentSelected.level, normalized)
+        ) {
+          const firstUnlocked = curriculum.grammarPoints.find(
+            (g) => g.track === track && isLevelUnlocked(track, g.level, normalized)
+          );
+          if (firstUnlocked) {
+            setSelectedGrammarId(firstUnlocked.id);
+          }
+        }
+      }
+    },
+    [activeTrack, curriculum.grammarPoints, haptic, selectedGrammarId]
+  );
+
+  const advanceTrackLevel = useCallback(
+    (track: TrackKey): string | null => {
+      const current = normalizeTrackLevel(track, currentLevelByTrack[track]);
+      const nextLevel = getNextLevel(track, current);
+      if (!nextLevel) return null;
+      setCurrentLevelForTrack(track, nextLevel);
+      return nextLevel;
+    },
+    [currentLevelByTrack, setCurrentLevelForTrack]
+  );
+
+  const isItemLevelUnlocked = useCallback(
+    (track: TrackKey, level?: string | null): boolean =>
+      isLevelUnlocked(track, level, currentLevelByTrack[track]),
+    [currentLevelByTrack]
+  );
+
+  const isGrammarUnlocked = useCallback(
+    (grammar: GrammarPointItem): boolean =>
+      isLevelUnlocked(grammar.track, grammar.level, currentLevelByTrack[grammar.track]),
+    [currentLevelByTrack]
+  );
+
   const setActiveTrack = useCallback(
     (track: TrackKey) => {
       haptic('light');
       setActiveTrackState(track);
       writeStorage('bunpro_active_track', track);
-      const firstForTrack = curriculum.grammarPoints.find((g) => g.track === track);
+      const trackLevel = normalizeTrackLevel(track, currentLevelByTrack[track]);
+      const firstForTrack =
+        curriculum.grammarPoints.find(
+          (g) => g.track === track && isLevelUnlocked(track, g.level, trackLevel)
+        ) || curriculum.grammarPoints.find((g) => g.track === track);
       if (firstForTrack) {
         setSelectedGrammarId(firstForTrack.id);
       }
     },
-    [curriculum.grammarPoints, haptic]
+    [curriculum.grammarPoints, currentLevelByTrack, haptic]
   );
 
   const setDarkMode = useCallback(
@@ -1644,10 +1747,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const emptyWeek = [false, false, false, false, false, false, false];
+    const defaultLevels = { ...DEFAULT_LEVEL_BY_TRACK };
     const resetUnsigned: Omit<ProgressBackupPayload, 'exportedAt' | 'updatedAt' | 'profile'> = {
       version: 2,
       learnerName: 'Kenji',
       activeTrack: 'jlpt',
+      currentLevelByTrack: defaultLevels,
       xpEarned: 0,
       reviewsCompletedToday: 0,
       srsMultiplier: '1.0x',
@@ -1677,6 +1782,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lastAppliedSignatureRef.current = computeSyncSignature(resetUnsigned);
 
     writeStorage('bunpro_fresh_start_v1', 'true');
+    writeStorage('bunpro_current_levels_v1', defaultLevels);
     writeStorage('bunpro_grammar_progress_v1', {});
     writeStorage('bunpro_saved_grammar_ids', []);
     writeStorage('bunpro_custom_flashcards_v2', []);
@@ -1712,6 +1818,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     setIsFreshStart(true);
+    setCurrentLevelByTrackState(defaultLevels);
     setGrammarProgress({});
     setSavedGrammarIds([]);
     setCustomFlashcards([]);
@@ -1729,7 +1836,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setStreakDays(0);
 
     setActiveTrackState('jlpt');
-    setSelectedGrammarId('jlpt-wake');
+    const firstUnlockedJlpt = curriculum.grammarPoints.find(
+      (g) => g.track === 'jlpt' && isLevelUnlocked('jlpt', g.level, defaultLevels.jlpt)
+    );
+    setSelectedGrammarId(firstUnlockedJlpt?.id || 'jlpt-n5-wa');
     setFlashcardSourceMode('deck');
     setDarkModeState(false);
     setVoicePresetState('keiko');
@@ -1746,14 +1856,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...resetUnsigned,
       exportedAt: new Date().toISOString(),
     });
-  }, [haptic, pushPayloadToCloud]);
+  }, [curriculum.grammarPoints, haptic, pushPayloadToCloud]);
 
   const selectedGrammar =
     grammarPoints.find((g) => g.id === selectedGrammarId) ||
+    grammarPoints.find((g) => g.track === activeTrack && isGrammarUnlocked(g)) ||
     grammarPoints.find((g) => g.track === activeTrack) ||
     grammarPoints[0];
 
   const unreadCount = notifications.filter((n) => n.unread).length;
+  const geminiConfigured = Boolean(cloudHealth?.geminiConfigured);
 
   return (
     <AppContext.Provider
@@ -1768,6 +1880,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         goBack,
         activeTrack,
         setActiveTrack,
+        currentLevelByTrack,
+        currentTrackLevel,
+        setCurrentLevelForTrack,
+        advanceTrackLevel,
+        isGrammarUnlocked,
+        isItemLevelUnlocked,
         darkMode,
         setDarkMode,
         selectedGrammarId,
@@ -1837,6 +1955,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         lastSyncedAt,
         lastSyncError,
         cloudHealth,
+        geminiConfigured,
         syncNow,
         pullFromCloud,
         pushToCloud,

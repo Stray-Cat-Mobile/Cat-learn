@@ -13,6 +13,9 @@ export function ProfileView() {
   const {
     activeTrack,
     setActiveTrack,
+    currentLevelByTrack,
+    currentTrackLevel,
+    isGrammarUnlocked,
     curriculum,
     grammarPoints,
     learnerName,
@@ -34,9 +37,11 @@ export function ProfileView() {
 
   const meta = curriculum.trackMeta[activeTrack];
   const levelInfo = calculateLearnerLevel(xpEarned);
-  const trackGrammar = grammarPoints.filter((g) => g.track === activeTrack);
+  const trackGrammar = grammarPoints.filter(
+    (g) => g.track === activeTrack && isGrammarUnlocked(g)
+  );
   const breakdown = calculateRetentionBreakdown(trackGrammar);
-  const pendingCount = isFreshStart ? breakdown.pendingCount : meta.pendingCount;
+  const pendingCount = breakdown.pendingCount;
 
   const [avatarError, setAvatarError] = useState(false);
   const [showAllMilestones, setShowAllMilestones] = useState(false);
@@ -86,7 +91,7 @@ export function ProfileView() {
                       </h2>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-label text-label-md bg-primary-soft text-on-primary-soft px-3 py-0.5 rounded-full w-fit">
-                          {meta.levelBadge}
+                          {currentTrackLevel}
                         </span>
                         <span className="font-label text-label-sm text-ink-2 tabular-nums">
                           Lvl {levelInfo.level} · {xpEarned} XP
@@ -157,13 +162,14 @@ export function ProfileView() {
                 {TRACK_LIST.map((key) => {
                   const t = curriculum.trackMeta[key];
                   const on = activeTrack === key;
+                  const trackLvl = currentLevelByTrack[key] || t.levelBadge;
                   return (
                     <button
                       key={key}
                       type="button"
                       onClick={() => {
                         setActiveTrack(key);
-                        showToast(`Switched to ${t.levelBadge} (${t.themeName})`);
+                        showToast(`Switched to ${trackLvl} (${t.themeName})`);
                       }}
                       className={`text-left bg-surface rounded-2xl p-3 shadow-sm flex items-center gap-2.5 transition-colors cursor-pointer ios-press ${
                         on
@@ -178,7 +184,9 @@ export function ProfileView() {
                       />
                       <div className="flex flex-col min-w-0">
                         <span className="font-title text-title-md text-ink truncate">{t.nativeLabel}</span>
-                        <span className="font-body text-body-sm text-ink-2 truncate">{t.themeName}</span>
+                        <span className="font-body text-body-sm text-ink-2 truncate">
+                          {trackLvl} · {t.themeName}
+                        </span>
                       </div>
                     </button>
                   );
@@ -197,14 +205,14 @@ export function ProfileView() {
               <article className="bg-surface border border-line rounded-3xl p-4 shadow-sm flex flex-col gap-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-title text-title-md text-ink">
-                    {meta.levelBadge} · {dailyGoalMinutes} min/day
+                    {currentTrackLevel} · {dailyGoalMinutes} min/day
                   </span>
                   <button
                     type="button"
-                    onClick={() => navigate('tests')}
+                    onClick={() => navigate('roadmap')}
                     className="font-label text-label-sm text-primary underline cursor-pointer"
                   >
-                    Take Check
+                    Open Roadmap
                   </button>
                 </div>
                 <div className="grid grid-cols-7 gap-1 pt-1">
@@ -310,14 +318,14 @@ export function ProfileView() {
                       <span className="material-symbols-outlined text-[20px]" aria-hidden="true">emoji_events</span>
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="font-title text-title-md text-ink">{meta.levelBadge} Grammar Mastery</span>
+                      <span className="font-title text-title-md text-ink">{currentTrackLevel} Grammar Mastery</span>
                       <span className="font-body text-body-sm text-ink-2">
-                        {isFreshStart ? `${breakdown.masteredCount} of ${trackGrammar.length} mastered` : 'Completed core deck'}
+                        {breakdown.masteredCount} of {trackGrammar.length} mastered
                       </span>
                     </div>
                   </div>
                   <span className="font-label text-label-md text-ink tabular-nums shrink-0">
-                    {isFreshStart ? `${breakdown.masteredPct}%` : '100%'}
+                    {breakdown.masteredPct}%
                   </span>
                 </li>
 
@@ -445,7 +453,7 @@ export function ProfileView() {
                 </div>
                 <div className="p-4 flex items-center justify-between gap-3">
                   <dt className="font-body text-body-md text-ink-2">Current Level</dt>
-                  <dd className="font-title text-title-md text-ink">{meta.levelBadge}</dd>
+                  <dd className="font-title text-title-md text-ink">{currentTrackLevel}</dd>
                 </div>
                 <div className="p-4 flex items-center justify-between gap-3">
                   <dt className="font-body text-body-md text-ink-2">SRS Interval</dt>
