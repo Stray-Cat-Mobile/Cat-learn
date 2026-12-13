@@ -53,6 +53,8 @@ export function SettingsView() {
     syncNow,
     pullFromCloud,
     pushToCloud,
+    backendServerUrl,
+    setBackendServerUrl,
     navigate,
     showToast,
     geminiApiKey,
@@ -72,6 +74,7 @@ export function SettingsView() {
   const [resetSheetOpen, setResetSheetOpen] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [backendUrlDraft, setBackendUrlDraft] = useState(backendServerUrl);
   const [geminiKeyDraft, setGeminiKeyDraft] = useState(geminiApiKey);
   const [geminiModelDraft, setGeminiModelDraft] = useState(geminiModel);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
@@ -83,6 +86,10 @@ export function SettingsView() {
   const [testingEleven, setTestingEleven] = useState(false);
 
   useEffect(() => {
+    setBackendUrlDraft(backendServerUrl);
+  }, [backendServerUrl]);
+
+  useEffect(() => {
     setGeminiKeyDraft(geminiApiKey);
     setGeminiModelDraft(geminiModel);
   }, [geminiApiKey, geminiModel]);
@@ -92,6 +99,33 @@ export function SettingsView() {
     setElevenVoiceDraft(elevenLabsVoiceId);
     setElevenModelDraft(elevenLabsModel);
   }, [elevenLabsApiKey, elevenLabsVoiceId, elevenLabsModel]);
+
+  const handleSaveBackendUrl = async () => {
+    const trimmed = backendUrlDraft.trim();
+    if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+      showToast('Server URL must start with https:// or http://');
+      return;
+    }
+    const saved = setBackendServerUrl(trimmed);
+    setBackendUrlDraft(saved);
+    const ok = await syncNow();
+    showToast(
+      ok
+        ? saved
+          ? 'Backend URL saved & synced'
+          : 'Using same-origin server & synced'
+        : saved
+          ? 'Backend URL saved (check server health)'
+          : 'Cleared custom URL (using same-origin)'
+    );
+  };
+
+  const handleClearBackendUrl = async () => {
+    setBackendUrlDraft('');
+    setBackendServerUrl('');
+    await syncNow();
+    showToast('Using default same-origin backend');
+  };
 
   const cycleMultiplier = () => {
     const idx = MULTIPLIERS.indexOf(srsMultiplier);
@@ -300,6 +334,41 @@ export function SettingsView() {
                 {lastSyncError}
               </p>
             )}
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="settings-backend-url" className="font-label text-label-sm text-ink-2">
+                Backend Server URL (Optional — for Gemini AI &amp; MongoDB Sync)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="settings-backend-url"
+                  type="url"
+                  value={backendUrlDraft}
+                  onChange={(e) => setBackendUrlDraft(e.target.value)}
+                  placeholder="https://api.yourdomain.com (empty = same origin)"
+                  autoComplete="off"
+                  className="flex-1 min-w-[220px] bg-surface-2 border border-line rounded-xl px-3 py-2 font-body text-body-sm text-ink focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                />
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={() => void handleSaveBackendUrl()}
+                  className="px-4 py-2 rounded-full bg-secondary text-on-secondary font-label text-label-md hover:opacity-95 disabled:opacity-60 cursor-pointer ios-press"
+                >
+                  Save URL &amp; Sync
+                </button>
+                {backendServerUrl && (
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={() => void handleClearBackendUrl()}
+                    className="px-3.5 py-2 rounded-full bg-surface-2 border border-line text-ink-2 font-label text-label-sm hover:text-danger cursor-pointer ios-press"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <button

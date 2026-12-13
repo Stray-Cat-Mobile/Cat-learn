@@ -46,6 +46,11 @@ import {
   normalizeLevelMap,
   normalizeTrackLevel,
 } from '../utils/levelRoadmap';
+import {
+  buildApiUrl,
+  getStoredBackendUrl,
+  saveBackendUrl,
+} from '../utils/apiBase';
 import { triggerHaptic, type HapticStyle } from '../utils/haptics';
 import {
   applySrsReview,
@@ -376,6 +381,8 @@ interface AppContextValue {
   syncNow: () => Promise<boolean>;
   pullFromCloud: () => Promise<boolean>;
   pushToCloud: () => Promise<boolean>;
+  backendServerUrl: string;
+  setBackendServerUrl: (url: string) => string;
   geminiApiKey: string;
   setGeminiApiKey: (key: string) => void;
   geminiModel: string;
@@ -562,6 +569,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return Array.isArray(stored) && stored.length > 0 ? stored : [WELCOME_CHAT_MESSAGE];
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [backendServerUrl, setBackendServerUrlState] = useState<string>(() =>
+    getStoredBackendUrl()
+  );
+  const backendServerUrlRef = useRef<string>(backendServerUrl);
+  backendServerUrlRef.current = backendServerUrl;
 
   const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() =>
     readStringStorage('bunpro_ai_gemini_key', '')
@@ -947,7 +960,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const fetchCurriculum = useCallback(async () => {
     try {
-      const res = await fetch('/api/curriculum');
+      const res = await fetch(buildApiUrl('/api/curriculum', backendServerUrlRef.current));
       if (!res.ok) return;
       const json = (await res.json()) as unknown;
       const merged = mergeCurriculumBundle(json);
@@ -963,7 +976,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const fetchHealth = useCallback(async (): Promise<CloudHealthInfo | null> => {
     try {
-      const res = await fetch('/api/health');
+      const res = await fetch(buildApiUrl('/api/health', backendServerUrlRef.current));
       if (!res.ok) {
         const errInfo: CloudHealthInfo = {
           ok: false,
@@ -997,7 +1010,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (payload: ProgressBackupPayload): Promise<boolean> => {
       setSyncStatus('syncing');
       try {
-        const res = await fetch('/api/import', {
+        const res = await fetch(buildApiUrl('/api/import', backendServerUrlRef.current), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1046,7 +1059,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
     try {
-      const res = await fetch('/api/bootstrap', {
+      const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
         headers: { 'X-Profile-Id': PROFILE_ID },
       });
       const json = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
@@ -1100,7 +1113,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      const res = await fetch('/api/bootstrap', {
+      const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
         headers: { 'X-Profile-Id': PROFILE_ID },
       });
       const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
@@ -1163,7 +1176,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const pendingPush = readStringStorage('bunpro_pending_push_v1', 'false') === 'true';
       try {
-        const res = await fetch('/api/bootstrap', {
+        const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
           headers: { 'X-Profile-Id': PROFILE_ID },
         });
         if (cancelled) return;
@@ -1688,6 +1701,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     bumpStreakIfZero();
   }, [bumpStreakIfZero]);
 
+  const setBackendServerUrl = useCallback((url: string): string => {
+    const normalized = saveBackendUrl(url);
+    backendServerUrlRef.current = normalized;
+    setBackendServerUrlState(normalized);
+    return normalized;
+  }, []);
+
   const setGeminiApiKey = useCallback((key: string) => {
     setGeminiApiKeyState(key);
     writeStorage('bunpro_ai_gemini_key', key);
@@ -1959,6 +1979,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncNow,
         pullFromCloud,
         pushToCloud,
+        backendServerUrl,
+        setBackendServerUrl,
         geminiApiKey,
         setGeminiApiKey,
         geminiModel,
