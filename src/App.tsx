@@ -16,6 +16,7 @@ import { RoadmapView } from './views/RoadmapView';
 import { SavedGrammarView } from './views/SavedGrammarView';
 import { SettingsView } from './views/SettingsView';
 import { SrsSessionView } from './views/SrsSessionView';
+import { StagePracticeView } from './views/StagePracticeView';
 import { StatsView } from './views/StatsView';
 import { TestsView } from './views/TestsView';
 
@@ -46,6 +47,8 @@ function BunproRouter() {
         return <SettingsView />;
       case 'srs-session':
         return <SrsSessionView />;
+      case 'stage-practice':
+        return <StagePracticeView />;
       case 'flashcards':
         return <FlashcardsView />;
       case 'tests':

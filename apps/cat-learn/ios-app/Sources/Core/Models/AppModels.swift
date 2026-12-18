@@ -19,6 +19,7 @@ public enum RouteId: String, Codable, CaseIterable, Identifiable, Sendable {
     case profile
     case settings
     case srsSession = "srs-session"
+    case stagePractice = "stage-practice"
     case flashcards
     case tests
     case dailyNews = "daily-news"
@@ -61,6 +62,7 @@ public enum RouteId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .profile: return "Profile"
         case .settings: return "Settings"
         case .srsSession: return "SRS Session"
+        case .stagePractice: return "Stage Practice"
         case .flashcards: return "Flashcards"
         case .tests: return "Tests"
         case .dailyNews: return "Daily News"
@@ -1024,6 +1026,12 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
     public var reviewsCompletedToday: Int
     public var lastActiveDate: String
     public var isFreshStart: Bool
+    public var completedStages: [String: StageCompletionRecord]?
+    public var xpToday: Int?
+    public var dailyXpGoal: Int?
+    public var lastStreakDate: String?
+    public var longestStreak: Int?
+    public var streakFreezes: Int?
     public var createdAt: String
     public var updatedAt: String
 
@@ -1031,7 +1039,8 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
         case id, learnerName, activeTrack, currentLevelByTrack, darkMode, voicePreset
         case srsMultiplier, vacationMode, hapticsEnabled, translationLang, furiganaOn
         case dailyGoalMinutes, xpEarned, streakDays, reviewsCompletedToday, lastActiveDate
-        case isFreshStart, createdAt, updatedAt
+        case isFreshStart, completedStages, xpToday, dailyXpGoal, lastStreakDate, longestStreak, streakFreezes
+        case createdAt, updatedAt
     }
 
     public var summary: ProfileSummary {
@@ -1063,6 +1072,12 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
         reviewsCompletedToday: Int,
         lastActiveDate: String,
         isFreshStart: Bool,
+        completedStages: [String: StageCompletionRecord]? = nil,
+        xpToday: Int? = nil,
+        dailyXpGoal: Int? = nil,
+        lastStreakDate: String? = nil,
+        longestStreak: Int? = nil,
+        streakFreezes: Int? = nil,
         createdAt: String,
         updatedAt: String
     ) {
@@ -1083,6 +1098,12 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
         self.reviewsCompletedToday = reviewsCompletedToday
         self.lastActiveDate = lastActiveDate
         self.isFreshStart = isFreshStart
+        self.completedStages = completedStages
+        self.xpToday = xpToday
+        self.dailyXpGoal = dailyXpGoal
+        self.lastStreakDate = lastStreakDate
+        self.longestStreak = longestStreak
+        self.streakFreezes = streakFreezes
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -1112,6 +1133,12 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
         reviewsCompletedToday = (try? c.decodeIfPresent(Int.self, forKey: .reviewsCompletedToday)) ?? 0
         lastActiveDate = (try? c.decodeIfPresent(String.self, forKey: .lastActiveDate)) ?? ""
         isFreshStart = (try? c.decodeIfPresent(Bool.self, forKey: .isFreshStart)) ?? false
+        completedStages = try? c.decodeIfPresent([String: StageCompletionRecord].self, forKey: .completedStages)
+        xpToday = try? c.decodeIfPresent(Int.self, forKey: .xpToday)
+        dailyXpGoal = try? c.decodeIfPresent(Int.self, forKey: .dailyXpGoal)
+        lastStreakDate = try? c.decodeIfPresent(String.self, forKey: .lastStreakDate)
+        longestStreak = try? c.decodeIfPresent(Int.self, forKey: .longestStreak)
+        streakFreezes = try? c.decodeIfPresent(Int.self, forKey: .streakFreezes)
         createdAt = (try? c.decodeIfPresent(String.self, forKey: .createdAt)) ?? ""
         updatedAt = (try? c.decodeIfPresent(String.self, forKey: .updatedAt)) ?? ""
     }
@@ -1138,6 +1165,12 @@ public struct ProfileRecord: Identifiable, Codable, Equatable, Sendable {
         try c.encode(reviewsCompletedToday, forKey: .reviewsCompletedToday)
         try c.encode(lastActiveDate, forKey: .lastActiveDate)
         try c.encode(isFreshStart, forKey: .isFreshStart)
+        try c.encodeIfPresent(completedStages, forKey: .completedStages)
+        try c.encodeIfPresent(xpToday, forKey: .xpToday)
+        try c.encodeIfPresent(dailyXpGoal, forKey: .dailyXpGoal)
+        try c.encode(lastStreakDate, forKey: .lastStreakDate)
+        try c.encodeIfPresent(longestStreak, forKey: .longestStreak)
+        try c.encodeIfPresent(streakFreezes, forKey: .streakFreezes)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(updatedAt, forKey: .updatedAt)
     }
@@ -1434,6 +1467,283 @@ public struct LearnerLevelInfo: Equatable, Sendable {
     public let progressPct: Int
 }
 
+// MARK: - Duolingo Stage & Gamification Models (Port of src/types.ts L264-356)
+
+public enum StageExerciseKind: String, Codable, CaseIterable, Equatable, Sendable {
+    case meaningChoice = "meaning-choice"
+    case fillBlank = "fill-blank"
+    case sentenceBuild = "sentence-build"
+    case listenMatch = "listen-match"
+    case typeAnswer = "type-answer"
+}
+
+public struct StageExercise: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let kind: StageExerciseKind
+    public let grammarId: String
+    public let prompt: String
+    public let subtitle: String?
+    public let sentenceBefore: String?
+    public let sentenceAfter: String?
+    public let targetSpeech: String?
+    public let langCode: String
+    public let options: [String]?
+    public let wordBank: [String]?
+    public let correctAnswer: String
+    public let acceptedAnswers: [String]?
+    public let explanation: String
+    public let hint: String?
+
+    public init(
+        id: String,
+        kind: StageExerciseKind,
+        grammarId: String,
+        prompt: String,
+        subtitle: String? = nil,
+        sentenceBefore: String? = nil,
+        sentenceAfter: String? = nil,
+        targetSpeech: String? = nil,
+        langCode: String,
+        options: [String]? = nil,
+        wordBank: [String]? = nil,
+        correctAnswer: String,
+        acceptedAnswers: [String]? = nil,
+        explanation: String,
+        hint: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.grammarId = grammarId
+        self.prompt = prompt
+        self.subtitle = subtitle
+        self.sentenceBefore = sentenceBefore
+        self.sentenceAfter = sentenceAfter
+        self.targetSpeech = targetSpeech
+        self.langCode = langCode
+        self.options = options
+        self.wordBank = wordBank
+        self.correctAnswer = correctAnswer
+        self.acceptedAnswers = acceptedAnswers
+        self.explanation = explanation
+        self.hint = hint
+    }
+}
+
+public struct StageExerciseSummary: Codable, Equatable, Sendable {
+    public let grammarId: String
+    public let correct: Bool
+
+    public init(grammarId: String, correct: Bool) {
+        self.grammarId = grammarId
+        self.correct = correct
+    }
+}
+
+public struct LessonStage: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let track: TrackKey
+    public let level: String
+    public let order: Int
+    public let title: String
+    public let subtitle: String
+    public let grammarIds: [String]
+    public let isBoss: Bool
+    public let baseXp: Int
+    public let icon: String
+
+    public init(
+        id: String,
+        track: TrackKey,
+        level: String,
+        order: Int,
+        title: String,
+        subtitle: String,
+        grammarIds: [String],
+        isBoss: Bool,
+        baseXp: Int,
+        icon: String
+    ) {
+        self.id = id
+        self.track = track
+        self.level = level
+        self.order = order
+        self.title = title
+        self.subtitle = subtitle
+        self.grammarIds = grammarIds
+        self.isBoss = isBoss
+        self.baseXp = baseXp
+        self.icon = icon
+    }
+
+    public var sfSymbol: String {
+        switch icon {
+        case "emoji_events": return "trophy.fill"
+        case "auto_stories": return "book.fill"
+        case "translate": return "character.book.closed.fill"
+        case "forum": return "bubble.left.and.bubble.right.fill"
+        case "edit_note": return "pencil.and.outline"
+        case "psychology": return "brain.head.profile"
+        case "bolt": return "bolt.fill"
+        case "local_florist": return "leaf.fill"
+        default: return isBoss ? "trophy.fill" : "star.fill"
+        }
+    }
+}
+
+public struct LevelStageGroup: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { "\(track.rawValue)-\(level)" }
+    public let track: TrackKey
+    public let level: String
+    public let stages: [LessonStage]
+
+    enum CodingKeys: String, CodingKey {
+        case track, level, stages
+    }
+
+    public init(track: TrackKey, level: String, stages: [LessonStage]) {
+        self.track = track
+        self.level = level
+        self.stages = stages
+    }
+}
+
+public struct StageCompletionRecord: Codable, Equatable, Sendable {
+    public let stageId: String
+    public let track: TrackKey
+    public let level: String
+    public let stars: Int
+    public let bestAccuracy: Int
+    public let attempts: Int
+    public let xpEarned: Int
+    public let completedAt: String
+
+    public init(
+        stageId: String,
+        track: TrackKey,
+        level: String,
+        stars: Int,
+        bestAccuracy: Int,
+        attempts: Int,
+        xpEarned: Int,
+        completedAt: String
+    ) {
+        self.stageId = stageId
+        self.track = track
+        self.level = level
+        self.stars = stars
+        self.bestAccuracy = bestAccuracy
+        self.attempts = attempts
+        self.xpEarned = xpEarned
+        self.completedAt = completedAt
+    }
+}
+
+public struct StreakSnapshot: Codable, Equatable, Sendable {
+    public let streakDays: Int
+    public let longestStreak: Int
+    public let xpToday: Int
+    public let dailyXpGoal: Int
+    public let lastStreakDate: String?
+    public let streakFreezes: Int
+    public let completedToday: Bool
+    public let streakExtendedToday: Bool?
+    public let freezeUsed: Bool?
+
+    public init(
+        streakDays: Int,
+        longestStreak: Int,
+        xpToday: Int,
+        dailyXpGoal: Int,
+        lastStreakDate: String?,
+        streakFreezes: Int,
+        completedToday: Bool,
+        streakExtendedToday: Bool? = nil,
+        freezeUsed: Bool? = nil
+    ) {
+        self.streakDays = streakDays
+        self.longestStreak = longestStreak
+        self.xpToday = xpToday
+        self.dailyXpGoal = dailyXpGoal
+        self.lastStreakDate = lastStreakDate
+        self.streakFreezes = streakFreezes
+        self.completedToday = completedToday
+        self.streakExtendedToday = streakExtendedToday
+        self.freezeUsed = freezeUsed
+    }
+}
+
+public struct StageRewardResult: Codable, Equatable, Sendable {
+    public let passed: Bool
+    public let accuracyPct: Int
+    public let stars: Int
+    public let baseXp: Int
+    public let comboBonus: Int
+    public let accuracyBonus: Int
+    public let firstClearBonus: Int
+    public let totalXp: Int
+
+    public init(
+        passed: Bool,
+        accuracyPct: Int,
+        stars: Int,
+        baseXp: Int,
+        comboBonus: Int,
+        accuracyBonus: Int,
+        firstClearBonus: Int,
+        totalXp: Int
+    ) {
+        self.passed = passed
+        self.accuracyPct = accuracyPct
+        self.stars = stars
+        self.baseXp = baseXp
+        self.comboBonus = comboBonus
+        self.accuracyBonus = accuracyBonus
+        self.firstClearBonus = firstClearBonus
+        self.totalXp = totalXp
+    }
+}
+
+public struct StreakUpdateResult: Codable, Equatable, Sendable {
+    public let nextState: StreakSnapshot
+    public let streakExtendedToday: Bool
+    public let freezeUsed: Bool
+    public let dailyGoalJustReached: Bool
+
+    public init(
+        nextState: StreakSnapshot,
+        streakExtendedToday: Bool,
+        freezeUsed: Bool,
+        dailyGoalJustReached: Bool
+    ) {
+        self.nextState = nextState
+        self.streakExtendedToday = streakExtendedToday
+        self.freezeUsed = freezeUsed
+        self.dailyGoalJustReached = dailyGoalJustReached
+    }
+}
+
+public struct XPLevelInfo: Codable, Equatable, Sendable {
+    public let level: Int
+    public let title: String
+    public let xpIntoLevel: Int
+    public let xpForNextLevel: Int
+    public let progressPct: Int
+
+    public init(
+        level: Int,
+        title: String,
+        xpIntoLevel: Int,
+        xpForNextLevel: Int,
+        progressPct: Int
+    ) {
+        self.level = level
+        self.title = title
+        self.xpIntoLevel = xpIntoLevel
+        self.xpForNextLevel = xpForNextLevel
+        self.progressPct = progressPct
+    }
+}
+
 public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public let version: Int?
     public let exportedAt: String
@@ -1469,6 +1779,12 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public let hapticsEnabled: Bool?
     public let translationLang: TranslationLang?
     public let furiganaOn: Bool?
+    public let completedStages: [String: StageCompletionRecord]?
+    public let xpToday: Int?
+    public let dailyXpGoal: Int?
+    public let lastStreakDate: String?
+    public let longestStreak: Int?
+    public let streakFreezes: Int?
     public let profile: ProfileRecord?
 
     enum CodingKeys: String, CodingKey {
@@ -1477,7 +1793,9 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         case customNews, customQuizzes, customQuizSets, readNewsIds, quizAttempts, listeningProgress
         case practicedChars, practicedCharDetails, studyHistory, dailyCheckins, weeklyCheckins
         case notifications, chatMessages, streakDays, isFreshStart, darkMode, voicePreset
-        case vacationMode, hapticsEnabled, translationLang, furiganaOn, profile
+        case vacationMode, hapticsEnabled, translationLang, furiganaOn
+        case completedStages, xpToday, dailyXpGoal, lastStreakDate, longestStreak, streakFreezes
+        case profile
     }
 
     public init(
@@ -1515,6 +1833,12 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         hapticsEnabled: Bool? = nil,
         translationLang: TranslationLang? = nil,
         furiganaOn: Bool? = nil,
+        completedStages: [String: StageCompletionRecord]? = nil,
+        xpToday: Int? = nil,
+        dailyXpGoal: Int? = nil,
+        lastStreakDate: String? = nil,
+        longestStreak: Int? = nil,
+        streakFreezes: Int? = nil,
         profile: ProfileRecord? = nil
     ) {
         self.version = version
@@ -1551,6 +1875,12 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         self.hapticsEnabled = hapticsEnabled
         self.translationLang = translationLang
         self.furiganaOn = furiganaOn
+        self.completedStages = completedStages
+        self.xpToday = xpToday
+        self.dailyXpGoal = dailyXpGoal
+        self.lastStreakDate = lastStreakDate
+        self.longestStreak = longestStreak
+        self.streakFreezes = streakFreezes
         self.profile = profile
     }
 
@@ -1621,6 +1951,13 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         hapticsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)) ?? nestedProfile?.hapticsEnabled
         translationLang = (try? c.decodeIfPresent(TranslationLang.self, forKey: .translationLang)) ?? nestedProfile?.translationLang
         furiganaOn = (try? c.decodeIfPresent(Bool.self, forKey: .furiganaOn)) ?? nestedProfile?.furiganaOn
+        completedStages = (try? c.decodeIfPresent([String: StageCompletionRecord].self, forKey: .completedStages))
+            ?? nestedProfile?.completedStages
+        xpToday = (try? c.decodeIfPresent(Int.self, forKey: .xpToday)) ?? nestedProfile?.xpToday
+        dailyXpGoal = (try? c.decodeIfPresent(Int.self, forKey: .dailyXpGoal)) ?? nestedProfile?.dailyXpGoal
+        lastStreakDate = (try? c.decodeIfPresent(String.self, forKey: .lastStreakDate)) ?? nestedProfile?.lastStreakDate
+        longestStreak = (try? c.decodeIfPresent(Int.self, forKey: .longestStreak)) ?? nestedProfile?.longestStreak
+        streakFreezes = (try? c.decodeIfPresent(Int.self, forKey: .streakFreezes)) ?? nestedProfile?.streakFreezes
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1665,6 +2002,12 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         try c.encodeIfPresent(hapticsEnabled, forKey: .hapticsEnabled)
         try c.encodeIfPresent(translationLang, forKey: .translationLang)
         try c.encodeIfPresent(furiganaOn, forKey: .furiganaOn)
+        try c.encodeIfPresent(completedStages, forKey: .completedStages)
+        try c.encodeIfPresent(xpToday, forKey: .xpToday)
+        try c.encodeIfPresent(dailyXpGoal, forKey: .dailyXpGoal)
+        try c.encode(lastStreakDate, forKey: .lastStreakDate)
+        try c.encodeIfPresent(longestStreak, forKey: .longestStreak)
+        try c.encodeIfPresent(streakFreezes, forKey: .streakFreezes)
         try c.encodeIfPresent(profile, forKey: .profile)
     }
 }

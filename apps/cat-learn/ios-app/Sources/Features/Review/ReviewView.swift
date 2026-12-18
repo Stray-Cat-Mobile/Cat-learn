@@ -119,6 +119,7 @@ public struct ReviewView: View {
         ScrollView {
             VStack(spacing: 22) {
                 TrackSwitcherView(store: store, palette: palette)
+                streakXpHudStrip
 
                 if store.vacationMode {
                     vacationBanner
@@ -142,6 +143,63 @@ public struct ReviewView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    private var streakXpHudStrip: some View {
+        let rank = store.xpLevelInfo
+        return Button {
+            store.navigate(to: .roadmap)
+        } label: {
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(store.streakDays > 0 ? Color(hex: "#F97316") : palette.ink2)
+                    Text("\(store.streakDays)d")
+                        .font(CatFont.labelMd)
+                        .monospacedDigit()
+                        .foregroundColor(palette.ink)
+                    if store.streakFreezes > 0 {
+                        Image(systemName: "snowflake")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(Color(hex: "#0284C7"))
+                        Text("\(store.streakFreezes)")
+                            .font(.system(size: 10, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundColor(Color(hex: "#0284C7"))
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(palette.surface2))
+
+                HStack(spacing: 4) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Color(hex: "#EAB308"))
+                    Text("\(store.xpToday)/\(store.dailyXpGoal) XP")
+                        .font(CatFont.labelSm)
+                        .monospacedDigit()
+                        .foregroundColor(palette.ink)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(palette.surface2))
+
+                Spacer(minLength: 2)
+
+                Text("Lv.\(rank.level) \(rank.title)")
+                    .font(CatFont.labelSm)
+                    .foregroundColor(palette.onPrimarySoft)
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(palette.primarySoft))
+            }
+            .catCard(palette: palette, cornerRadius: 18, padding: 10)
+        }
+        .buttonStyle(PressScaleButtonStyle())
     }
 
     private var roadmapBannerCard: some View {

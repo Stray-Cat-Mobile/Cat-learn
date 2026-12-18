@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { MainAppBar } from '../components/AppBar';
 import { IosSheet } from '../components/IosSheet';
-import { useApp } from '../context/AppContext';
+import { getTodayWeekdayIndex, useApp } from '../context/AppContext';
 import type { TrackKey } from '../types';
-import { calculateLearnerLevel, calculateRetentionBreakdown } from '../utils/srsEngine';
+import { calculateXpLevelInfo } from '../utils/gamificationEngine';
+import { calculateRetentionBreakdown } from '../utils/srsEngine';
 
 const TRACK_LIST: TrackKey[] = ['jlpt', 'toeic', 'hsk', 'topik'];
 const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const GOAL_OPTIONS = [10, 20, 30, 45];
+const DAILY_XP_OPTIONS = [30, 50, 100, 150];
 
 export function ProfileView() {
   const {
@@ -22,6 +24,13 @@ export function ProfileView() {
     setLearnerName,
     dailyGoalMinutes,
     setDailyGoalMinutes,
+    dailyXpGoal,
+    setDailyXpGoal,
+    xpToday,
+    longestStreak,
+    streakFreezes,
+    streakCompletedToday,
+    completedStages,
     weeklyCheckins,
     toggleTodayCheckin,
     studyHistory,
@@ -31,17 +40,24 @@ export function ProfileView() {
     showToast,
     isFreshStart,
     streakDays,
-    reviewsCompletedToday,
     customNews,
   } = useApp();
 
   const meta = curriculum.trackMeta[activeTrack];
-  const levelInfo = calculateLearnerLevel(xpEarned);
+  const levelInfo = calculateXpLevelInfo(xpEarned);
   const trackGrammar = grammarPoints.filter(
     (g) => g.track === activeTrack && isGrammarUnlocked(g)
   );
   const breakdown = calculateRetentionBreakdown(trackGrammar);
-  const pendingCount = breakdown.pendingCount;
+  const todayIdx = getTodayWeekdayIndex();
+
+  const safeDailyGoal = Math.max(10, dailyXpGoal);
+  const dailyXpPct = Math.min(100, Math.round((xpToday / safeDailyGoal) * 100));
+  const dailyGoalHit = xpToday >= safeDailyGoal;
+  const completedStageRecords = Object.values(completedStages).filter((r) => r.stars >= 1);
+  const stagesCleared = completedStageRecords.length;
+  const totalStageStars = completedStageRecords.reduce((sum, r) => sum + r.stars, 0);
+  const bestStreak = Math.max(longestStreak, streakDays);
 
   const [avatarError, setAvatarError] = useState(false);
   const [showAllMilestones, setShowAllMilestones] = useState(false);
@@ -93,8 +109,8 @@ export function ProfileView() {
                         <span className="font-label text-label-md bg-primary-soft text-on-primary-soft px-3 py-0.5 rounded-full w-fit">
                           {currentTrackLevel}
                         </span>
-                        <span className="font-label text-label-sm text-ink-2 tabular-nums">
-                          Lvl {levelInfo.level} · {xpEarned} XP
+                        <span className="font-label text-label-sm text-primary font-bold tabular-nums">
+                          Lv.{levelInfo.level} · {levelInfo.title}
                         </span>
                       </div>
                     </div>
@@ -116,7 +132,9 @@ export function ProfileView() {
                 {/* XP Level Progress */}
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between font-label text-label-sm text-ink-2 tabular-nums">
-                    <span>Level {levelInfo.level}</span>
+                    <span>
+                      Lv.{levelInfo.level} · {levelInfo.title} ({xpEarned.toLocaleString()} XP)
+                    </span>
                     <span>
                       {levelInfo.xpIntoLevel} / {levelInfo.xpForNextLevel} XP
                     </span>
@@ -129,16 +147,42 @@ export function ProfileView() {
                   </div>
                 </div>
 
+                {/* Daily XP Bar */}
+                <div className="bg-surface-2/80 rounded-2xl p-3 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between font-label text-label-sm tabular-nums">
+                    <span className={dailyGoalHit ? 'text-success font-bold' : 'text-ink-2'}>
+                      {dailyGoalHit ? '✨ Daily XP Goal Hit!' : '⚡ Today’s XP Goal'}
+                    </span>
+                    <span className="text-ink font-bold">
+                      {xpToday} / {safeDailyGoal} XP
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-surface rounded-full overflow-hidden border border-line/60">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        dailyGoalHit ? 'bg-success' : 'bg-primary'
+                      }`}
+                      style={{ width: `${dailyXpPct}%` }}
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-3 gap-2 pt-3 border-t border-line">
                   <div className="flex flex-col gap-0.5">
                     <span className="font-headline text-headline-sm text-ink tabular-nums">
-                      {pendingCount}
+                      {stagesCleared}
                     </span>
-                    <span className="font-label text-label-sm text-ink-2">Reviews</span>
+                    <span className="font-label text-label-sm text-ink-2">
+                      Stages ({totalStageStars}★)
+                    </span>
                   </div>
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-headline text-headline-sm text-ink tabular-nums">{streakDays}</span>
-                    <span className="font-label text-label-sm text-ink-2">Streak</span>
+                    <span className="font-headline text-headline-sm text-ink tabular-nums">
+                      🔥 {streakDays}d
+                    </span>
+                    <span className="font-label text-label-sm text-ink-2">
+                      Best {bestStreak}d · ❄️{streakFreezes}
+                    </span>
                   </div>
                   <div className="flex flex-col gap-0.5">
                     <span className="font-headline text-headline-sm text-primary tabular-nums">
@@ -218,7 +262,7 @@ export function ProfileView() {
                 <div className="grid grid-cols-7 gap-1 pt-1">
                   {DAY_LABELS.map((label, i) => {
                     const done = weeklyCheckins[i];
-                    const isToday = i === 3;
+                    const isToday = i === todayIdx;
                     if (isToday) {
                       return (
                         <button
@@ -261,14 +305,20 @@ export function ProfileView() {
             <section aria-label="Study metrics">
               <div className="bg-surface border border-line rounded-3xl grid grid-cols-3 divide-x divide-line shadow-sm">
                 <div className="p-3 flex flex-col gap-0.5">
-                  <span className="font-label text-label-sm text-ink-2">Reviews Due</span>
+                  <span className="font-label text-label-sm text-ink-2">Daily XP</span>
                   <span className="font-headline text-headline-sm text-ink tabular-nums">
-                    {pendingCount}
+                    {xpToday}/{safeDailyGoal}
                   </span>
-                  <span className="font-label text-label-sm text-primary tabular-nums">
-                    {isFreshStart ? `${reviewsCompletedToday} done today` : '+14 vs yesterday'}
+                  <span
+                    className={`font-label text-label-sm tabular-nums ${
+                      dailyGoalHit ? 'text-success' : 'text-primary'
+                    }`}
+                  >
+                    {dailyGoalHit ? 'Goal hit! ✨' : `${dailyXpPct}% today`}
                   </span>
-                  <span className="font-body text-body-sm text-ink-2">of 150 daily</span>
+                  <span className="font-body text-body-sm text-ink-2">
+                    {xpEarned.toLocaleString()} total XP
+                  </span>
                 </div>
                 <div className="p-3 flex flex-col gap-0.5">
                   <span className="font-label text-label-sm text-ink-2">Study Streak</span>
@@ -276,19 +326,23 @@ export function ProfileView() {
                     {streakDays} {streakDays === 1 ? 'day' : 'days'}
                   </span>
                   <span className="font-label text-label-sm text-success tabular-nums">
-                    {isFreshStart ? (streakDays === 0 ? 'Start today' : 'Active streak') : '+1 vs last week'}
+                    Best: {bestStreak}d
                   </span>
-                  <span className="font-body text-body-sm text-ink-2">of 30 days</span>
+                  <span className="font-body text-body-sm text-ink-2">
+                    ❄️ {streakFreezes} {streakFreezes === 1 ? 'freeze' : 'freezes'}
+                  </span>
                 </div>
                 <div className="p-3 flex flex-col gap-0.5">
-                  <span className="font-label text-label-sm text-ink-2">Retention Rate</span>
+                  <span className="font-label text-label-sm text-ink-2">Stages Cleared</span>
                   <span className="font-headline text-headline-sm text-ink tabular-nums">
-                    {breakdown.retentionPct.toFixed(1)}%
+                    {stagesCleared}
                   </span>
-                  <span className="font-label text-label-sm text-success tabular-nums">
-                    {isFreshStart ? 'Fresh baseline' : '+2.1% vs last mo'}
+                  <span className="font-label text-label-sm text-amber-600 dark:text-amber-400 tabular-nums">
+                    ★ {totalStageStars} stars
                   </span>
-                  <span className="font-body text-body-sm text-ink-2">of 90.0%</span>
+                  <span className="font-body text-body-sm text-ink-2">
+                    {breakdown.retentionPct.toFixed(1)}% retention
+                  </span>
                 </div>
               </div>
             </section>
@@ -318,9 +372,11 @@ export function ProfileView() {
                       <span className="material-symbols-outlined text-[20px]" aria-hidden="true">emoji_events</span>
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="font-title text-title-md text-ink">{currentTrackLevel} Grammar Mastery</span>
+                      <span className="font-title text-title-md text-ink">
+                        Stages &amp; {currentTrackLevel} Mastery
+                      </span>
                       <span className="font-body text-body-sm text-ink-2">
-                        {breakdown.masteredCount} of {trackGrammar.length} mastered
+                        {stagesCleared} stages cleared (★ {totalStageStars}) · {breakdown.masteredCount}/{trackGrammar.length} mastered
                       </span>
                     </div>
                   </div>
@@ -338,7 +394,9 @@ export function ProfileView() {
                       <span className="font-title text-title-md text-ink">
                         {streakDays}-Day Bunpro Streak
                       </span>
-                      <span className="font-body text-body-sm text-ink-2">Consistent daily reviews</span>
+                      <span className="font-body text-body-sm text-ink-2">
+                        Best: {bestStreak}d · {streakFreezes} freezes · {streakCompletedToday ? 'Done today ✓' : 'Study today'}
+                      </span>
                     </div>
                   </div>
                   <span className="font-label text-label-md text-ink tabular-nums shrink-0">{streakDays}d</span>
@@ -350,12 +408,16 @@ export function ProfileView() {
                       <span className="material-symbols-outlined text-[20px]" aria-hidden="true">workspace_premium</span>
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="font-title text-title-md text-ink">Bunpro Learner Rank</span>
-                      <span className="font-body text-body-sm text-ink-2">XP milestone badge</span>
+                      <span className="font-title text-title-md text-ink">
+                        {levelInfo.title}
+                      </span>
+                      <span className="font-body text-body-sm text-ink-2">
+                        Sakura rank · {xpEarned.toLocaleString()} XP total
+                      </span>
                     </div>
                   </div>
                   <span className="font-label text-label-md text-ink tabular-nums shrink-0">
-                    Lvl {levelInfo.level}
+                    Lv.{levelInfo.level}
                   </span>
                 </li>
 
@@ -437,7 +499,7 @@ export function ProfileView() {
               ) : (
                 <div className="bg-surface border border-line rounded-3xl p-6 text-center shadow-sm">
                   <p className="font-body text-body-md text-ink-2">
-                    No study history yet. Start an SRS review or mini test to log activity!
+                    No study history yet. Play a stage on your Roadmap or start an SRS review!
                   </p>
                 </div>
               )}
@@ -456,6 +518,12 @@ export function ProfileView() {
                   <dd className="font-title text-title-md text-ink">{currentTrackLevel}</dd>
                 </div>
                 <div className="p-4 flex items-center justify-between gap-3">
+                  <dt className="font-body text-body-md text-ink-2">Daily XP Goal</dt>
+                  <dd className="font-title text-title-md text-ink tabular-nums">
+                    {safeDailyGoal} XP / day
+                  </dd>
+                </div>
+                <div className="p-4 flex items-center justify-between gap-3">
                   <dt className="font-body text-body-md text-ink-2">SRS Interval</dt>
                   <dd className="font-title text-title-md text-ink">Standard ({srsMultiplier})</dd>
                 </div>
@@ -470,7 +538,7 @@ export function ProfileView() {
         open={editSheetOpen}
         onClose={() => setEditSheetOpen(false)}
         title="Edit Learner Profile"
-        subtitle="Personalize your study goal"
+        subtitle="Personalize your study & XP goals"
       >
         <form onSubmit={handleSaveProfile} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
@@ -487,7 +555,27 @@ export function ProfileView() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="font-label text-label-sm text-ink-2">Daily Goal</span>
+            <span className="font-label text-label-sm text-ink-2">Daily XP Goal</span>
+            <div className="grid grid-cols-4 gap-2">
+              {DAILY_XP_OPTIONS.map((xpGoal) => (
+                <button
+                  key={xpGoal}
+                  type="button"
+                  onClick={() => setDailyXpGoal(xpGoal)}
+                  className={`py-2.5 rounded-2xl border font-label text-label-md tabular-nums cursor-pointer ios-press ${
+                    dailyXpGoal === xpGoal
+                      ? 'bg-primary text-on-primary border-primary'
+                      : 'bg-surface-2 text-ink border-line hover:border-primary'
+                  }`}
+                >
+                  {xpGoal} XP
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="font-label text-label-sm text-ink-2">Daily Time Goal</span>
             <div className="grid grid-cols-4 gap-2">
               {GOAL_OPTIONS.map((mins) => (
                 <button

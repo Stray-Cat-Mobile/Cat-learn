@@ -477,7 +477,7 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(snap.profile.learnerName, "Hana")
         XCTAssertEqual(snap.profile.activeTrack, .hsk)
         XCTAssertEqual(snap.profile.dailyGoalMinutes, 35)
-        XCTAssertEqual(snap.grammarProgress["hsk-budan"]?.srsStageNum, 6)
+        XCTAssertEqual(snap.grammarProgress["hsk-budan"]?.srsStageNum, 2)
         XCTAssertTrue(snap.readNewsIds.contains("news-hsk-1"))
         XCTAssertEqual(snap.quizBestScores["hsk:daily"]?.bestPct, 100)
         XCTAssertEqual(snap.practicedCharDetails.first?.charKey, "hsk:把")
@@ -641,7 +641,7 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(store.customFlashcards.count, 1)
 
         let updated = store.recordSRSReview(grammarId: "jlpt-zaru", rating: .good)
-        XCTAssertEqual(updated?.srsStageNum, 5)
+        XCTAssertEqual(updated?.srsStageNum, 2)
         XCTAssertTrue(store.exportProgressJSON().contains("\"learnerName\""))
 
         store.geminiAPIKey = "AIza-test-key"
@@ -826,7 +826,7 @@ final class CatLearnParityTests: XCTestCase {
 
         // 1. recordSRSReview updates progress, due list, stats, XP, and reviews count
         let srsResult = store.recordSRSReview(grammarId: "jlpt-zaru", rating: .good)
-        XCTAssertEqual(srsResult?.srsStageNum, 5)
+        XCTAssertEqual(srsResult?.srsStageNum, 2)
         XCTAssertEqual(store.xpEarned, startXP + 15)
         XCTAssertEqual(store.reviewsCompletedToday, startReviews + 1)
         XCTAssertFalse(store.dueGrammarPoints(for: .jlpt).contains { $0.id == "jlpt-zaru" })
@@ -1062,7 +1062,7 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertTrue(dest.darkMode)
         XCTAssertEqual(dest.dailyGoalMinutes, 40)
         XCTAssertEqual(dest.xpEarned, source.xpEarned)
-        XCTAssertEqual(dest.grammarProgress["topik-barame"]?.srsStageNum, 5)
+        XCTAssertEqual(dest.grammarProgress["topik-barame"]?.srsStageNum, 3)
         XCTAssertTrue(dest.savedGrammarIds.contains("topik-ppunman"))
         XCTAssertEqual(dest.customFlashcards.count, 1)
         XCTAssertEqual(dest.customFlashcards.first?.pattern, "-기 마련이다")
@@ -1492,5 +1492,737 @@ final class CatLearnParityTests: XCTestCase {
 
         store.updateHealthResult(health)
         XCTAssertTrue(store.serverGeminiConfigured)
+    }
+
+    // MARK: - Duolingo Stage Engine, Calendar Streak & Backup Parity
+
+    func testGamificationStageGenerationAcrossAllFourTracks() {
+        let curriculum = StageCurriculumInput(
+            grammarPoints: TracksData.grammarPoints,
+            srsItemsByTrack: TracksData.srsItemsByTrack,
+            flashcardsByTrack: TracksData.flashcardsByTrack,
+            quizzesByTrack: TracksData.quizzesByTrack,
+            trackMeta: TracksData.trackMeta
+        )
+
+        var totalStages = 0
+        for track in TrackKey.allCases {
+            let groups = GamificationEngine.buildAllStagesForTrack(
+                track: track,
+                grammarPoints: TracksData.grammarPoints
+            )
+            XCTAssertEqual(groups.map(\.level), TrackRoadmap.getTrackLevels(track))
+
+            for group in groups {
+                XCTAssertGreaterThanOrEqual(group.stages.count, 2, "\(track.rawValue) \(group.level) must have stages + boss")
+                let regularStages = Array(group.stages.dropLast())
+                guard let bossStage = group.stages.last else {
+                    XCTFail("Missing boss stage")
+                    continue
+                }
+
+                for (idx, stage) in regularStages.enumerated() {
+                    XCTAssertEqual(stage.order, idx + 1)
+                    XCTAssertFalse(stage.isBoss)
+                    XCTAssertEqual(stage.baseXp, 25)
+                    XCTAssertEqual(stage.grammarIds.count, 1)
+                    XCTAssertEqual(stage.id, "stage-\(stage.grammarIds[0])")
+                }
+
+                XCTAssertTrue(bossStage.isBoss)
+                XCTAssertEqual(bossStage.baseXp, 50)
+                XCTAssertEqual(bossStage.order, regularStages.count + 1)
+                let expectedSlug = GamificationEngine.slugifyStageLevel(track: track, level: group.level)
+                XCTAssertEqual(bossStage.id, "stage-boss-\(track.rawValue)-\(expectedSlug)")
+                XCTAssertEqual(bossStage.grammarIds.count, regularStages.count)
+
+                for stage in group.stages {
+                    totalStages += 1
+                    let exercises = GamificationEngine.buildExercisesForStage(stage: stage, curriculum: curriculum)
+                    let repeated = GamificationEngine.buildExercisesForStage(stage: stage, curriculum: curriculum)
+                    XCTAssertEqual(exercises, repeated, "Exercises must be deterministic for \(stage.id)")
+
+                    if stage.isBoss {
+                        XCTAssertTrue(exercises.count >= 5 && exercises.count <= 6)
+                    } else {
+                        XCTAssertEqual(exercises.count, 5)
+                        let kinds = Set(exercises.map(\.kind))
+                        XCTAssertEqual(kinds.count, 5, "Regular stage \(stage.id) should cover all 5 exercise kinds")
+                    }
+
+                    for ex in exercises {
+                        XCTAssertFalse(ex.correctAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        XCTAssertFalse(ex.explanation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: ex, userAnswer: ex.correctAnswer))
+                        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: ex, userAnswer: "__definitely_wrong__"))
+
+                        if ex.kind == .meaningChoice || ex.kind == .fillBlank || ex.kind == .listenMatch {
+                            let opts = ex.options ?? []
+                            XCTAssertEqual(opts.count, 4, "\(ex.id) must have 4 options")
+                            XCTAssertEqual(Set(opts).count, 4, "\(ex.id) options must be unique")
+                            XCTAssertTrue(opts.contains(ex.correctAnswer), "\(ex.id) options must include correctAnswer")
+                        }
+
+                        if ex.kind == .fillBlank {
+                            let before = (ex.sentenceBefore ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            let after = (ex.sentenceAfter ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            XCTAssertTrue(!before.isEmpty || !after.isEmpty, "\(ex.id) fill-blank must include sentence context")
+                        }
+
+                        if ex.kind == .sentenceBuild {
+                            let bank = ex.wordBank ?? []
+                            XCTAssertTrue(bank.count >= 4 && bank.count <= 7, "\(ex.id) wordBank count \(bank.count)")
+                            let ordered = GamificationEngine.tokenizeSentenceForWordBank(ex.correctAnswer, langCode: ex.langCode)
+                            XCTAssertEqual(
+                                GamificationEngine.joinWordBankTokens(ordered, langCode: ex.langCode),
+                                ex.correctAnswer
+                            )
+                            XCTAssertEqual(bank.sorted(), ordered.sorted())
+                            XCTAssertNotEqual(bank, ordered)
+                        }
+
+                        if ex.kind == .typeAnswer {
+                            XCTAssertFalse((ex.acceptedAnswers ?? []).isEmpty)
+                            XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: ex, userAnswer: "  \(ex.correctAnswer)  "))
+                        }
+                    }
+                }
+            }
+        }
+
+        XCTAssertGreaterThanOrEqual(totalStages, 74)
+        XCTAssertEqual(GamificationEngine.findStageById("stage-boss-jlpt-n5", grammarPoints: TracksData.grammarPoints)?.isBoss, true)
+        XCTAssertEqual(GamificationEngine.findStageById("stage-boss-topik-i-1-2", grammarPoints: TracksData.grammarPoints)?.level, "TOPIK I (1-2)")
+    }
+
+    func testSequentialStageLockingAndUnlocking() {
+        let n5Stages = GamificationEngine.buildStagesForLevel(track: .jlpt, level: "JLPT N5", grammarPoints: TracksData.grammarPoints)
+        let n4Stages = GamificationEngine.buildStagesForLevel(track: .jlpt, level: "JLPT N4", grammarPoints: TracksData.grammarPoints)
+        XCTAssertEqual(n5Stages.count, 4)
+
+        var completed: [String: StageCompletionRecord] = [:]
+
+        XCTAssertTrue(GamificationEngine.isStageUnlocked(stage: n5Stages[0], levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5"))
+        XCTAssertFalse(GamificationEngine.isStageUnlocked(stage: n5Stages[1], levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5"))
+        XCTAssertFalse(GamificationEngine.isStageUnlocked(stage: n5Stages[2], levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5"))
+        XCTAssertFalse(GamificationEngine.isStageUnlocked(stage: n5Stages[3], levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5"))
+        XCTAssertEqual(GamificationEngine.findNextPlayableStage(levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5")?.id, n5Stages[0].id)
+
+        // Higher level locked even for stage 1
+        XCTAssertFalse(GamificationEngine.isStageUnlocked(stage: n4Stages[0], levelStages: n4Stages, completedStages: completed, currentTrackLevel: "JLPT N5"))
+
+        // Clear Stage 1 -> unlocks Stage 2 only
+        completed[n5Stages[0].id] = StageCompletionRecord(
+            stageId: n5Stages[0].id, track: .jlpt, level: "JLPT N5",
+            stars: 2, bestAccuracy: 80, attempts: 1, xpEarned: 45, completedAt: "2026-12-13T08:00:00.000Z"
+        )
+        XCTAssertTrue(GamificationEngine.isStageUnlocked(stage: n5Stages[1], levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5"))
+        XCTAssertFalse(GamificationEngine.isStageUnlocked(stage: n5Stages[2], levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5"))
+        XCTAssertEqual(GamificationEngine.findNextPlayableStage(levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5")?.id, n5Stages[1].id)
+
+        // Clear Stages 2 and 3 -> unlocks Boss
+        for st in [n5Stages[1], n5Stages[2]] {
+            completed[st.id] = StageCompletionRecord(
+                stageId: st.id, track: .jlpt, level: "JLPT N5",
+                stars: 3, bestAccuracy: 100, attempts: 1, xpEarned: 60, completedAt: "2026-12-13T08:10:00.000Z"
+            )
+        }
+        XCTAssertTrue(GamificationEngine.isStageUnlocked(stage: n5Stages[3], levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5"))
+        XCTAssertEqual(GamificationEngine.findNextPlayableStage(levelStages: n5Stages, completedStages: completed, currentTrackLevel: "JLPT N5")?.id, n5Stages[3].id)
+
+        // Advancing level unlocks N4 Stage 1
+        XCTAssertTrue(GamificationEngine.isStageUnlocked(stage: n4Stages[0], levelStages: n4Stages, completedStages: completed, currentTrackLevel: "JLPT N4"))
+        XCTAssertFalse(GamificationEngine.isStageUnlocked(stage: n4Stages[1], levelStages: n4Stages, completedStages: completed, currentTrackLevel: "JLPT N4"))
+    }
+
+    func testCalculateStageRewardStarAndXpMath() {
+        let perfect = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: 25, correctCount: 5, totalCount: 5, maxCombo: 5, heartsLeft: 5, isFirstClear: true, isBoss: false)
+        )
+        XCTAssertTrue(perfect.passed)
+        XCTAssertEqual(perfect.accuracyPct, 100)
+        XCTAssertEqual(perfect.stars, 3)
+        XCTAssertEqual(perfect.comboBonus, 12)
+        XCTAssertEqual(perfect.accuracyBonus, 15)
+        XCTAssertEqual(perfect.firstClearBonus, 15)
+        XCTAssertEqual(perfect.totalXp, 67)
+
+        let twoStar = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: 25, correctCount: 4, totalCount: 5, maxCombo: 3, heartsLeft: 4, isFirstClear: false, isBoss: false)
+        )
+        XCTAssertTrue(twoStar.passed)
+        XCTAssertEqual(twoStar.stars, 2)
+        XCTAssertEqual(twoStar.totalXp, 39)
+
+        let oneStar = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: 25, correctCount: 3, totalCount: 5, maxCombo: 2, heartsLeft: 3, isFirstClear: true, isBoss: false)
+        )
+        XCTAssertTrue(oneStar.passed)
+        XCTAssertEqual(oneStar.stars, 1)
+        XCTAssertEqual(oneStar.totalXp, 43)
+
+        let bossClear = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: 50, correctCount: 6, totalCount: 6, maxCombo: 6, heartsLeft: 5, isFirstClear: true, isBoss: true)
+        )
+        XCTAssertTrue(bossClear.passed)
+        XCTAssertEqual(bossClear.stars, 3)
+        XCTAssertEqual(bossClear.firstClearBonus, 30)
+        XCTAssertEqual(bossClear.totalXp, 110)
+
+        let zeroHearts = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: 25, correctCount: 5, totalCount: 5, maxCombo: 5, heartsLeft: 0, isFirstClear: true, isBoss: false)
+        )
+        XCTAssertFalse(zeroHearts.passed)
+        XCTAssertEqual(zeroHearts.stars, 0)
+        XCTAssertEqual(zeroHearts.totalXp, 0)
+
+        let lowAcc = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: 25, correctCount: 2, totalCount: 5, maxCombo: 1, heartsLeft: 2, isFirstClear: true, isBoss: false)
+        )
+        XCTAssertFalse(lowAcc.passed)
+        XCTAssertEqual(lowAcc.stars, 0)
+        XCTAssertEqual(lowAcc.totalXp, 0)
+    }
+
+    func testCalendarStreakFreezeVacationAndXpRankMath() {
+        XCTAssertEqual(GamificationEngine.diffCalendarDays(from: "2026-12-12", to: "2026-12-13"), 1)
+        XCTAssertEqual(GamificationEngine.diffCalendarDays(from: "2026-12-31", to: "2027-01-01"), 1)
+
+        let first = GamificationEngine.applyDailyActivity(
+            state: StreakStateInput(streakDays: 0, longestStreak: 0, xpToday: 0, dailyXpGoal: 50, lastStreakDate: nil, streakFreezes: 2),
+            gainedXp: 30,
+            todayIso: "2026-12-10",
+            vacationMode: false
+        )
+        XCTAssertEqual(first.nextState.streakDays, 1)
+        XCTAssertEqual(first.nextState.longestStreak, 1)
+        XCTAssertEqual(first.nextState.xpToday, 30)
+        XCTAssertTrue(first.streakExtendedToday)
+        XCTAssertFalse(first.dailyGoalJustReached)
+
+        // Same-day XP accumulates without double incrementing streak
+        let sameDay = GamificationEngine.applyDailyActivity(
+            state: StreakStateInput(from: first.nextState),
+            gainedXp: 25,
+            todayIso: "2026-12-10",
+            vacationMode: false
+        )
+        XCTAssertEqual(sameDay.nextState.streakDays, 1)
+        XCTAssertEqual(sameDay.nextState.xpToday, 55)
+        XCTAssertFalse(sameDay.streakExtendedToday)
+        XCTAssertTrue(sameDay.dailyGoalJustReached)
+
+        // Next day launch resets xpToday, activity increments streak to 2
+        let nextLaunch = GamificationEngine.reconcileStreakOnLaunch(
+            state: StreakStateInput(from: sameDay.nextState),
+            todayIso: "2026-12-11",
+            vacationMode: false
+        )
+        XCTAssertEqual(nextLaunch.xpToday, 0)
+        XCTAssertEqual(nextLaunch.streakDays, 1)
+
+        let nextDay = GamificationEngine.applyDailyActivity(
+            state: StreakStateInput(from: nextLaunch),
+            gainedXp: 40,
+            todayIso: "2026-12-11",
+            vacationMode: false
+        )
+        XCTAssertEqual(nextDay.nextState.streakDays, 2)
+        XCTAssertEqual(nextDay.nextState.longestStreak, 2)
+
+        // 1-day gap consumes 1 freeze on activity
+        let gapLaunch = GamificationEngine.reconcileStreakOnLaunch(
+            state: StreakStateInput(from: nextDay.nextState),
+            todayIso: "2026-12-13",
+            vacationMode: false
+        )
+        XCTAssertEqual(gapLaunch.streakDays, 2)
+        XCTAssertEqual(gapLaunch.streakFreezes, 2)
+
+        let recovered = GamificationEngine.applyDailyActivity(
+            state: StreakStateInput(from: gapLaunch),
+            gainedXp: 50,
+            todayIso: "2026-12-13",
+            vacationMode: false
+        )
+        XCTAssertEqual(recovered.nextState.streakDays, 3)
+        XCTAssertEqual(recovered.nextState.streakFreezes, 1)
+        XCTAssertTrue(recovered.freezeUsed)
+
+        // 3-day gap resets streak to 0 on launch and 1 on next activity
+        let brokenLaunch = GamificationEngine.reconcileStreakOnLaunch(
+            state: StreakStateInput(from: recovered.nextState),
+            todayIso: "2026-12-17",
+            vacationMode: false
+        )
+        XCTAssertEqual(brokenLaunch.streakDays, 0)
+        XCTAssertEqual(brokenLaunch.longestStreak, 3)
+
+        let restarted = GamificationEngine.applyDailyActivity(
+            state: StreakStateInput(from: brokenLaunch),
+            gainedXp: 25,
+            todayIso: "2026-12-17",
+            vacationMode: false
+        )
+        XCTAssertEqual(restarted.nextState.streakDays, 1)
+        XCTAssertEqual(restarted.nextState.longestStreak, 3)
+
+        // Vacation mode protects across 10-day gap without consuming a freeze
+        let vacLaunch = GamificationEngine.reconcileStreakOnLaunch(
+            state: StreakStateInput(from: recovered.nextState),
+            todayIso: "2026-12-23",
+            vacationMode: true
+        )
+        XCTAssertEqual(vacLaunch.streakDays, 3)
+        XCTAssertEqual(vacLaunch.streakFreezes, 1)
+
+        // Sakura XP rank titles
+        let lv1 = GamificationEngine.calculateXpLevelInfo(totalXp: 0)
+        XCTAssertEqual(lv1.level, 1)
+        XCTAssertEqual(lv1.title, "Sakura Seed")
+        let lv2 = GamificationEngine.calculateXpLevelInfo(totalXp: 225)
+        XCTAssertEqual(lv2.level, 2)
+        XCTAssertEqual(lv2.title, "Petal Reader")
+        XCTAssertEqual(lv2.progressPct, 50)
+    }
+
+    func testGamificationBackupPayloadJSONRoundTripAndBossAutoLevelUp() throws {
+        let env1 = makeTempDBEnvironment(prefix: "gamification-roundtrip-1")
+        let env2 = makeTempDBEnvironment(prefix: "gamification-roundtrip-2")
+        defer {
+            cleanupTempDBEnvironment(tempDir: env1.tempDir, suiteName: env1.suiteName)
+            cleanupTempDBEnvironment(tempDir: env2.tempDir, suiteName: env2.suiteName)
+        }
+
+        let db1 = try SQLiteDatabase(path: env1.dbPath, migrationDefaults: env1.defaults)
+        let store1 = AppStore(defaults: env1.defaults, database: db1)
+        store1.resetAllProgress()
+        store1.setDailyXpGoal(100)
+
+        let n5Stages = store1.stages(for: .jlpt, level: "JLPT N5")
+        guard let stage1 = n5Stages.first, let bossStage = n5Stages.last else {
+            XCTFail("Missing JLPT N5 stages")
+            return
+        }
+
+        // Complete Stage 1
+        let reward1 = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: stage1.baseXp, correctCount: 5, totalCount: 5, maxCombo: 5, heartsLeft: 5, isFirstClear: true, isBoss: false)
+        )
+        let res1 = store1.completeStagePractice(stage: stage1, reward: reward1)
+        XCTAssertEqual(res1?.record?.stars, 3)
+        XCTAssertNil(res1?.autoUnlockedLevel)
+        XCTAssertEqual(store1.xpToday, 67)
+        XCTAssertEqual(store1.streakDays, 1)
+        XCTAssertEqual(store1.longestStreak, 1)
+        XCTAssertEqual(store1.lastStreakDate, GamificationEngine.getLocalDateIso())
+
+        // Complete Boss stage -> auto-unlocks JLPT N4!
+        let bossReward = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: bossStage.baseXp, correctCount: 6, totalCount: 6, maxCombo: 6, heartsLeft: 5, isFirstClear: true, isBoss: true)
+        )
+        let bossRes = store1.completeStagePractice(stage: bossStage, reward: bossReward)
+        XCTAssertEqual(bossRes?.autoUnlockedLevel, "JLPT N4")
+        XCTAssertEqual(store1.currentLevel(for: .jlpt), "JLPT N4")
+        XCTAssertEqual(store1.completedStages[stage1.id]?.stars, 3)
+        XCTAssertEqual(store1.completedStages[bossStage.id]?.stars, 3)
+        XCTAssertEqual(store1.xpToday, 177)
+
+        // Export & re-import JSON backup and verify all 6 gamification fields survive round-trip
+        let exportedJSON = store1.exportProgressJSON()
+        XCTAssertTrue(exportedJSON.contains("\"completedStages\""))
+        XCTAssertTrue(exportedJSON.contains("\"xpToday\""))
+        XCTAssertTrue(exportedJSON.contains("\"dailyXpGoal\""))
+        XCTAssertTrue(exportedJSON.contains("\"lastStreakDate\""))
+        XCTAssertTrue(exportedJSON.contains("\"longestStreak\""))
+        XCTAssertTrue(exportedJSON.contains("\"streakFreezes\""))
+
+        let decodedPayload = try JSONDecoder().decode(
+            ProgressBackupPayload.self,
+            from: XCTUnwrap(exportedJSON.data(using: .utf8))
+        )
+        XCTAssertEqual(decodedPayload.completedStages?[stage1.id]?.stars, 3)
+        XCTAssertEqual(decodedPayload.completedStages?[bossStage.id]?.bestAccuracy, 100)
+        XCTAssertEqual(decodedPayload.xpToday, 177)
+        XCTAssertEqual(decodedPayload.dailyXpGoal, 100)
+        XCTAssertEqual(decodedPayload.lastStreakDate, GamificationEngine.getLocalDateIso())
+        XCTAssertEqual(decodedPayload.longestStreak, 1)
+        XCTAssertEqual(decodedPayload.streakFreezes, 2)
+
+        let db2 = try SQLiteDatabase(path: env2.dbPath, migrationDefaults: env2.defaults)
+        let store2 = AppStore(defaults: env2.defaults, database: db2)
+        let imported = store2.importProgressJSON(exportedJSON)
+        XCTAssertTrue(imported.ok, imported.error ?? "Import failed")
+        XCTAssertEqual(store2.completedStages[stage1.id]?.stars, 3)
+        XCTAssertEqual(store2.completedStages[bossStage.id]?.stars, 3)
+        XCTAssertEqual(store2.xpToday, 177)
+        XCTAssertEqual(store2.dailyXpGoal, 100)
+        XCTAssertEqual(store2.lastStreakDate, GamificationEngine.getLocalDateIso())
+        XCTAssertEqual(store2.longestStreak, 1)
+        XCTAssertEqual(store2.streakFreezes, 2)
+        XCTAssertEqual(store2.currentLevel(for: .jlpt), "JLPT N4")
+    }
+
+    func testFreshDatabaseStartsCleanAndPreservesAuthToken() throws {
+        let env = makeTempDBEnvironment(prefix: "fresh-clean")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+
+        XCTAssertTrue(store.isFreshStart)
+        XCTAssertEqual(store.xpEarned, 0)
+        XCTAssertEqual(store.streakDays, 0)
+        XCTAssertEqual(store.longestStreak, 0)
+        XCTAssertEqual(store.reviewsCompletedToday, 0)
+        XCTAssertNil(store.lastStreakDate)
+        XCTAssertTrue(store.savedGrammarIds.isEmpty)
+        XCTAssertTrue(store.notifications.isEmpty)
+
+        store.apiAuthToken = "secret-tok-123"
+        XCTAssertEqual(env.defaults.string(forKey: AppStore.StorageKey.apiAuthToken), "secret-tok-123")
+        XCTAssertFalse(store.exportProgressJSON().contains("secret-tok-123"))
+
+        store.resetAllProgress()
+        XCTAssertEqual(store.apiAuthToken, "secret-tok-123")
+        XCTAssertTrue(env.defaults.bool(forKey: AppStore.StorageKey.pendingPushKey(for: "default")))
+
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reloaded = AppStore(defaults: env.defaults, database: db2)
+        XCTAssertEqual(reloaded.apiAuthToken, "secret-tok-123")
+    }
+
+    func testMultiProfileResetAndSwitchIsolatesSyncFlagsAndLastSyncedAt() throws {
+        let env = makeTempDBEnvironment(prefix: "multi-profile-sync-flags")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+
+        env.defaults.set("2026-12-10T00:00:00.000Z", forKey: AppStore.StorageKey.lastSyncedAtKey(for: "default"))
+
+        let profileB = try XCTUnwrap(
+            store.createProfile(learnerName: "Mika", activeTrack: .jlpt, freshStart: true)
+        )
+        env.defaults.set("2026-12-12T12:00:00.000Z", forKey: AppStore.StorageKey.lastSyncedAtKey(for: profileB.id))
+        store.switchProfile(profileB.id)
+        XCTAssertEqual(store.lastSyncedAt, "2026-12-12T12:00:00.000Z")
+        _ = store.toggleSavedGrammar("jlpt-n5-wa")
+        XCTAssertTrue(store.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertFalse(store.activeSyncFlagsForTesting.pendingReplacePush)
+
+        store.switchProfile("default")
+        XCTAssertEqual(store.activeProfileId, "default")
+        XCTAssertEqual(store.lastSyncedAt, "2026-12-10T00:00:00.000Z")
+        XCTAssertFalse(store.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertFalse(store.activeSyncFlagsForTesting.pendingReplacePush)
+
+        store.resetAllProgress()
+        XCTAssertNil(store.lastSyncedAt)
+        XCTAssertTrue(store.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertTrue(store.activeSyncFlagsForTesting.pendingReplacePush)
+
+        let defaultFlags = store.syncFlagsForTesting(profileId: "default")
+        XCTAssertTrue(defaultFlags.hasPendingLocalChanges)
+        XCTAssertTrue(defaultFlags.pendingReplacePush)
+        XCTAssertNil(defaultFlags.lastSyncedAt)
+
+        // Resetting default must not clear or set replace on profile B
+        let profileBFlags = store.syncFlagsForTesting(profileId: profileB.id)
+        XCTAssertTrue(profileBFlags.hasPendingLocalChanges)
+        XCTAssertFalse(profileBFlags.pendingReplacePush)
+        XCTAssertEqual(profileBFlags.lastSyncedAt, "2026-12-12T12:00:00.000Z")
+
+        store.switchProfile(profileB.id)
+        XCTAssertEqual(store.activeProfileId, profileB.id)
+        XCTAssertEqual(store.lastSyncedAt, "2026-12-12T12:00:00.000Z")
+        XCTAssertTrue(store.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertFalse(store.activeSyncFlagsForTesting.pendingReplacePush)
+
+        // Reloading from disk preserves isolation across profiles
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reloaded = AppStore(defaults: env.defaults, database: db2)
+        XCTAssertEqual(reloaded.activeProfileId, profileB.id)
+        XCTAssertEqual(reloaded.lastSyncedAt, "2026-12-12T12:00:00.000Z")
+        XCTAssertFalse(reloaded.activeSyncFlagsForTesting.pendingReplacePush)
+
+        reloaded.switchProfile("default")
+        XCTAssertNil(reloaded.lastSyncedAt)
+        XCTAssertTrue(reloaded.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertTrue(reloaded.activeSyncFlagsForTesting.pendingReplacePush)
+
+        // Creating a new profile while pendingReplacePush is set does not inherit it
+        let profileC = try XCTUnwrap(reloaded.createProfile(learnerName: "Sora"))
+        XCTAssertEqual(reloaded.activeProfileId, profileC.id)
+        XCTAssertNil(reloaded.lastSyncedAt)
+        XCTAssertFalse(reloaded.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertFalse(reloaded.activeSyncFlagsForTesting.pendingReplacePush)
+        XCTAssertTrue(reloaded.syncFlagsForTesting(profileId: "default").pendingReplacePush)
+
+        // Resetting a secondary profile preserves legacy bunpro_* sync keys used as fallback by unmigrated default
+        env.defaults.removeObject(forKey: AppStore.StorageKey.pendingPushKey(for: "default"))
+        env.defaults.removeObject(forKey: AppStore.StorageKey.pendingReplaceKey(for: "default"))
+        env.defaults.removeObject(forKey: AppStore.StorageKey.lastSyncedAtKey(for: "default"))
+        env.defaults.set(true, forKey: AppStore.StorageKey.hasPendingLocalChanges)
+        env.defaults.set(true, forKey: AppStore.StorageKey.pendingReplacePush)
+        env.defaults.set("2026-12-09T00:00:00.000Z", forKey: AppStore.StorageKey.lastSyncedAt)
+        reloaded.resetAllProgress()
+        let legacyDefault = reloaded.syncFlagsForTesting(profileId: "default")
+        XCTAssertTrue(legacyDefault.hasPendingLocalChanges)
+        XCTAssertTrue(legacyDefault.pendingReplacePush)
+        XCTAssertEqual(legacyDefault.lastSyncedAt, "2026-12-09T00:00:00.000Z")
+    }
+
+    func testApplyDailyActivityCountsAsActivityAndLegacyStreakPreservation() {
+        let empty = StreakStateInput(
+            streakDays: 0,
+            longestStreak: 0,
+            xpToday: 0,
+            dailyXpGoal: 50,
+            lastStreakDate: nil,
+            streakFreezes: 2
+        )
+
+        let ignored = GamificationEngine.applyDailyActivity(
+            state: empty,
+            gainedXp: 0,
+            todayIso: "2026-12-10",
+            vacationMode: false,
+            countsAsActivity: false
+        )
+        XCTAssertEqual(ignored.nextState.streakDays, 0)
+        XCTAssertNil(ignored.nextState.lastStreakDate)
+        XCTAssertFalse(ignored.streakExtendedToday)
+
+        let day1 = GamificationEngine.applyDailyActivity(
+            state: empty,
+            gainedXp: 0,
+            todayIso: "2026-12-10",
+            vacationMode: false,
+            countsAsActivity: true
+        )
+        XCTAssertEqual(day1.nextState.streakDays, 1)
+        XCTAssertEqual(day1.nextState.lastStreakDate, "2026-12-10")
+        XCTAssertEqual(day1.nextState.xpToday, 0)
+        XCTAssertTrue(day1.streakExtendedToday)
+
+        let day2 = GamificationEngine.applyDailyActivity(
+            state: StreakStateInput(from: day1.nextState),
+            gainedXp: 0,
+            todayIso: "2026-12-11",
+            vacationMode: false,
+            countsAsActivity: true
+        )
+        XCTAssertEqual(day2.nextState.streakDays, 2)
+        XCTAssertEqual(day2.nextState.lastStreakDate, "2026-12-11")
+        XCTAssertTrue(day2.streakExtendedToday)
+
+        let legacy = StreakStateInput(
+            streakDays: 28,
+            longestStreak: 28,
+            xpToday: 0,
+            dailyXpGoal: 50,
+            lastStreakDate: nil,
+            streakFreezes: 2
+        )
+        let preserved = GamificationEngine.applyDailyActivity(
+            state: legacy,
+            gainedXp: 15,
+            todayIso: "2026-12-10",
+            vacationMode: false
+        )
+        XCTAssertEqual(preserved.nextState.streakDays, 28)
+        XCTAssertEqual(preserved.nextState.longestStreak, 28)
+        XCTAssertEqual(preserved.nextState.lastStreakDate, "2026-12-10")
+        XCTAssertFalse(preserved.streakExtendedToday)
+
+        let backward = GamificationEngine.applyDailyActivity(
+            state: StreakStateInput(
+                streakDays: 5,
+                longestStreak: 5,
+                xpToday: 20,
+                dailyXpGoal: 50,
+                lastStreakDate: "2026-12-15",
+                streakFreezes: 2
+            ),
+            gainedXp: 10,
+            todayIso: "2026-12-14",
+            vacationMode: false
+        )
+        XCTAssertEqual(backward.nextState.streakDays, 5)
+        XCTAssertEqual(backward.nextState.lastStreakDate, "2026-12-15")
+        XCTAssertFalse(backward.streakExtendedToday)
+    }
+
+    func testFillBlankRegexMarkerStrippingAndBossParity() throws {
+        let fullCurriculum = StageCurriculumInput(
+            grammarPoints: TracksData.grammarPoints,
+            srsItemsByTrack: TracksData.srsItemsByTrack,
+            flashcardsByTrack: TracksData.flashcardsByTrack,
+            quizzesByTrack: TracksData.quizzesByTrack,
+            trackMeta: TracksData.trackMeta
+        )
+
+        // Verify full-width space quiz blank splits cleanly when using quiz fallback (no SRS)
+        let n5WaQuiz = QuizQuestion(
+            cat: "N5 · Particle",
+            level: "JLPT N5",
+            prompt: "私（　　）学生です。",
+            en: "I am a student.",
+            options: ["は", "を", "へ", "で"],
+            answer: 0
+        )
+        let quizOnlyCurriculum = StageCurriculumInput(
+            grammarPoints: TracksData.grammarPoints,
+            srsItemsByTrack: [:],
+            flashcardsByTrack: [:],
+            quizzesByTrack: [.jlpt: TrackQuizzes(daily: [n5WaQuiz], mini: [])],
+            trackMeta: TracksData.trackMeta
+        )
+        let waStage = try XCTUnwrap(GamificationEngine.findStageById("stage-jlpt-n5-wa", grammarPoints: TracksData.grammarPoints))
+        let waFill = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: waStage, curriculum: quizOnlyCurriculum)
+                .first(where: { $0.kind == .fillBlank })
+        )
+        XCTAssertEqual(waFill.sentenceBefore, "私")
+        XCTAssertEqual(waFill.sentenceAfter, "学生です。")
+        XCTAssertEqual(waFill.correctAnswer, "は")
+        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: waFill, userAnswer: "を"))
+
+        // Cross-level N5 は quiz must not match JLPT N3 grammar
+        let kakatteStage = try XCTUnwrap(GamificationEngine.findStageById("stage-jlpt-kakatte", grammarPoints: TracksData.grammarPoints))
+        let kakatteFill = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: kakatteStage, curriculum: quizOnlyCurriculum)
+                .first(where: { $0.kind == .fillBlank })
+        )
+        XCTAssertNotEqual(kakatteFill.correctAnswer, "は")
+
+        // Synthesized fill-blank fallback must not leak the answer pattern in the subtitle
+        let kuseniStage = try XCTUnwrap(GamificationEngine.findStageById("stage-jlpt-kuseni", grammarPoints: TracksData.grammarPoints))
+        let kuseniFill = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: kuseniStage, curriculum: quizOnlyCurriculum)
+                .first(where: { $0.id == "stage-jlpt-kuseni-ex-2" })
+        )
+        XCTAssertEqual(kuseniFill.kind, .fillBlank)
+        XCTAssertEqual(kuseniFill.correctAnswer, "くせに")
+        XCTAssertEqual(kuseniFill.subtitle, "Although, despite the fact that (criticism)")
+
+        // No fill-blank, type-answer, or sentence-build subtitle may equal its completed sentence
+        let normCue: (String) -> String = { raw in
+            raw.precomposedStringWithCompatibilityMapping
+                .replacingOccurrences(of: "\u{2019}", with: "'")
+                .replacingOccurrences(of: "\u{2018}", with: "'")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: ".?!。？！"))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        for track in TrackKey.allCases {
+            let stages = GamificationEngine.buildAllStagesForTrack(track: track, grammarPoints: TracksData.grammarPoints).flatMap { $0.stages }
+            for stage in stages {
+                for ex in GamificationEngine.buildExercisesForStage(stage: stage, curriculum: fullCurriculum) {
+                    guard let sub = ex.subtitle, !sub.isEmpty else { continue }
+                    if ex.kind == .fillBlank || ex.kind == .typeAnswer {
+                        let completed = "\(ex.sentenceBefore ?? "")\(ex.correctAnswer)\(ex.sentenceAfter ?? "")"
+                        XCTAssertNotEqual(normCue(sub), normCue(completed), "\(ex.id) subtitle must not equal completed sentence")
+                    } else if ex.kind == .sentenceBuild {
+                        XCTAssertNotEqual(normCue(sub), normCue(ex.correctAnswer), "\(ex.id) sentence-build subtitle must not equal target sentence")
+                    }
+                }
+            }
+        }
+        XCTAssertFalse((kuseniFill.subtitle ?? "").contains(kuseniFill.correctAnswer))
+
+        // Boss ex-5 must match its tagged grammar point and include non-empty split context
+        let n5Boss = try XCTUnwrap(GamificationEngine.findStageById("stage-boss-jlpt-n5", grammarPoints: TracksData.grammarPoints))
+        let n5BossEx5 = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: n5Boss, curriculum: fullCurriculum)
+                .first(where: { $0.id == "stage-boss-jlpt-n5-ex-5" })
+        )
+        XCTAssertEqual(n5BossEx5.grammarId, "jlpt-n5-teiru")
+        XCTAssertEqual(n5BossEx5.correctAnswer, "ている")
+        XCTAssertEqual(n5BossEx5.sentenceBefore, "今、日本語を勉強し")
+        XCTAssertEqual(n5BossEx5.sentenceAfter, "。")
+
+        // Marker stripping runs before NFKC (……吗？) and strips wave dash (〜ている)
+        let maStage = try XCTUnwrap(GamificationEngine.findStageById("stage-hsk-1-ma", grammarPoints: TracksData.grammarPoints))
+        let maType = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: maStage, curriculum: fullCurriculum)
+                .first(where: { $0.kind == .typeAnswer })
+        )
+        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: maType, userAnswer: "……吗？"))
+        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: maType, userAnswer: "……吗"))
+        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: maType, userAnswer: "……"))
+        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: maType, userAnswer: "呢"))
+
+        let teiruStage = try XCTUnwrap(GamificationEngine.findStageById("stage-jlpt-n5-teiru", grammarPoints: TracksData.grammarPoints))
+        let teiruType = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: teiruStage, curriculum: fullCurriculum)
+                .first(where: { $0.kind == .typeAnswer })
+        )
+        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: teiruType, userAnswer: "〜ている"))
+        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: teiruType, userAnswer: "～ている"))
+        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: teiruType, userAnswer: "ました"))
+    }
+
+    func testIncrementReviewsCompletedAdvancesStreakAcrossDays() throws {
+        let env = makeTempDBEnvironment(prefix: "increment-reviews")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let day1 = try XCTUnwrap(SRSEngine.parseISO8601("2026-12-10T12:00:00.000Z"))
+        let day2 = try XCTUnwrap(SRSEngine.parseISO8601("2026-12-11T12:00:00.000Z"))
+
+        try db.incrementReviewsCompleted(profileId: "default", now: day1)
+        let p1 = try XCTUnwrap(try db.getProfile("default"))
+        XCTAssertEqual(p1.streakDays, 1)
+        XCTAssertEqual(p1.reviewsCompletedToday, 1)
+        XCTAssertEqual(p1.lastStreakDate, GamificationEngine.getLocalDateIso(day1))
+
+        try db.incrementReviewsCompleted(profileId: "default", now: day2)
+        let p2 = try XCTUnwrap(try db.getProfile("default"))
+        XCTAssertEqual(p2.streakDays, 2)
+        XCTAssertEqual(p2.reviewsCompletedToday, 1)
+        XCTAssertEqual(p2.lastStreakDate, GamificationEngine.getLocalDateIso(day2))
+    }
+
+    func testCompleteStagePracticeUpdatesGrammarProgress() throws {
+        let env = makeTempDBEnvironment(prefix: "stage-srs-progress")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+
+        let stage1 = try XCTUnwrap(store.stages(for: .jlpt, level: "JLPT N5").first)
+        let gid = try XCTUnwrap(stage1.grammarIds.first)
+        XCTAssertNil(store.grammarProgress[gid])
+
+        let twoStar = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: stage1.baseXp, correctCount: 4, totalCount: 5, maxCombo: 3, heartsLeft: 4, isFirstClear: true, isBoss: false)
+        )
+        let summary = [
+            StageExerciseSummary(grammarId: gid, correct: true),
+            StageExerciseSummary(grammarId: gid, correct: true),
+            StageExerciseSummary(grammarId: gid, correct: false),
+        ]
+        _ = store.completeStagePractice(stage: stage1, reward: twoStar, exerciseSummary: summary)
+
+        let firstProgress = try XCTUnwrap(store.grammarProgress[gid])
+        XCTAssertEqual(firstProgress.srsStageNum, 2)
+        XCTAssertEqual(firstProgress.reviewsCount, 1)
+        XCTAssertEqual(firstProgress.correctCount, 1)
+
+        // Empty summary on a 3-star pass defaults to .easy (+2 stages)
+        let perfect = GamificationEngine.calculateStageReward(
+            StageRewardInput(baseXp: stage1.baseXp, correctCount: 5, totalCount: 5, maxCombo: 5, heartsLeft: 5, isFirstClear: false, isBoss: false)
+        )
+        _ = store.completeStagePractice(stage: stage1, reward: perfect)
+
+        let secondProgress = try XCTUnwrap(store.grammarProgress[gid])
+        XCTAssertEqual(secondProgress.srsStageNum, 4)
+        XCTAssertEqual(secondProgress.reviewsCount, 2)
+        XCTAssertEqual(secondProgress.correctCount, 2)
     }
 }

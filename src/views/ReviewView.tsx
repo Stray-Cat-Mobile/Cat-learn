@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { MainAppBar } from '../components/AppBar';
+import { GamificationHud } from '../components/GamificationHud';
 import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
+import { buildStagesForLevel, findNextPlayableStage } from '../utils/gamificationEngine';
 import { getLevelIndex, getTrackLevels } from '../utils/levelRoadmap';
 import { calculateRetentionBreakdown } from '../utils/srsEngine';
 import { speakUtterance } from '../utils/speech';
@@ -14,6 +16,8 @@ export function ReviewView() {
     activeTrack,
     currentTrackLevel,
     isGrammarUnlocked,
+    completedStages,
+    startStagePractice,
     curriculum,
     grammarPoints,
     learnerName,
@@ -31,6 +35,12 @@ export function ReviewView() {
 
   const trackLevels = getTrackLevels(activeTrack);
   const currentLevelIdx = Math.max(0, getLevelIndex(activeTrack, currentTrackLevel));
+
+  const levelStages = buildStagesForLevel(activeTrack, currentTrackLevel, grammarPoints);
+  const levelStagesCleared = levelStages.filter(
+    (s) => (completedStages[s.id]?.stars ?? 0) >= 1
+  ).length;
+  const nextStage = findNextPlayableStage(levelStages, completedStages, currentTrackLevel);
 
   const trackGrammar = grammarPoints.filter(
     (g) => g.track === activeTrack && isGrammarUnlocked(g)
@@ -60,6 +70,9 @@ export function ReviewView() {
       <MainAppBar title="Review" />
 
       <main className="px-4 md:px-6 pt-4 flex flex-col gap-6">
+        {/* Gamification HUD: Streak, Daily XP, Rank */}
+        <GamificationHud />
+
         {/* Language Track Switcher */}
         <section aria-label="Language Track">
           <TrackSwitcher ariaLabel="Select exam track" />
@@ -67,12 +80,12 @@ export function ReviewView() {
 
         {/* Roadmap Progress Banner */}
         <section aria-label="Level Roadmap Shortcut">
-          <button
-            type="button"
-            onClick={() => navigate('roadmap')}
-            className="w-full text-left bg-surface border border-line hover:border-primary rounded-3xl p-4 shadow-sm flex items-center justify-between gap-3 transition-colors cursor-pointer ios-press"
-          >
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="w-full bg-surface border border-line hover:border-primary rounded-3xl p-4 shadow-sm flex items-center justify-between gap-3 transition-colors flex-wrap">
+            <button
+              type="button"
+              onClick={() => navigate('roadmap')}
+              className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer ios-press"
+            >
               <div className="w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                   route
@@ -81,24 +94,42 @@ export function ReviewView() {
               <div className="flex flex-col gap-0.5 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-title text-title-md text-ink">
-                    {currentTrackLevel} Roadmap
+                    {currentTrackLevel} Learning Path
                   </span>
                   <span className="font-label text-label-sm bg-primary text-on-primary px-2 py-0.5 rounded-full tabular-nums">
                     Level {currentLevelIdx + 1}/{trackLevels.length}
                   </span>
                 </div>
                 <span className="font-body text-body-sm text-ink-2 truncate">
-                  {trackGrammar.length} unlocked grammar points · {masteredBadge} mastered ({progressPct}%)
+                  {levelStagesCleared}/{levelStages.length} stages cleared · {masteredBadge} mastered ({progressPct}%)
                 </span>
               </div>
+            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {nextStage && (
+                <button
+                  type="button"
+                  onClick={() => startStagePractice(nextStage.id)}
+                  className="px-3.5 py-2 rounded-2xl bg-primary text-on-primary border-b-4 border-inverse font-label text-label-sm inline-flex items-center gap-1 cursor-pointer active:translate-y-0.5 active:border-b-2 transition-all"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    {nextStage.isBoss ? 'emoji_events' : 'play_arrow'}
+                  </span>
+                  <span>{nextStage.isBoss ? 'Boss' : `Stage ${nextStage.order}`}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate('roadmap')}
+                aria-label="Open Roadmap"
+                className="w-9 h-9 rounded-full bg-surface-2 text-primary hover:bg-primary-soft flex items-center justify-center cursor-pointer ios-press"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  chevron_right
+                </span>
+              </button>
             </div>
-            <div className="flex items-center gap-1 text-primary shrink-0">
-              <span className="font-label text-label-md hidden sm:inline">Roadmap</span>
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                chevron_right
-              </span>
-            </div>
-          </button>
+          </div>
         </section>
 
         {/* Vacation Mode Banner */}

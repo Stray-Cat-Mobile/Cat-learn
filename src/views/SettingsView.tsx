@@ -11,6 +11,7 @@ import type { VoicePreset } from '../types';
 import { speakUtterance, testElevenLabsSpeech } from '../utils/speech';
 
 const MULTIPLIERS: SrsMultiplier[] = ['0.75x', '1.0x', '1.25x', '1.5x'];
+const DAILY_XP_GOALS = [30, 50, 100, 150];
 const TRANSLATION_LANGS: TranslationLang[] = ['English', 'Vietnamese', 'Japanese'];
 const VOICE_LABELS: Record<VoicePreset, string> = {
   keiko: 'Keiko',
@@ -35,6 +36,8 @@ export function SettingsView() {
     setVoicePreset,
     srsMultiplier,
     setSrsMultiplier,
+    dailyXpGoal,
+    setDailyXpGoal,
     vacationMode,
     setVacationMode,
     hapticsEnabled,
@@ -55,6 +58,8 @@ export function SettingsView() {
     pushToCloud,
     backendServerUrl,
     setBackendServerUrl,
+    apiAuthToken,
+    setApiAuthToken,
     navigate,
     showToast,
     geminiApiKey,
@@ -75,6 +80,8 @@ export function SettingsView() {
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const [backendUrlDraft, setBackendUrlDraft] = useState(backendServerUrl);
+  const [apiAuthTokenDraft, setApiAuthTokenDraft] = useState(apiAuthToken);
+  const [showApiAuthToken, setShowApiAuthToken] = useState(false);
   const [geminiKeyDraft, setGeminiKeyDraft] = useState(geminiApiKey);
   const [geminiModelDraft, setGeminiModelDraft] = useState(geminiModel);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
@@ -88,6 +95,10 @@ export function SettingsView() {
   useEffect(() => {
     setBackendUrlDraft(backendServerUrl);
   }, [backendServerUrl]);
+
+  useEffect(() => {
+    setApiAuthTokenDraft(apiAuthToken);
+  }, [apiAuthToken]);
 
   useEffect(() => {
     setGeminiKeyDraft(geminiApiKey);
@@ -108,6 +119,9 @@ export function SettingsView() {
     }
     const saved = setBackendServerUrl(trimmed);
     setBackendUrlDraft(saved);
+    const tokenChanged = apiAuthTokenDraft.trim() !== apiAuthToken;
+    const savedToken = setApiAuthToken(apiAuthTokenDraft);
+    setApiAuthTokenDraft(savedToken);
     const ok = await syncNow();
     showToast(
       ok
@@ -115,8 +129,12 @@ export function SettingsView() {
           ? 'Backend URL saved & synced'
           : 'Using same-origin server & synced'
         : saved
-          ? 'Backend URL saved (check server health)'
-          : 'Cleared custom URL (using same-origin)'
+          ? 'Backend URL saved (check server health or token)'
+          : tokenChanged
+            ? savedToken
+              ? 'Server API token saved (sync failed)'
+              : 'Server API token cleared (sync failed)'
+            : 'Cleared custom URL (using same-origin)'
     );
   };
 
@@ -257,6 +275,13 @@ export function SettingsView() {
   const hasElevenKey = Boolean(elevenLabsApiKey.trim());
   const isSyncing = syncStatus === 'syncing';
   const dbConnected = cloudHealth?.db === 'mongodb';
+  const authRequiredByServer = Boolean(
+    (cloudHealth as { authRequired?: boolean } | null)?.authRequired
+  );
+  const authErrorDetected = Boolean(
+    lastSyncError && /unauthorized|auth token/i.test(lastSyncError)
+  );
+  const showAuthTokenHint = authErrorDetected || (authRequiredByServer && !apiAuthToken.trim());
 
   const statusBadge = (() => {
     if (syncStatus === 'synced') {
@@ -368,6 +393,40 @@ export function SettingsView() {
                   </button>
                 )}
               </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="settings-api-auth-token" className="font-label text-label-sm text-ink-2">
+                Server API Token (Optional)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="settings-api-auth-token"
+                  type={showApiAuthToken ? 'text' : 'password'}
+                  value={apiAuthTokenDraft}
+                  onChange={(e) => setApiAuthTokenDraft(e.target.value)}
+                  placeholder="Bearer token (leave empty if server has none)"
+                  autoComplete="off"
+                  className="flex-1 min-w-0 bg-surface-2 border border-line rounded-xl px-3 py-2 font-body text-body-sm text-ink focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiAuthToken((v) => !v)}
+                  aria-label={showApiAuthToken ? 'Hide server API token' : 'Show server API token'}
+                  className="w-9 h-9 rounded-xl bg-surface-2 border border-line text-ink-2 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {showApiAuthToken ? 'visibility_off' : 'visibility'}
+                  </span>
+                </button>
+              </div>
+              {showAuthTokenHint && (
+                <p className="font-body text-body-sm text-danger">
+                  {authErrorDetected
+                    ? 'Unauthorized — enter your server API token above and click Save URL & Sync.'
+                    : 'This server requires an API auth token — enter it above and click Save URL & Sync.'}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -689,6 +748,45 @@ export function SettingsView() {
                     chevron_right
                   </span>
                 </button>
+              </li>
+
+              <li className="p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-title text-title-md text-ink">Daily XP Goal</span>
+                      <span className="font-label text-label-sm bg-primary-soft text-on-primary-soft px-2.5 py-0.5 rounded-full tabular-nums">
+                        ⚡ {dailyXpGoal} XP / day
+                      </span>
+                    </div>
+                    <span className="font-body text-body-sm text-ink-2 text-pretty">
+                      Daily XP target for stages, SRS reviews, and daily streak goals
+                    </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-2" role="group" aria-label="Daily XP Goal">
+                  {DAILY_XP_GOALS.map((goal) => {
+                    const active = dailyXpGoal === goal;
+                    return (
+                      <button
+                        key={goal}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setDailyXpGoal(goal);
+                          showToast(`Daily XP goal set to ${goal} XP`);
+                        }}
+                        className={`py-2.5 rounded-2xl border font-label text-label-md tabular-nums cursor-pointer ios-press ${
+                          active
+                            ? 'bg-primary text-on-primary border-primary'
+                            : 'bg-surface-2 text-ink border-line hover:border-primary'
+                        }`}
+                      >
+                        {goal} XP
+                      </button>
+                    );
+                  })}
+                </div>
               </li>
 
               <li className="p-4 flex items-center justify-between gap-3">

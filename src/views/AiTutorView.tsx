@@ -4,7 +4,7 @@ import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
 import type { NewsSegment, QuizQuestion, RouteId } from '../types';
-import { buildApiUrl } from '../utils/apiBase';
+import { buildApiHeaders, buildApiUrl } from '../utils/apiBase';
 
 type AiTab = 'ask' | 'gen';
 type GenType = 'flashcards' | 'quiz' | 'news';
@@ -119,6 +119,7 @@ export function AiTutorView() {
     navigate,
     showToast,
     backendServerUrl,
+    apiAuthToken,
     geminiApiKey,
     setGeminiApiKey,
     geminiModel,
@@ -173,7 +174,7 @@ export function AiTutorView() {
       try {
         const res = await fetch(buildApiUrl('/api/ai/chat', backendServerUrl), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: buildApiHeaders({ 'Content-Type': 'application/json' }, apiAuthToken),
           body: JSON.stringify({
             track: activeTrack,
             message: text,
@@ -251,7 +252,7 @@ export function AiTutorView() {
       try {
         const res = await fetch(buildApiUrl('/api/ai/generate', backendServerUrl), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: buildApiHeaders({ 'Content-Type': 'application/json' }, apiAuthToken),
           body: JSON.stringify({
             track: activeTrack,
             type: genType,

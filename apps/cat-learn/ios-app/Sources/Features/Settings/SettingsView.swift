@@ -38,6 +38,7 @@ public struct SettingsView: View {
 
     @State private var showGeminiKey: Bool = false
     @State private var showElevenKey: Bool = false
+    @State private var showAPIAuthToken: Bool = false
     @State private var testingEleven: Bool = false
 
     private var meta: TrackMeta { store.currentTrackMeta }
@@ -513,6 +514,57 @@ public struct SettingsView: View {
 
                 rowDivider
 
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Daily XP Goal")
+                                .font(CatFont.titleMd)
+                                .foregroundColor(palette.ink)
+                            Text("Today: \(store.xpToday) / \(store.dailyXpGoal) XP · \(store.streakFreezes) Streak Freezes")
+                                .font(CatFont.bodySm)
+                                .monospacedDigit()
+                                .foregroundColor(palette.ink2)
+                        }
+                        Spacer()
+                        Text("\(store.dailyXpGoal) XP")
+                            .font(CatFont.labelSm)
+                            .monospacedDigit()
+                            .foregroundColor(palette.onPrimarySoft)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(palette.primarySoft))
+                    }
+
+                    HStack(spacing: 8) {
+                        ForEach([30, 50, 100, 150], id: \.self) { goal in
+                            let selected = store.dailyXpGoal == goal
+                            Button {
+                                store.setDailyXpGoal(goal)
+                                store.showToast("Daily XP goal set to \(goal) XP")
+                            } label: {
+                                Text("\(goal) XP")
+                                    .font(CatFont.labelSm)
+                                    .monospacedDigit()
+                                    .foregroundColor(selected ? palette.onPrimary : palette.ink)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(selected ? palette.primary : palette.surface2)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .stroke(selected ? palette.primary : palette.line, lineWidth: 1)
+                                            )
+                                    )
+                            }
+                            .buttonStyle(PressScaleButtonStyle())
+                        }
+                    }
+                }
+                .padding(16)
+
+                rowDivider
+
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Vacation Mode")
@@ -879,6 +931,13 @@ public struct SettingsView: View {
                             label: "Server URL",
                             placeholder: "http://localhost:3000",
                             text: $store.aiServerURL
+                        )
+
+                        apiSecretField(
+                            label: "Server API Token (Optional)",
+                            placeholder: "Bearer token",
+                            text: $store.apiAuthToken,
+                            revealed: $showAPIAuthToken
                         )
 
                         Toggle(isOn: $store.autoSyncEnabled) {

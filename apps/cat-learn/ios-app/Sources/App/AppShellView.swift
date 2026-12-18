@@ -146,6 +146,8 @@ public struct AppShellView: View {
             SettingsView(store: store, palette: palette)
         case .srsSession:
             SRSSessionView(store: store, palette: palette)
+        case .stagePractice:
+            StagePracticeView(store: store, palette: palette)
         case .flashcards:
             FlashcardsView(store: store, palette: palette)
         case .tests:

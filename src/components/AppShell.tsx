@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { TRACK_META } from '../data/tracksData';
 import type { RouteId } from '../types';
+import { calculateXpLevelInfo } from '../utils/gamificationEngine';
 import { OfflineIndicator } from './OfflineIndicator';
 
 const PRIMARY_TABS: Array<{ id: RouteId; label: string; icon: string }> = [
@@ -42,8 +43,18 @@ export function AppShell({
     unreadCount,
     toastMessage,
     savedGrammarIds,
+    streakDays,
+    streakFreezes,
+    streakCompletedToday,
+    xpToday,
+    dailyXpGoal,
+    xpEarned,
   } = useApp();
   const meta = TRACK_META[activeTrack];
+  const levelInfo = calculateXpLevelInfo(xpEarned);
+  const safeGoal = Math.max(10, dailyXpGoal);
+  const dailyPct = Math.min(100, Math.round((xpToday / safeGoal) * 100));
+  const dailyGoalHit = xpToday >= safeGoal;
 
   // iOS Edge-Swipe-Back gesture recognizer (starts within 28px of left screen edge)
   const edgeSwipeRef = useRef<{ x: number; y: number; active: boolean }>({
@@ -77,6 +88,9 @@ export function AppShell({
     if (tabId === 'review') {
       return route === 'review' || route === 'grammar-point';
     }
+    if (tabId === 'roadmap') {
+      return route === 'roadmap' || route === 'stage-practice';
+    }
     return route === tabId;
   };
 
@@ -90,7 +104,7 @@ export function AppShell({
 
       {/* Desktop / iPad Split-View Sidebar Rail */}
       <aside className="hidden md:flex md:w-64 lg:w-72 md:shrink-0 md:flex-col md:sticky md:top-0 md:h-screen bg-surface border-r border-line px-4 py-6 justify-between overflow-y-auto">
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-5">
           <button
             type="button"
             onClick={() => navigate('review')}
@@ -103,6 +117,44 @@ export function AppShell({
               </span>
             </div>
             <span className="w-3 h-3 rounded-full bg-primary shrink-0" aria-hidden="true" />
+          </button>
+
+          {/* Desktop Sidebar Streak & Daily XP Summary */}
+          <button
+            type="button"
+            onClick={() => navigate('roadmap')}
+            className="text-left bg-surface-2/75 hover:bg-primary-soft/50 border border-line hover:border-primary/40 rounded-2xl p-3 flex flex-col gap-2 transition-colors cursor-pointer ios-press"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 font-label text-label-md text-ink tabular-nums">
+                <span className={streakCompletedToday ? '' : 'opacity-60 grayscale'} aria-hidden="true">
+                  🔥
+                </span>
+                <span className="font-bold">{streakDays}d</span>
+                <span className="text-ink-2 text-label-sm font-normal">· ❄️{streakFreezes}</span>
+              </span>
+              <span className="font-label text-label-sm bg-primary-soft text-on-primary-soft px-2 py-0.5 rounded-full tabular-nums">
+                Lv.{levelInfo.level}
+              </span>
+            </div>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between font-label text-[11px] tabular-nums">
+                <span className={dailyGoalHit ? 'text-success font-bold' : 'text-ink-2'}>
+                  {dailyGoalHit ? '✨ Daily Goal Hit!' : '⚡ Daily XP'}
+                </span>
+                <span className="text-ink font-semibold">
+                  {xpToday}/{safeGoal} XP
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-surface overflow-hidden border border-line/60">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    dailyGoalHit ? 'bg-success' : 'bg-primary'
+                  }`}
+                  style={{ width: `${dailyPct}%` }}
+                />
+              </div>
+            </div>
           </button>
 
           <nav aria-label="Primary sidebar navigation" className="flex flex-col gap-1">

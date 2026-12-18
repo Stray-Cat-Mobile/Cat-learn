@@ -7,9 +7,11 @@ const DEFAULT_ELEVENLABS_VOICES: Record<VoicePreset, string> = {
 };
 
 let activeAudioEl: HTMLAudioElement | null = null;
+let speechSeq = 0;
 const audioUrlCache = new Map<string, string>();
 
-function stopActiveAudio(): void {
+export function stopActiveAudio(): void {
+  speechSeq += 1;
   if (activeAudioEl) {
     try {
       activeAudioEl.pause();
@@ -104,6 +106,7 @@ async function fetchAndPlayElevenLabs(
   apiKey: string,
   voiceIdOverride: string,
   model: string,
+  seq: number,
   rateOverride?: number
 ): Promise<void> {
   const effectiveVoiceId =
@@ -132,11 +135,14 @@ async function fetchAndPlayElevenLabs(
         }),
       }
     );
+    if (seq !== speechSeq) return;
     if (!res.ok) {
       const errTxt = await res.text().catch(() => '');
+      if (seq !== speechSeq) return;
       throw new Error(errTxt || `ElevenLabs HTTP ${res.status}`);
     }
     const blob = await res.blob();
+    if (seq !== speechSeq) return;
     objectUrl = URL.createObjectURL(blob);
     if (audioUrlCache.size >= 25) {
       const oldestKey = audioUrlCache.keys().next().value;
@@ -149,6 +155,7 @@ async function fetchAndPlayElevenLabs(
     audioUrlCache.set(cacheKey, objectUrl);
   }
 
+  if (seq !== speechSeq) return;
   const audio = new Audio(objectUrl);
   audio.playbackRate =
     typeof rateOverride === 'number'
@@ -169,6 +176,7 @@ export function speakUtterance(
   const trimmed = text.trim();
   if (!trimmed) return false;
   stopActiveAudio();
+  const seq = speechSeq;
 
   const config = readElevenLabsConfig();
   if (config.apiKey) {
@@ -178,8 +186,10 @@ export function speakUtterance(
       config.apiKey,
       config.voiceId,
       config.model,
+      seq,
       rateOverride
     ).catch(() => {
+      if (seq !== speechSeq) return;
       speakWithBrowserSynthesis(trimmed, lang, preset, rateOverride);
     });
     return true;
@@ -201,12 +211,15 @@ export async function testElevenLabsSpeech(
     return { ok: false, error: 'Please enter an ElevenLabs API key first.' };
   }
   stopActiveAudio();
+  const seq = speechSeq;
   try {
-    await fetchAndPlayElevenLabs(text.trim(), preset, cleanKey, voiceId, model);
+    await fetchAndPlayElevenLabs(text.trim(), preset, cleanKey, voiceId, model, seq);
     return { ok: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'ElevenLabs request failed';
-    speakWithBrowserSynthesis(text.trim(), lang, preset);
+    if (seq === speechSeq) {
+      speakWithBrowserSynthesis(text.trim(), lang, preset);
+    }
     return { ok: false, error: msg };
   }
 }
