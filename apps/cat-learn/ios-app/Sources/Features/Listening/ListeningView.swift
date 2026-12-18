@@ -39,7 +39,7 @@ public struct ListeningView: View {
     }
 
     private var episodeId: String {
-        "\(store.activeTrack.rawValue)-ep-\(episodeIdx)"
+        exercise.id
     }
 
     private var savedProgress: ListeningProgress? {
@@ -148,7 +148,7 @@ public struct ListeningView: View {
         HStack(spacing: 4) {
             ForEach(Array(exercises.enumerated()), id: \.element.id) { idx, ex in
                 let active = episodeIdx == idx
-                let epId = "\(store.activeTrack.rawValue)-ep-\(idx)"
+                let epId = ex.id
                 let epPassed = store.listeningProgress.first(where: {
                     $0.track == store.activeTrack && $0.episodeId == epId
                 })?.comprehensionPassed ?? false

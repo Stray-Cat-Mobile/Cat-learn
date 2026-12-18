@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { getNextLevel } from '../utils/levelRoadmap';
+import { safeSrsSubtitle } from '../utils/gamificationEngine';
 import { getIntervalLabels, type SrsRating } from '../utils/srsEngine';
 import { speakUtterance } from '../utils/speech';
 
@@ -28,13 +29,14 @@ export function SrsSessionView() {
   const items = useMemo(() => {
     const raw = curriculum.srsItemsByTrack[activeTrack] || [];
     return raw.filter((item) => {
-      const gp = grammarPoints.find((g) => g.id === item.grammarId);
+      const gp = curriculum.grammarPoints.find((g) => g.id === item.grammarId);
       return isItemLevelUnlocked(activeTrack, item.level ?? gp?.level);
     });
-  }, [activeTrack, curriculum.srsItemsByTrack, grammarPoints, isItemLevelUnlocked]);
+  }, [activeTrack, curriculum.grammarPoints, curriculum.srsItemsByTrack, isItemLevelUnlocked]);
+  const itemsKey = useMemo(() => items.map((i) => i.id).join('|'), [items]);
 
   const [idx, setIdx] = useState(0);
-  const [answer, setAnswer] = useState(items[0]?.blank || '');
+  const [answer, setAnswer] = useState('');
   const [checkedResult, setCheckedResult] = useState<'idle' | 'correct' | 'wrong'>('idle');
   const [showInfo, setShowInfo] = useState(false);
   const [sessionDone, setSessionDone] = useState(false);
@@ -42,13 +44,24 @@ export function SrsSessionView() {
 
   useEffect(() => {
     setIdx(0);
-    setAnswer(items[0]?.blank || '');
+    setAnswer('');
     setCheckedResult('idle');
+    setShowInfo(false);
     setSessionDone(false);
     setCorrectCount(0);
-  }, [activeTrack, currentTrackLevel, items]);
+  }, [activeTrack, currentTrackLevel, itemsKey]);
 
   const currentItem = items[idx] || items[0];
+  const currentSubtitle = currentItem
+    ? safeSrsSubtitle(
+        currentItem.en,
+        `${currentItem.before}${currentItem.blank}${currentItem.after}`,
+        currentItem.speech,
+        activeTrack,
+        currentItem.blank,
+        ''
+      )
+    : '';
   const currentGrammar = currentItem
     ? grammarPoints.find((g) => g.id === currentItem.grammarId)
     : undefined;
@@ -251,9 +264,11 @@ export function SrsSessionView() {
                     </span>
                     {currentItem.after}
                   </p>
-                  <p className="font-body text-body-md text-ink-2 text-pretty">
-                    {currentItem.en}
-                  </p>
+                  {currentSubtitle && (
+                    <p className="font-body text-body-md text-ink-2 text-pretty">
+                      {currentSubtitle}
+                    </p>
+                  )}
                 </div>
 
                 <div className="bg-surface-2 rounded-2xl p-3 flex items-start gap-2.5">
@@ -313,7 +328,7 @@ export function SrsSessionView() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleCheck();
                     }}
-                    placeholder={`Type ${currentItem.blank}...`}
+                    placeholder="Type the missing grammar..."
                     className="flex-1 bg-surface border-2 border-primary rounded-2xl px-4 py-3 font-title text-title-lg text-ink focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                   <button

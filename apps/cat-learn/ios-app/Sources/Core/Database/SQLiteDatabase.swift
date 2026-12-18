@@ -425,6 +425,7 @@ public final class SQLiteDatabase {
             profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
             track TEXT NOT NULL,
             lang TEXT NOT NULL,
+            level TEXT,
             stage TEXT NOT NULL,
             pattern TEXT NOT NULL,
             pos TEXT NOT NULL,
@@ -590,6 +591,98 @@ public final class SQLiteDatabase {
         for (colName, sql) in migrations where !existingNames.contains(colName) {
             try execute(sql)
         }
+
+        let fcCols = try queryRows("PRAGMA table_info(custom_flashcards);")
+        let fcNames = Set(fcCols.map { $0.string("name") })
+        if !fcNames.contains("level") {
+            try execute("ALTER TABLE custom_flashcards ADD COLUMN level TEXT;")
+        }
+
+        let legacyListening = try queryRows(
+            "SELECT * FROM listening_progress WHERE episode_id LIKE '%-ep-%';"
+        )
+        for row in legacyListening {
+            let pid = row.string("profile_id")
+            let trackRaw = row.string("track")
+            let oldId = row.string("episode_id")
+            guard let track = TrackKey(rawValue: trackRaw) else { continue }
+            let newId = Self.canonicalListeningEpisodeId(track: track, episodeId: oldId)
+            guard newId != oldId else { continue }
+            try upsertMergedListeningProgress(
+                profileId: pid,
+                trackRaw: trackRaw,
+                episodeId: newId,
+                comprehensionPassed: row.int("comprehension_passed") != 0,
+                selectedAnswer: row.optionalInt("selected_answer"),
+                bestShadowScore: row.int("best_shadow_score"),
+                attemptsCount: row.int("attempts_count"),
+                updatedAt: row.string("updated_at")
+            )
+            try runUpdate(
+                "DELETE FROM listening_progress WHERE profile_id = ? AND episode_id = ?",
+                params: [.text(pid), .text(oldId)]
+            )
+        }
+    }
+
+    private func upsertMergedListeningProgress(
+        profileId: String,
+        trackRaw: String,
+        episodeId: String,
+        comprehensionPassed: Bool,
+        selectedAnswer: Int?,
+        bestShadowScore: Int,
+        attemptsCount: Int,
+        updatedAt: String
+    ) throws {
+        try runUpdate(
+            """
+            INSERT INTO listening_progress (
+                profile_id, track, episode_id, comprehension_passed, selected_answer,
+                best_shadow_score, attempts_count, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(profile_id, episode_id) DO UPDATE SET
+                comprehension_passed = MAX(comprehension_passed, excluded.comprehension_passed),
+                selected_answer = CASE
+                    WHEN excluded.updated_at >= updated_at THEN COALESCE(excluded.selected_answer, selected_answer)
+                    ELSE COALESCE(selected_answer, excluded.selected_answer)
+                END,
+                best_shadow_score = MAX(best_shadow_score, excluded.best_shadow_score),
+                attempts_count = MAX(attempts_count, excluded.attempts_count),
+                updated_at = CASE WHEN excluded.updated_at > updated_at THEN excluded.updated_at ELSE updated_at END
+            """,
+            params: [
+                .text(profileId), .text(trackRaw), .text(episodeId),
+                .bool(comprehensionPassed), .optionalInt(selectedAnswer),
+                .int(bestShadowScore), .int(attemptsCount), .text(updatedAt)
+            ]
+        )
+    }
+
+    private static func resolvedGrammarDueAt(
+        _ entry: GrammarProgressEntry,
+        multiplier: SRSMultiplier
+    ) -> String {
+        let trimmed = entry.dueAt?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmed = trimmed, !trimmed.isEmpty {
+            return trimmed
+        }
+        return SRSEngine.estimateDueAtIso(
+            lastReviewedAt: entry.lastReviewedAt,
+            stageNum: entry.srsStageNum,
+            multiplier: multiplier
+        )
+    }
+
+    private static func canonicalListeningEpisodeId(track: TrackKey, episodeId: String) -> String {
+        let prefix = "\(track.rawValue)-ep-"
+        guard episodeId.hasPrefix(prefix),
+              let idx = Int(episodeId.dropFirst(prefix.count)),
+              let exercises = TracksData.listeningByTrack[track],
+              idx >= 0 && idx < exercises.count else {
+            return episodeId
+        }
+        return exercises[idx].id
     }
 
     // MARK: - Initial Seed & One-Time UserDefaults Migration
@@ -695,7 +788,7 @@ public final class SQLiteDatabase {
                         .text("default"), .text(gid), .int(gp.srsStageNum), .text(gp.srsStage),
                         .int(gp.score), .text(gp.status.rawValue), .int(gp.reviewsCount),
                         .int(gp.correctCount), .text(gp.lastReviewedAt),
-                        .text(gp.dueAt ?? gp.lastReviewedAt), .text(gp.nextDueLabel)
+                        .text(Self.resolvedGrammarDueAt(gp, multiplier: srsMultiplier)), .text(gp.nextDueLabel)
                     ]
                 )
             }
@@ -1407,6 +1500,7 @@ public final class SQLiteDatabase {
             id: row.string("id"),
             track: TrackKey(rawValue: row.string("track")) ?? .jlpt,
             lang: row.string("lang"),
+            level: row.optionalString("level").flatMap { $0.isEmpty ? nil : $0 },
             stage: row.string("stage"),
             pattern: row.string("pattern"),
             pos: row.string("pos"),
@@ -1424,17 +1518,18 @@ public final class SQLiteDatabase {
     }
 
     private func insertFlashcardTx(profileId: String, card: FlashcardItem, createdAt: String) throws {
+        let cleanLevel = card.level.flatMap { $0.isEmpty ? nil : $0 }
         try runUpdate(
             """
             INSERT OR IGNORE INTO custom_flashcards (
-                id, profile_id, track, lang, stage, pattern, pos, meaning, nuance,
+                id, profile_id, track, lang, level, stage, pattern, pos, meaning, nuance,
                 jp, en, srs_stage_num, reviews_count, correct_count, last_reviewed_at, due_at, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             params: [
                 .text(card.id), .text(profileId), .text(card.track.rawValue), .text(card.lang),
-                .text(card.stage), .text(card.pattern), .text(card.pos), .text(card.meaning),
-                .text(card.nuance), .text(card.jp), .text(card.en),
+                .optionalText(cleanLevel), .text(card.stage), .text(card.pattern), .text(card.pos),
+                .text(card.meaning), .text(card.nuance), .text(card.jp), .text(card.en),
                 .int(card.srsStageNum ?? 1), .int(card.reviewsCount ?? 0), .int(card.correctCount ?? 0),
                 .optionalText(card.lastReviewedAt), .text(card.dueAt ?? createdAt), .text(createdAt)
             ]
@@ -1600,7 +1695,7 @@ public final class SQLiteDatabase {
             params: [
                 .text(article.id), .text(profileId), .text(article.track.rawValue),
                 .text("AI Read"), .text(titleText.isEmpty ? "Custom Article" : titleText),
-                .text(article.date), .text(article.badge), .text(preview),
+                .text(article.date), .text(article.level ?? ""), .text(preview),
                 .text(Self.encodeJSON(article.paragraphs)), .text(article.translation),
                 .text(Self.encodeJSON(highlights)), .text(article.lang), .text(article.badge),
                 .text(article.readTime), .text(Self.encodeJSON(article.titleSegments)),
@@ -2288,7 +2383,11 @@ public final class SQLiteDatabase {
 
     // MARK: - Bootstrap Snapshot
 
-    public func getBootstrap(profileId: String = "default", now: Date = Date()) throws -> DatabaseSnapshot {
+    public func getBootstrap(
+        profileId: String = "default",
+        now: Date = Date(),
+        studyHistoryLimit: Int? = 50
+    ) throws -> DatabaseSnapshot {
         return try withLock {
             var profile = try requireProfile(profileId)
             let todayIso = GamificationEngine.getLocalDateIso(now)
@@ -2362,6 +2461,7 @@ public final class SQLiteDatabase {
                     id: r.string("id"),
                     track: track,
                     lang: r.string("lang", fallback: TracksData.trackMeta[track]?.langCode ?? "ja-JP"),
+                    level: r.optionalString("level").flatMap { $0.isEmpty ? nil : $0 },
                     badge: r.string("badge", fallback: "AI Read"),
                     date: r.string("date_label", fallback: "Just now"),
                     readTime: r.string("read_time", fallback: "2 min"),
@@ -2466,10 +2566,10 @@ public final class SQLiteDatabase {
                 )
             }
 
-            let histRows = try queryRows(
-                "SELECT * FROM study_history WHERE profile_id = ? ORDER BY timestamp DESC LIMIT 50",
-                params: [.text(profileId)]
-            )
+            let histSQL = studyHistoryLimit.map {
+                "SELECT * FROM study_history WHERE profile_id = ? ORDER BY timestamp DESC LIMIT \(max(0, $0))"
+            } ?? "SELECT * FROM study_history WHERE profile_id = ? ORDER BY timestamp DESC"
+            let histRows = try queryRows(histSQL, params: [.text(profileId)])
             let studyHistory: [StudyHistoryEntry] = histRows.map { r in
                 let ts = r.string("timestamp")
                 let label = ts.prefix(10) == todayIso ? "Today" : r.string("date_label", fallback: "Today")
@@ -2567,7 +2667,7 @@ public final class SQLiteDatabase {
     // MARK: - Export, Import & Reset
 
     public func exportBackup(profileId: String = "default") throws -> ProgressBackupPayload {
-        let snap = try getBootstrap(profileId: profileId)
+        let snap = try getBootstrap(profileId: profileId, studyHistoryLimit: nil)
         let p = snap.profile
         return ProgressBackupPayload(
             version: 2,
@@ -2698,6 +2798,7 @@ public final class SQLiteDatabase {
             )
 
             for (gid, gp) in payload.grammarProgress {
+                let resolvedDue = Self.resolvedGrammarDueAt(gp, multiplier: payload.srsMultiplier)
                 try runUpdate(
                     """
                     INSERT OR IGNORE INTO grammar_progress (
@@ -2709,7 +2810,7 @@ public final class SQLiteDatabase {
                         .text(profileId), .text(gid), .int(gp.srsStageNum), .text(gp.srsStage),
                         .int(gp.score), .text(gp.status.rawValue), .int(gp.reviewsCount),
                         .int(gp.correctCount), .text(gp.lastReviewedAt),
-                        .text(gp.dueAt ?? gp.lastReviewedAt), .text(gp.nextDueLabel)
+                        .text(resolvedDue), .text(gp.nextDueLabel)
                     ]
                 )
             }
@@ -2736,8 +2837,12 @@ public final class SQLiteDatabase {
                 )
             }
 
-            if let sets = payload.customQuizSets, !sets.isEmpty {
+            var importedQuestionKeys = Set<String>()
+            if let sets = payload.customQuizSets {
                 for s in sets {
+                    for q in s.questions {
+                        importedQuestionKeys.insert("\(s.track.rawValue)\u{1f}\(q.cat)\u{1f}\(q.prompt)\u{1f}\(q.answer)\u{1f}\(q.options.joined(separator: "\u{1e}"))")
+                    }
                     try runUpdate(
                         "INSERT OR IGNORE INTO custom_quizzes (id, profile_id, track, title, questions_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                         params: [
@@ -2746,16 +2851,20 @@ public final class SQLiteDatabase {
                         ]
                     )
                 }
-            } else {
-                for (track, questions) in payload.customQuizzes where !questions.isEmpty {
-                    try runUpdate(
-                        "INSERT OR IGNORE INTO custom_quizzes (id, profile_id, track, title, questions_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                        params: [
-                            .text(Self.generateId("custom-quiz")), .text(profileId), .text(track.rawValue),
-                            .text("\(track.rawValue.uppercased()) Custom Quiz"), .text(Self.encodeJSON(questions)), .text(nowIso)
-                        ]
-                    )
+            }
+            for (track, questions) in payload.customQuizzes where !questions.isEmpty {
+                let extra = questions.filter { q in
+                    let key = "\(track.rawValue)\u{1f}\(q.cat)\u{1f}\(q.prompt)\u{1f}\(q.answer)\u{1f}\(q.options.joined(separator: "\u{1e}"))"
+                    return importedQuestionKeys.insert(key).inserted
                 }
+                guard !extra.isEmpty else { continue }
+                try runUpdate(
+                    "INSERT OR IGNORE INTO custom_quizzes (id, profile_id, track, title, questions_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    params: [
+                        .text(Self.generateId("custom-quiz")), .text(profileId), .text(track.rawValue),
+                        .text("\(track.rawValue.uppercased()) Custom Quiz"), .text(Self.encodeJSON(extra)), .text(nowIso)
+                    ]
+                )
             }
 
             for qa in payload.quizAttempts {
@@ -2769,37 +2878,32 @@ public final class SQLiteDatabase {
                 )
             }
 
-            if !payload.practicedCharDetails.isEmpty {
-                for pc in payload.practicedCharDetails {
-                    try runUpdate(
-                        "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, ?, ?)",
-                        params: [.text(profileId), .text(pc.track.rawValue), .text(pc.charKey), .int(max(1, pc.strokeCount)), .text(pc.practicedAt)]
-                    )
-                }
-            } else {
-                for ck in payload.practicedChars {
-                    let prefix = String(ck.split(separator: ":").first ?? "")
-                    let track = TrackKey(rawValue: prefix) ?? payload.activeTrack
-                    try runUpdate(
-                        "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, 1, ?)",
-                        params: [.text(profileId), .text(track.rawValue), .text(ck), .text(nowIso)]
-                    )
-                }
+            for pc in payload.practicedCharDetails {
+                try runUpdate(
+                    "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, ?, ?)",
+                    params: [.text(profileId), .text(pc.track.rawValue), .text(pc.charKey), .int(max(1, pc.strokeCount)), .text(pc.practicedAt)]
+                )
+            }
+            for ck in payload.practicedChars {
+                let prefix = String(ck.split(separator: ":").first ?? "")
+                let track = TrackKey(rawValue: prefix) ?? payload.activeTrack
+                try runUpdate(
+                    "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, 1, ?)",
+                    params: [.text(profileId), .text(track.rawValue), .text(ck), .text(nowIso)]
+                )
             }
 
             for lp in payload.listeningProgress {
-                try runUpdate(
-                    """
-                    INSERT OR IGNORE INTO listening_progress (
-                        profile_id, track, episode_id, comprehension_passed, selected_answer,
-                        best_shadow_score, attempts_count, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    params: [
-                        .text(profileId), .text(lp.track.rawValue), .text(lp.episodeId),
-                        .bool(lp.comprehensionPassed), .optionalInt(lp.selectedAnswer),
-                        .int(lp.bestShadowScore), .int(lp.attemptsCount), .text(lp.updatedAt)
-                    ]
+                let canonicalEpId = Self.canonicalListeningEpisodeId(track: lp.track, episodeId: lp.episodeId)
+                try upsertMergedListeningProgress(
+                    profileId: profileId,
+                    trackRaw: lp.track.rawValue,
+                    episodeId: canonicalEpId,
+                    comprehensionPassed: lp.comprehensionPassed,
+                    selectedAnswer: lp.selectedAnswer,
+                    bestShadowScore: lp.bestShadowScore,
+                    attemptsCount: lp.attemptsCount,
+                    updatedAt: lp.updatedAt
                 )
             }
 

@@ -454,5 +454,6 @@ export interface CloudHealthInfo {
   profileCount: number;
   curriculumCount: number;
   geminiConfigured?: boolean;
+  authRequired?: boolean;
   error?: string;
 }

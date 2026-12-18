@@ -82,6 +82,16 @@ public enum SRSEngine {
         return formatISO8601(baseDate.addingTimeInterval(deltaSeconds))
     }
 
+    public static func estimateDueAtIso(
+        lastReviewedAt: String,
+        stageNum: Int,
+        multiplier: SRSMultiplier
+    ) -> String {
+        let preStage = max(1, stageNum - 1)
+        let intervalHours = getIntervalHours(stageNum: preStage, multiplier: multiplier)[.good] ?? baseHoursGood
+        return computeDueAtIso(nowIso: lastReviewedAt, intervalHours: intervalHours)
+    }
+
     private static func advanceStageAndScore(
         currentStageNum: Int,
         currentScore: Int,

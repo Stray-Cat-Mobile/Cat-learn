@@ -214,7 +214,7 @@ export class ProfileConflictError extends Error {
 
 const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
@@ -631,9 +631,10 @@ export function normalizeBackupPayload(
       : nowIso;
   const createdAt = base.profile?.createdAt || nowIso;
   const lastActiveDate =
-    typeof nested?.lastActiveDate === 'string' && nested.lastActiveDate.trim()
-      ? nested.lastActiveDate.trim()
-      : nowIso.slice(0, 10);
+    asNullableDateIso(nested?.lastActiveDate, null) ??
+    lastStreakDate ??
+    asNullableDateIso(base.profile?.lastActiveDate, null) ??
+    nowIso.slice(0, 10);
 
   const profile: ProfileRecord = {
     id: profileId,
@@ -1107,18 +1108,21 @@ export function mergeProfileBackups(
   const existingDate = existing.lastStreakDate || '';
   const incomingDate = incoming.lastStreakDate || '';
   let lastStreakDate: string | null;
+  let lastActiveDate: string;
   let streakDays: number;
   let xpToday: number;
   let reviewsCompletedToday: number;
   let streakFreezes: number;
   if (existingDate > incomingDate) {
     lastStreakDate = existing.lastStreakDate;
+    lastActiveDate = existingDate;
     streakDays = existing.streakDays;
     xpToday = existing.xpToday;
     reviewsCompletedToday = existing.reviewsCompletedToday;
     streakFreezes = existing.streakFreezes;
   } else if (incomingDate > existingDate) {
     lastStreakDate = incoming.lastStreakDate;
+    lastActiveDate = incomingDate;
     streakDays = incoming.streakDays;
     xpToday = incoming.xpToday;
     reviewsCompletedToday = incoming.reviewsCompletedToday;
@@ -1127,8 +1131,30 @@ export function mergeProfileBackups(
     lastStreakDate = incoming.lastStreakDate ?? existing.lastStreakDate;
     streakDays = Math.max(existing.streakDays, incoming.streakDays);
     xpToday = Math.max(existing.xpToday, incoming.xpToday);
-    reviewsCompletedToday = Math.max(existing.reviewsCompletedToday, incoming.reviewsCompletedToday);
     streakFreezes = Math.min(existing.streakFreezes, incoming.streakFreezes);
+    if (existingDate) {
+      lastActiveDate = existingDate;
+      reviewsCompletedToday = Math.max(
+        existing.reviewsCompletedToday,
+        incoming.reviewsCompletedToday
+      );
+    } else {
+      const existingActive = asNullableDateIso(existing.profile?.lastActiveDate, null) || '';
+      const incomingActive = asNullableDateIso(incoming.profile?.lastActiveDate, null) || '';
+      if (existingActive > incomingActive) {
+        lastActiveDate = existingActive;
+        reviewsCompletedToday = existing.reviewsCompletedToday;
+      } else if (incomingActive > existingActive) {
+        lastActiveDate = incomingActive;
+        reviewsCompletedToday = incoming.reviewsCompletedToday;
+      } else {
+        lastActiveDate = existingActive || incoming.updatedAt.slice(0, 10);
+        reviewsCompletedToday = Math.max(
+          existing.reviewsCompletedToday,
+          incoming.reviewsCompletedToday
+        );
+      }
+    }
   }
 
   const currentLevelByTrack: Record<TrackKey, string> = {
@@ -1288,33 +1314,57 @@ export function mergeProfileBackups(
   const incomingWeek = getWeekMondayIso(incomingDate);
   const existingWeekly = asWeeklyCheckins(existing.weeklyCheckins);
   const incomingWeekly = asWeeklyCheckins(incoming.weeklyCheckins);
-  let weeklyCheckins: boolean[];
-  if (existingWeek && incomingWeek && existingWeek !== incomingWeek) {
-    weeklyCheckins = existingWeek > incomingWeek ? existingWeekly : incomingWeekly;
-  } else if (existingWeek && !incomingWeek) {
-    weeklyCheckins = existingWeekly;
-  } else if (!existingWeek && incomingWeek) {
-    weeklyCheckins = incomingWeekly;
-  } else {
-    weeklyCheckins = existingWeekly.map((v, i) => Boolean(v || incomingWeekly[i]));
+  const validDailyCheckins: Array<{ dateIso: string; week: string }> = [];
+  let latestDailyWeek = '';
+  for (const c of dailyCheckins) {
+    const valid = asNullableDateIso(c.dateIso, null);
+    if (!valid) continue;
+    const week = getWeekMondayIso(valid);
+    validDailyCheckins.push({ dateIso: valid, week });
+    if (week > latestDailyWeek) latestDailyWeek = week;
+  }
+  const maxStreakWeek = existingWeek >= incomingWeek ? existingWeek : incomingWeek;
+  const targetWeek = latestDailyWeek > maxStreakWeek ? latestDailyWeek : maxStreakWeek;
+  const weeklyCheckins =
+    targetWeek > maxStreakWeek
+      ? [false, false, false, false, false, false, false]
+      : existingWeek > incomingWeek
+        ? existingWeekly
+        : incomingWeek > existingWeek
+          ? incomingWeekly
+          : existingWeekly.map((v, i) => Boolean(v || incomingWeekly[i]));
+  if (targetWeek) {
+    for (const c of validDailyCheckins) {
+      if (c.week === targetWeek) {
+        weeklyCheckins[(new Date(`${c.dateIso}T00:00:00Z`).getUTCDay() + 6) % 7] = true;
+      }
+    }
   }
 
   const xpEarned = Math.max(existing.xpEarned, incoming.xpEarned);
   const longestStreak = Math.max(existing.longestStreak, incoming.longestStreak, streakDays);
 
-  // When a fresh-start device merges minor offline items (e.g. a bookmark) into an established profile,
-  // keep the established profile's settings/notifications/chat instead of overwriting with defaults.
-  const useExistingPrefs =
-    keepExistingPrefs ||
-    (incoming.isFreshStart && !existing.isFreshStart) ||
-    (!hasCoreProgress(incoming) && hasCoreProgress(existing));
+  // When a fresh-start device without core progress merges minor offline items (e.g. a bookmark) into
+  // an established profile, keep the established settings/notifications and ignore the default welcome chat.
+  const isIncomingWithoutCore =
+    keepExistingPrefs || (!hasCoreProgress(incoming) && hasCoreProgress(existing));
+  const useExistingPrefs = isIncomingWithoutCore || (incoming.isFreshStart && !existing.isFreshStart);
   const prefs = useExistingPrefs ? existing : incoming;
-  const notifications = useExistingPrefs
+  const readNotifIds = new Set(
+    (existing.notifications || [])
+      .filter((n) => isPlainObject(n) && typeof n.id === 'string' && n.unread === false)
+      .map((n) => n.id)
+  );
+  const notifications = isIncomingWithoutCore
     ? existing.notifications
-    : mergeById(existing.notifications, incoming.notifications);
-  const chatMessages = useExistingPrefs
-    ? existing.chatMessages
-    : mergeById(incoming.chatMessages, existing.chatMessages);
+    : mergeById(existing.notifications, incoming.notifications).map((n) =>
+        readNotifIds.has(n.id) ? { ...n, unread: false } : n
+      );
+  const incomingChat =
+    useExistingPrefs || (existing.chatMessages?.length ?? 0) > 0
+      ? (incoming.chatMessages || []).filter((m) => isPlainObject(m) && m.id !== 'welcome')
+      : incoming.chatMessages;
+  const chatMessages = mergeById(incomingChat, existing.chatMessages);
   const createdAt = existing.profile?.createdAt || incoming.profile?.createdAt || incoming.updatedAt;
 
   return {
@@ -1356,6 +1406,7 @@ export function mergeProfileBackups(
       completedStages,
       xpEarned,
       reviewsCompletedToday,
+      lastActiveDate,
       streakDays,
       xpToday,
       lastStreakDate,
@@ -1400,14 +1451,14 @@ function hasCoreProgress(p: ProgressBackupPayload): boolean {
     Object.keys(p.grammarProgress || {}).length > 0 ||
     (p.studyHistory?.length ?? 0) > 0 ||
     (p.quizAttempts?.length ?? 0) > 0 ||
-    (p.listeningProgress?.length ?? 0) > 0 ||
-    (p.dailyCheckins?.length ?? 0) > 0
+    (p.listeningProgress?.length ?? 0) > 0
   );
 }
 
 function hasProfileData(p: ProgressBackupPayload): boolean {
   return (
     hasCoreProgress(p) ||
+    (p.dailyCheckins?.length ?? 0) > 0 ||
     (p.savedGrammarIds?.length ?? 0) > 0 ||
     (p.customFlashcards?.length ?? 0) > 0 ||
     (p.customNews?.length ?? 0) > 0 ||
@@ -1415,7 +1466,10 @@ function hasProfileData(p: ProgressBackupPayload): boolean {
     (p.customQuizSets?.length ?? 0) > 0 ||
     (p.readNewsIds?.length ?? 0) > 0 ||
     (p.practicedChars?.length ?? 0) > 0 ||
-    (p.practicedCharDetails?.length ?? 0) > 0
+    (p.practicedCharDetails?.length ?? 0) > 0 ||
+    (p.chatMessages || []).some(
+      (m) => isPlainObject(m) && typeof m.id === 'string' && Boolean(m.id.trim()) && m.id !== 'welcome'
+    )
   );
 }
 

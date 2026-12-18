@@ -684,7 +684,7 @@ function escapeRegex(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function safeSrsSubtitle(
+export function safeSrsSubtitle(
   en: string | undefined,
   fullSentence: string,
   speech: string | undefined,
@@ -706,7 +706,7 @@ function safeSrsSubtitle(
     for (const part of blank.split('/')) {
       const normPart = normalizeSubtitleCheck(part);
       if (!normPart) continue;
-      const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(normPart)}(?![a-z0-9])`, 'i');
+      const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(normPart)}(?=$|[^a-z0-9])`, 'i');
       if (pattern.test(normEn)) {
         return fallback;
       }

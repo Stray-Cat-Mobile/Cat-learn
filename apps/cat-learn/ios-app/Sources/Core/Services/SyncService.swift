@@ -3,7 +3,7 @@
 
 import Foundation
 
-public struct BackendHealthResult: Equatable, Sendable {
+public struct BackendHealthResult: Decodable, Equatable, Sendable {
     public let ok: Bool
     public let status: String
     public let db: String?
@@ -12,6 +12,11 @@ public struct BackendHealthResult: Equatable, Sendable {
     public let geminiConfigured: Bool?
     public let authRequired: Bool?
     public let errorMessage: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, status, db, profileCount, curriculumCount, geminiConfigured, authRequired
+        case errorMessage = "error"
+    }
 
     public init(
         ok: Bool,
@@ -31,6 +36,20 @@ public struct BackendHealthResult: Equatable, Sendable {
         self.geminiConfigured = geminiConfigured
         self.authRequired = authRequired
         self.errorMessage = errorMessage
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let rawOk = try c.decodeIfPresent(Bool.self, forKey: .ok)
+        let rawStatus = try c.decodeIfPresent(String.self, forKey: .status)
+        db = try c.decodeIfPresent(String.self, forKey: .db)
+        profileCount = try c.decodeIfPresent(Int.self, forKey: .profileCount)
+        curriculumCount = try c.decodeIfPresent(Int.self, forKey: .curriculumCount)
+        geminiConfigured = try c.decodeIfPresent(Bool.self, forKey: .geminiConfigured)
+        authRequired = try c.decodeIfPresent(Bool.self, forKey: .authRequired)
+        errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
+        ok = rawOk ?? (rawStatus?.lowercased() == "ok" || (rawStatus == nil && db != nil))
+        status = rawStatus ?? (ok ? "ok" : "error")
     }
 }
 
@@ -71,16 +90,6 @@ public struct CurriculumFetchResult: Equatable, Sendable {
 }
 
 public enum SyncService {
-    private struct HealthEnvelope: Decodable {
-        let ok: Bool?
-        let status: String?
-        let db: String?
-        let profileCount: Int?
-        let curriculumCount: Int?
-        let geminiConfigured: Bool?
-        let authRequired: Bool?
-        let error: String?
-    }
 
     private struct ImportEnvelope: Decodable {
         let imported: Bool?
@@ -150,19 +159,10 @@ public enum SyncService {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return BackendHealthResult(ok: false, status: "error", errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
             }
-            if let decoded = try? JSONDecoder().decode(HealthEnvelope.self, from: data) {
-                return BackendHealthResult(
-                    ok: decoded.ok ?? true,
-                    status: decoded.status ?? "ok",
-                    db: decoded.db,
-                    profileCount: decoded.profileCount,
-                    curriculumCount: decoded.curriculumCount,
-                    geminiConfigured: decoded.geminiConfigured,
-                    authRequired: decoded.authRequired,
-                    errorMessage: decoded.error
-                )
+            if let decoded = try? JSONDecoder().decode(BackendHealthResult.self, from: data) {
+                return decoded
             }
-            return BackendHealthResult(ok: true, status: "ok")
+            return BackendHealthResult(ok: false, status: "invalid", errorMessage: "Invalid JSON response from server.")
         } catch {
             return BackendHealthResult(ok: false, status: "offline", errorMessage: error.localizedDescription)
         }
@@ -188,6 +188,10 @@ public enum SyncService {
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return SyncPullResult(ok: false, errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
+            }
+            guard let rawObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  ProgressBackupPayload.hasRecognizedBackupField(rawObj) else {
+                return SyncPullResult(ok: false, errorMessage: "Invalid JSON response from sync server.")
             }
             let decoded = try JSONDecoder().decode(ProgressBackupPayload.self, from: data)
             return SyncPullResult(ok: true, payload: decoded)
@@ -228,8 +232,21 @@ public enum SyncService {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return SyncPushResult(ok: false, errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
             }
-            let env = try? JSONDecoder().decode(ImportEnvelope.self, from: data)
-            return SyncPushResult(ok: env?.imported ?? true, importedBootstrap: env?.bootstrap)
+            let rawObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let env = try JSONDecoder().decode(ImportEnvelope.self, from: data)
+            let imported = env.imported == true
+            let validBootstrap: ProgressBackupPayload?
+            if let bootstrapDict = rawObj?["bootstrap"] as? [String: Any],
+               ProgressBackupPayload.hasRecognizedBackupField(bootstrapDict) {
+                validBootstrap = env.bootstrap
+            } else {
+                validBootstrap = nil
+            }
+            return SyncPushResult(
+                ok: imported,
+                importedBootstrap: validBootstrap,
+                errorMessage: imported ? nil : (env.error ?? "Server rejected import.")
+            )
         } catch {
             return SyncPushResult(ok: false, errorMessage: error.localizedDescription)
         }
