@@ -1,4 +1,5 @@
 export const BACKEND_URL_STORAGE_KEY = 'bunpro_ai_server_url';
+export const API_AUTH_TOKEN_STORAGE_KEY = 'bunpro_api_auth_token';
 
 export function normalizeServerUrl(raw: string): string {
   const trimmed = raw.trim();
@@ -47,6 +48,44 @@ export function saveBackendUrl(raw: string): string {
     }
   }
   return normalized;
+}
+
+export function getStoredApiAuthToken(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (localStorage.getItem(API_AUTH_TOKEN_STORAGE_KEY) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveApiAuthToken(raw: string): string {
+  const trimmed = raw.trim();
+  if (typeof window !== 'undefined') {
+    try {
+      if (trimmed) {
+        localStorage.setItem(API_AUTH_TOKEN_STORAGE_KEY, trimmed);
+      } else {
+        localStorage.removeItem(API_AUTH_TOKEN_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return trimmed;
+}
+
+export function buildApiHeaders(
+  extra?: Record<string, string>,
+  overrideToken?: string
+): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const token =
+    typeof overrideToken === 'string' ? overrideToken.trim() : getStoredApiAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 export function buildApiUrl(path: string, overrideBase?: string): string {

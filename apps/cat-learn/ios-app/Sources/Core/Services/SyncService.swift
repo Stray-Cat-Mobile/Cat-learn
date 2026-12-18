@@ -10,6 +10,7 @@ public struct BackendHealthResult: Equatable, Sendable {
     public let profileCount: Int?
     public let curriculumCount: Int?
     public let geminiConfigured: Bool?
+    public let authRequired: Bool?
     public let errorMessage: String?
 
     public init(
@@ -19,6 +20,7 @@ public struct BackendHealthResult: Equatable, Sendable {
         profileCount: Int? = nil,
         curriculumCount: Int? = nil,
         geminiConfigured: Bool? = nil,
+        authRequired: Bool? = nil,
         errorMessage: String? = nil
     ) {
         self.ok = ok
@@ -27,6 +29,7 @@ public struct BackendHealthResult: Equatable, Sendable {
         self.profileCount = profileCount
         self.curriculumCount = curriculumCount
         self.geminiConfigured = geminiConfigured
+        self.authRequired = authRequired
         self.errorMessage = errorMessage
     }
 }
@@ -75,6 +78,7 @@ public enum SyncService {
         let profileCount: Int?
         let curriculumCount: Int?
         let geminiConfigured: Bool?
+        let authRequired: Bool?
         let error: String?
     }
 
@@ -91,6 +95,28 @@ public enum SyncService {
     private static func normalizedProfileId(_ profileId: String) -> String {
         let trimmed = profileId.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "default" : trimmed
+    }
+
+    private static func applyAuthHeader(_ req: inout URLRequest, token: String) {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            req.setValue("Bearer \(trimmed)", forHTTPHeaderField: "Authorization")
+        }
+    }
+
+    private static func httpErrorMessage(statusCode: Int, data: Data) -> String {
+        if statusCode == 401 {
+            return "Unauthorized — set API Auth Token in Settings."
+        }
+        if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data),
+           let err = env.error?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !err.isEmpty {
+            return err
+        }
+        if statusCode == 503 {
+            return "Service unavailable (HTTP 503)."
+        }
+        return "HTTP \(statusCode)"
     }
 
     public static func makeEndpointURL(serverURL: String, path: String) -> URL? {
@@ -122,10 +148,7 @@ public enum SyncService {
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data), let err = env.error, !err.isEmpty {
-                    return BackendHealthResult(ok: false, status: "error", errorMessage: err)
-                }
-                return BackendHealthResult(ok: false, status: "error", errorMessage: "HTTP \(http.statusCode)")
+                return BackendHealthResult(ok: false, status: "error", errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
             }
             if let decoded = try? JSONDecoder().decode(HealthEnvelope.self, from: data) {
                 return BackendHealthResult(
@@ -135,6 +158,7 @@ public enum SyncService {
                     profileCount: decoded.profileCount,
                     curriculumCount: decoded.curriculumCount,
                     geminiConfigured: decoded.geminiConfigured,
+                    authRequired: decoded.authRequired,
                     errorMessage: decoded.error
                 )
             }
@@ -145,7 +169,11 @@ public enum SyncService {
     }
 
     // Port of GET /api/bootstrap (server.ts L64-74)
-    public static func pullBootstrap(serverURL: String, profileId: String = "default") async -> SyncPullResult {
+    public static func pullBootstrap(
+        serverURL: String,
+        profileId: String = "default",
+        authToken: String = ""
+    ) async -> SyncPullResult {
         guard let url = makeEndpointURL(serverURL: serverURL, path: "/api/bootstrap") else {
             return SyncPullResult(ok: false, errorMessage: "Server URL is not configured or invalid.")
         }
@@ -154,14 +182,12 @@ public enum SyncService {
         req.httpMethod = "GET"
         req.timeoutInterval = 12
         req.setValue(normalizedProfileId(profileId), forHTTPHeaderField: "X-Profile-Id")
+        applyAuthHeader(&req, token: authToken)
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data), let err = env.error, !err.isEmpty {
-                    return SyncPullResult(ok: false, errorMessage: err)
-                }
-                return SyncPullResult(ok: false, errorMessage: "HTTP \(http.statusCode)")
+                return SyncPullResult(ok: false, errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
             }
             let decoded = try JSONDecoder().decode(ProgressBackupPayload.self, from: data)
             return SyncPullResult(ok: true, payload: decoded)
@@ -174,7 +200,9 @@ public enum SyncService {
     public static func pushBackup(
         serverURL: String,
         profileId: String = "default",
-        payload: ProgressBackupPayload
+        payload: ProgressBackupPayload,
+        authToken: String = "",
+        replace: Bool = false
     ) async -> SyncPushResult {
         guard let url = makeEndpointURL(serverURL: serverURL, path: "/api/import") else {
             return SyncPushResult(ok: false, errorMessage: "Server URL is not configured or invalid.")
@@ -185,15 +213,16 @@ public enum SyncService {
         req.timeoutInterval = 15
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(normalizedProfileId(profileId), forHTTPHeaderField: "X-Profile-Id")
+        applyAuthHeader(&req, token: authToken)
+        if replace {
+            req.setValue("true", forHTTPHeaderField: "X-Sync-Replace")
+        }
 
         do {
             req.httpBody = try JSONEncoder().encode(payload)
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                if let env = try? JSONDecoder().decode(ImportEnvelope.self, from: data), let err = env.error, !err.isEmpty {
-                    return SyncPushResult(ok: false, errorMessage: err)
-                }
-                return SyncPushResult(ok: false, errorMessage: "HTTP \(http.statusCode)")
+                return SyncPushResult(ok: false, errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
             }
             let env = try? JSONDecoder().decode(ImportEnvelope.self, from: data)
             return SyncPushResult(ok: env?.imported ?? true, importedBootstrap: env?.bootstrap)
@@ -203,7 +232,10 @@ public enum SyncService {
     }
 
     // Port of GET /api/curriculum (server.ts L92-100)
-    public static func fetchCurriculum(serverURL: String) async -> CurriculumFetchResult {
+    public static func fetchCurriculum(
+        serverURL: String,
+        authToken: String = ""
+    ) async -> CurriculumFetchResult {
         guard let url = makeEndpointURL(serverURL: serverURL, path: "/api/curriculum") else {
             return CurriculumFetchResult(ok: false, errorMessage: "Server URL is not configured or invalid.")
         }
@@ -211,14 +243,12 @@ public enum SyncService {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.timeoutInterval = 12
+        applyAuthHeader(&req, token: authToken)
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data), let err = env.error, !err.isEmpty {
-                    return CurriculumFetchResult(ok: false, errorMessage: err)
-                }
-                return CurriculumFetchResult(ok: false, errorMessage: "HTTP \(http.statusCode)")
+                return CurriculumFetchResult(ok: false, errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
             }
             let decoded = try JSONDecoder().decode(CurriculumBundle.self, from: data)
             return CurriculumFetchResult(ok: true, bundle: decoded)

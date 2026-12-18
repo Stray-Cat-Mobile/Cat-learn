@@ -104,7 +104,7 @@ public struct StatsView: View {
                     Text(meta.statsPathTitle)
                         .font(CatFont.headlineMd)
                         .foregroundColor(palette.ink)
-                    Text("\(store.reviewsCompletedToday) reviews completed today · \(store.xpEarned) XP")
+                    Text("\(store.xpToday)/\(store.dailyXpGoal) XP today · \(store.xpEarned) total XP · \(store.totalStarsEarned(for: store.activeTrack))★")
                         .font(CatFont.bodySm)
                         .foregroundColor(palette.ink2)
                 }
@@ -154,22 +154,22 @@ public struct StatsView: View {
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface2))
 
             HStack(spacing: 8) {
-                tilePair(label: "Mastered", value: "\(stats.masteredCount)", valueColor: palette.ink)
-                tilePair(label: "Due Now", value: "\(stats.dueCount)", valueColor: palette.primary)
-                tilePair(label: "Pending", value: "\(stats.pendingCount)", valueColor: palette.onSurface2)
+                tilePair(label: "Stages Cleared", value: "\(store.completedStageCount(for: store.activeTrack))", valueColor: palette.primary)
+                tilePair(label: "Stars", value: "\(store.totalStarsEarned(for: store.activeTrack))★", valueColor: palette.ink)
+                tilePair(label: "Due Now", value: "\(stats.dueCount)", valueColor: palette.onSurface2)
             }
 
-            if isFreshEmpty {
+            if isFreshEmpty && store.completedStageCount(for: store.activeTrack) == 0 {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("No study data recorded yet. Start your first lesson or load sample local data to preview stats.")
+                    Text("No study data recorded yet. Start your first stage or load sample local data to preview stats.")
                         .font(CatFont.bodySm)
                         .foregroundColor(palette.ink2)
 
                     HStack(spacing: 8) {
                         Button {
-                            store.navigate(to: .srsSession)
+                            store.navigate(to: .roadmap)
                         } label: {
-                            Text("Start First Lesson")
+                            Text("Start Stage 1")
                                 .font(CatFont.labelMd)
                                 .foregroundColor(palette.onPrimary)
                                 .frame(maxWidth: .infinity)
@@ -211,27 +211,28 @@ public struct StatsView: View {
     }
 
     private var statTilesRow: some View {
-        HStack(alignment: .top, spacing: 8) {
+        let rank = store.xpLevelInfo
+        return HStack(alignment: .top, spacing: 8) {
             metricTile(
-                title: "Daily Goal",
-                value: "\(store.reviewsCompletedToday)/\(stats.dailyGoalReviewsTarget)",
-                delta: "\(stats.dailyGoalProgressPct)% complete",
+                title: "Daily XP",
+                value: "\(store.xpToday)/\(store.dailyXpGoal)",
+                delta: "\(store.dailyXpProgressPct)% goal",
                 deltaColor: palette.primary,
-                cap: "\(store.dailyGoalMinutes)m/day target"
+                cap: "Lv.\(rank.level) \(rank.title)"
             )
             metricTile(
                 title: "Streak",
                 value: "\(store.streakDays)d",
-                delta: "\(activeWeekDays)/7 this week",
+                delta: "Best \(store.longestStreak)d · \(store.streakFreezes)❄",
                 deltaColor: palette.success,
-                cap: store.streakDays == 0 ? "Check in today" : "Active streak"
+                cap: "\(activeWeekDays)/7 this week"
             )
             metricTile(
                 title: "Retention",
                 value: String(format: "%.1f%%", stats.retentionPct),
                 delta: "\(stats.totalReviews) reviews",
                 deltaColor: palette.success,
-                cap: stats.totalReviews == 0 ? "No reviews yet" : "85.0% target"
+                cap: "\(store.completedStageCount(for: store.activeTrack)) stages cleared"
             )
         }
     }
@@ -267,7 +268,9 @@ public struct StatsView: View {
     }
 
     private var activityBreakdownSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let stagesCleared = store.completedStageCount(for: store.activeTrack)
+        let starsEarned = store.totalStarsEarned(for: store.activeTrack)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Activity Breakdown")
                     .font(CatFont.headlineSm)
@@ -280,6 +283,12 @@ public struct StatsView: View {
             }
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                activityCard(
+                    title: "Roadmap Stages",
+                    value: "\(stagesCleared) \(stagesCleared == 1 ? "stage" : "stages")",
+                    subtitle: "\(starsEarned)★ earned",
+                    target: .roadmap
+                )
                 activityCard(
                     title: "Quizzes",
                     value: "\(trackQuizAttempts.count) \(trackQuizAttempts.count == 1 ? "attempt" : "attempts")",

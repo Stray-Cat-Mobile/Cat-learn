@@ -24,17 +24,20 @@ public struct AIConfig: Equatable, Sendable {
     public var geminiModel: String
     public var customServerURL: String
     public var profileId: String?
+    public var apiAuthToken: String = ""
 
     public init(
         geminiAPIKey: String = "",
         geminiModel: String = "gemini-2.5-flash",
         customServerURL: String = "",
-        profileId: String? = nil
+        profileId: String? = nil,
+        apiAuthToken: String = ""
     ) {
         self.geminiAPIKey = geminiAPIKey
         self.geminiModel = geminiModel
         self.customServerURL = customServerURL
         self.profileId = profileId
+        self.apiAuthToken = apiAuthToken
     }
 }
 
@@ -162,8 +165,7 @@ public enum AITutorService {
         config: AIConfig,
         profileId: String? = nil
     ) async -> AITutorChatResult {
-        let effectiveProfileId = (profileId ?? config.profileId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let profileHeaders: [String: String] = effectiveProfileId.isEmpty ? [:] : ["X-Profile-Id": effectiveProfileId]
+        let headers = customServerHeaders(config: config, profileId: profileId)
         let apiKey = config.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let model = config.geminiModel.trimmingCharacters(in: .whitespacesAndNewlines)
         var lastError: Error?
@@ -185,7 +187,7 @@ public enum AITutorService {
                 if !model.isEmpty {
                     body["model"] = model
                 }
-                let data = try await postJSON(url: url, body: body, headers: profileHeaders)
+                let data = try await postJSON(url: url, body: body, headers: headers)
                 if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     if let errMsg = json["error"] as? String, !errMsg.isEmpty {
                         throw NSError(domain: "AITutorService", code: -1, userInfo: [
@@ -248,8 +250,7 @@ public enum AITutorService {
         profileId: String? = nil
     ) async -> AIGeneratedLessonResult {
         let cleanTopic = topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Daily Life & Work" : topic.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveProfileId = (profileId ?? config.profileId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let profileHeaders: [String: String] = effectiveProfileId.isEmpty ? [:] : ["X-Profile-Id": effectiveProfileId]
+        let headers = customServerHeaders(config: config, profileId: profileId)
         let apiKey = config.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let model = config.geminiModel.trimmingCharacters(in: .whitespacesAndNewlines)
         var lastError: Error?
@@ -270,7 +271,7 @@ public enum AITutorService {
                 if !model.isEmpty {
                     body["model"] = model
                 }
-                let data = try await postJSON(url: url, body: body, headers: profileHeaders)
+                let data = try await postJSON(url: url, body: body, headers: headers)
                 if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     if let errMsg = json["error"] as? String, !errMsg.isEmpty {
                         throw NSError(domain: "AITutorService", code: -1, userInfo: [
@@ -333,6 +334,19 @@ public enum AITutorService {
         .hsk: "Mandarin Chinese (HSK)",
         .topik: "Korean (TOPIK)",
     ]
+
+    private static func customServerHeaders(config: AIConfig, profileId: String?) -> [String: String] {
+        var headers: [String: String] = [:]
+        let effectiveProfileId = (profileId ?? config.profileId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !effectiveProfileId.isEmpty {
+            headers["X-Profile-Id"] = effectiveProfileId
+        }
+        let trimmedToken = config.apiAuthToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedToken.isEmpty {
+            headers["Authorization"] = "Bearer \(trimmedToken)"
+        }
+        return headers
+    }
 
     private static func makeEndpointURL(base: String, path: String) -> URL? {
         let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)

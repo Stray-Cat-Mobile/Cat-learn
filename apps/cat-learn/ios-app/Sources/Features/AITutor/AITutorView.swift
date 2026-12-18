@@ -41,7 +41,8 @@ public struct AITutorView: View {
             geminiAPIKey: store.geminiAPIKey,
             geminiModel: store.geminiModel,
             customServerURL: store.aiServerURL,
-            profileId: store.activeProfileId
+            profileId: store.activeProfileId,
+            apiAuthToken: store.apiAuthToken
         )
     }
 

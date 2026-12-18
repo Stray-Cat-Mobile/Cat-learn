@@ -22,7 +22,7 @@ public struct ProfileView: View {
 
     private var meta: TrackMeta { store.currentTrackMeta }
     private var stats: TrackStatsSummary { store.trackStats }
-    private var levelInfo: LearnerLevelInfo { SRSEngine.calculateLearnerLevel(xp: store.xpEarned) }
+    private var levelInfo: XPLevelInfo { store.xpLevelInfo }
 
     private var weekDates: [String] {
         var cal = Calendar(identifier: .gregorian)
@@ -120,10 +120,11 @@ public struct ProfileView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(palette.primarySoft))
-                        Text("Lvl \(levelInfo.level) · \(store.xpEarned) XP")
+                        Text("Lv.\(levelInfo.level) \(levelInfo.title) · \(store.xpEarned) XP")
                             .font(CatFont.labelSm)
                             .monospacedDigit()
                             .foregroundColor(palette.ink2)
+                            .lineLimit(1)
                     }
                 }
 
@@ -146,7 +147,7 @@ public struct ProfileView: View {
 
             VStack(spacing: 5) {
                 HStack {
-                    Text("Level \(levelInfo.level)")
+                    Text("Level \(levelInfo.level) · \(levelInfo.title)")
                     Spacer()
                     Text("\(levelInfo.xpIntoLevel) / \(levelInfo.xpForNextLevel) XP")
                 }
@@ -163,9 +164,9 @@ public struct ProfileView: View {
             }
 
             HStack(spacing: 8) {
-                profileStat(value: "\(stats.dueCount)", label: "Due Reviews", color: palette.ink)
-                profileStat(value: "\(store.streakDays)d", label: "Streak", color: palette.ink)
-                profileStat(value: String(format: "%.1f%%", stats.retentionPct), label: "Retention", color: palette.primary)
+                profileStat(value: "\(store.completedStageCount())", label: "Stages (\(store.totalStarsEarned())★)", color: palette.ink)
+                profileStat(value: "\(store.streakDays)d", label: "Streak (Best \(store.longestStreak)d)", color: palette.ink)
+                profileStat(value: "\(store.xpToday)/\(store.dailyXpGoal)", label: "Today XP", color: palette.primary)
             }
             .padding(.top, 12)
             .overlay(Rectangle().fill(palette.line).frame(height: 1), alignment: .top)
@@ -235,7 +236,7 @@ public struct ProfileView: View {
                     ForEach(Array(store.profiles.enumerated()), id: \.element.id) { idx, p in
                         if idx > 0 { rowDivider }
                         let isActive = p.id == store.activeProfileId
-                        let pLevel = SRSEngine.calculateLearnerLevel(xp: p.xpEarned)
+                        let pLevel = GamificationEngine.calculateXpLevelInfo(totalXp: p.xpEarned)
                         Button {
                             guard !isActive else { return }
                             store.switchProfile(p.id)
@@ -422,9 +423,9 @@ public struct ProfileView: View {
     private var studyMetricsBar: some View {
         HStack(spacing: 0) {
             metricCol(
-                label: "Daily Goal",
-                value: "\(store.reviewsCompletedToday)/\(stats.dailyGoalReviewsTarget)",
-                delta: "\(stats.dailyGoalProgressPct)% done",
+                label: "Daily XP Goal",
+                value: "\(store.xpToday)/\(store.dailyXpGoal)",
+                delta: "\(store.dailyXpProgressPct)% done",
                 deltaColor: palette.primary,
                 sub: "\(store.dailyGoalMinutes) min/day"
             )
@@ -432,17 +433,17 @@ public struct ProfileView: View {
             metricCol(
                 label: "Study Streak",
                 value: "\(store.streakDays) \(store.streakDays == 1 ? "day" : "days")",
-                delta: "\(completedDays)/7 this week",
+                delta: "Best \(store.longestStreak)d · \(store.streakFreezes)❄",
                 deltaColor: palette.success,
-                sub: store.streakDays == 0 ? "Start today" : "Keep going!"
+                sub: store.streakDays == 0 ? "Start today" : "\(completedDays)/7 this week"
             )
             Rectangle().fill(palette.line).frame(width: 1)
             metricCol(
-                label: "Retention Rate",
-                value: String(format: "%.1f%%", stats.retentionPct),
-                delta: "\(stats.totalReviews) reviews",
+                label: "Stages Cleared",
+                value: "\(store.completedStageCount())",
+                delta: "\(store.totalStarsEarned())★ earned",
                 deltaColor: palette.success,
-                sub: "\(stats.dueCount) due now"
+                sub: String(format: "%.1f%% ret.", stats.retentionPct)
             )
         }
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.surface))
@@ -461,7 +462,7 @@ public struct ProfileView: View {
     }
 
     private var hasUnlockedMilestones: Bool {
-        !(store.xpEarned == 0 && store.streakDays == 0 && stats.totalReviews == 0 && store.readNewsIds.isEmpty)
+        !(store.xpEarned == 0 && store.streakDays == 0 && stats.totalReviews == 0 && store.readNewsIds.isEmpty && store.completedStages.isEmpty)
     }
 
     private var milestonesSection: some View {
@@ -494,7 +495,7 @@ public struct ProfileView: View {
             }
 
             if !hasUnlockedMilestones {
-                Text("No milestones unlocked yet. Complete a review or load sample data in Settings.")
+                Text("No milestones unlocked yet. Complete a stage or review to unlock milestones.")
                     .font(CatFont.bodyMd)
                     .foregroundColor(palette.ink2)
                     .multilineTextAlignment(.center)
@@ -506,8 +507,8 @@ public struct ProfileView: View {
                         icon: "trophy.fill",
                         iconBg: palette.secondary,
                         iconFg: palette.onSecondary,
-                        title: "\(meta.levelBadge) Grammar Mastery",
-                        sub: "\(stats.masteredCount) of \(stats.totalCount) mastered",
+                        title: "\(store.currentTrackLevel) Stage Progress",
+                        sub: "\(store.completedStageCount(for: store.activeTrack)) stages · \(store.totalStarsEarned(for: store.activeTrack))★ earned",
                         badge: "\(stats.masteredPct)%"
                     )
                     rowDivider
@@ -515,8 +516,8 @@ public struct ProfileView: View {
                         icon: "flame.fill",
                         iconBg: palette.primarySoft,
                         iconFg: palette.onPrimarySoft,
-                        title: "\(store.streakDays)-Day Bunpro Streak",
-                        sub: "Consistent daily reviews",
+                        title: "\(store.streakDays)-Day Study Streak",
+                        sub: "Longest \(store.longestStreak)d · \(store.streakFreezes) freezes left",
                         badge: "\(store.streakDays)d"
                     )
                     rowDivider
@@ -524,9 +525,9 @@ public struct ProfileView: View {
                         icon: "rosette",
                         iconBg: palette.tertiary,
                         iconFg: palette.onTertiary,
-                        title: "Bunpro Learner Rank",
+                        title: "\(levelInfo.title) Rank",
                         sub: "\(store.xpEarned) total XP earned",
-                        badge: "Lvl \(levelInfo.level)"
+                        badge: "Lv.\(levelInfo.level)"
                     )
                     if showAllMilestones {
                         rowDivider
@@ -643,7 +644,11 @@ public struct ProfileView: View {
             VStack(spacing: 0) {
                 accountRow("Profile ID", value: store.activeProfileId)
                 rowDivider
-                accountRow("Current Level", value: meta.levelBadge)
+                accountRow("Current Level", value: store.currentTrackLevel)
+                rowDivider
+                accountRow("Daily XP Goal", value: "\(store.dailyXpGoal) XP")
+                rowDivider
+                accountRow("Streak Freezes", value: "\(store.streakFreezes)")
                 rowDivider
                 accountRow("SRS Interval", value: store.srsMultiplier.badgeLabel)
             }

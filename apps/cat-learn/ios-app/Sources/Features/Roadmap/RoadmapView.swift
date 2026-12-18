@@ -1,5 +1,5 @@
 // Port of src/views/RoadmapView.tsx
-// Evidence: apps/Cat-learn/src/views/RoadmapView.tsx, apps/Cat-learn/src/utils/levelRoadmap.ts
+// Evidence: apps/Cat-learn/src/views/RoadmapView.tsx, apps/Cat-learn/src/utils/levelRoadmap.ts, apps/Cat-learn/src/utils/gamificationEngine.ts
 
 import SwiftUI
 
@@ -8,6 +8,9 @@ public struct RoadmapView: View {
     let palette: TrackPalette
 
     @State private var expandedLevels: Set<String> = []
+    @State private var pulseCurrentNode: Bool = false
+
+    private static let sCurveOffsets: [CGFloat] = [0, 46, 66, 36, -18, -56, -42, 6]
 
     private var activeLevels: [String] {
         TrackRoadmap.getTrackLevels(store.activeTrack)
@@ -25,16 +28,26 @@ public struct RoadmapView: View {
         TrackRoadmap.getNextLevel(store.activeTrack, currentLevel: currentLevel)
     }
 
-    private var trackGrammar: [GrammarPointItem] {
-        store.grammarPoints.filter { $0.track == store.activeTrack }
+    private var activeStageGroups: [LevelStageGroup] {
+        store.stageGroups(for: store.activeTrack)
+    }
+
+    private var nextPlayableInCurrentLevel: LessonStage? {
+        let stages = store.stages(for: store.activeTrack, level: currentLevel)
+        return GamificationEngine.findNextPlayableStage(
+            levelStages: stages,
+            completedStages: store.completedStages,
+            currentTrackLevel: currentLevel
+        )
     }
 
     public var body: some View {
         ScrollView {
             VStack(spacing: 18) {
+                gamificationHudBar
                 allLanguagesOverviewSection
                 activeTrackControlCard
-                levelTimelineSection
+                duolingoStagePathSection
             }
             .padding(16)
         }
@@ -44,6 +57,9 @@ public struct RoadmapView: View {
         }
         .onAppear {
             syncExpandedDefault()
+            withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: true)) {
+                pulseCurrentNode = true
+            }
         }
         .onChange(of: store.activeTrack) { _ in
             syncExpandedDefault()
@@ -55,6 +71,95 @@ public struct RoadmapView: View {
 
     private func syncExpandedDefault() {
         expandedLevels.insert(currentLevel)
+    }
+
+    // MARK: - Top Streak / Daily XP / Sakura Rank HUD Bar
+
+    private var gamificationHudBar: some View {
+        let rank = store.xpLevelInfo
+        let dailyPct = Double(store.dailyXpProgressPct) / 100.0
+
+        return VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                // Streak + Freezes Pill
+                HStack(spacing: 5) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(store.streakDays > 0 ? Color(hex: "#F97316") : palette.ink2)
+                    Text("\(store.streakDays)d")
+                        .font(CatFont.labelLg)
+                        .monospacedDigit()
+                        .foregroundColor(palette.ink)
+                    if store.streakFreezes > 0 {
+                        HStack(spacing: 2) {
+                            Image(systemName: "snowflake")
+                                .font(.system(size: 10, weight: .bold))
+                            Text("\(store.streakFreezes)")
+                                .font(.system(size: 10, weight: .bold))
+                                .monospacedDigit()
+                        }
+                        .foregroundColor(Color(hex: "#0284C7"))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color(hex: "#0284C7").opacity(0.14)))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(palette.surface2))
+
+                // Daily XP Pill
+                HStack(spacing: 4) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color(hex: "#EAB308"))
+                    Text("\(store.xpToday)/\(store.dailyXpGoal) XP")
+                        .font(CatFont.labelMd)
+                        .monospacedDigit()
+                        .foregroundColor(palette.ink)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(palette.surface2))
+
+                Spacer(minLength: 2)
+
+                // Sakura Rank Level Pill
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(palette.primary)
+                    Text("Lv.\(rank.level) · \(rank.title)")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(palette.onPrimarySoft)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(palette.primarySoft))
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(store.xpToday >= store.dailyXpGoal ? "Daily XP Goal Complete!" : "Daily XP Quest")
+                        .font(CatFont.labelSm)
+                        .foregroundColor(store.xpToday >= store.dailyXpGoal ? palette.success : palette.ink2)
+                    Spacer()
+                    Text("\(store.totalStarsEarned(for: store.activeTrack))★ · \(store.completedStageCount(for: store.activeTrack)) stages")
+                        .font(CatFont.labelSm)
+                        .monospacedDigit()
+                        .foregroundColor(palette.primary)
+                }
+                ProgressBarView(
+                    progress: dailyPct,
+                    palette: palette,
+                    trackColor: palette.surface2,
+                    height: 7
+                )
+            }
+        }
+        .catCard(palette: palette, cornerRadius: 20, padding: 12)
     }
 
     // MARK: - 4-Language Overview Cards
@@ -86,7 +191,8 @@ public struct RoadmapView: View {
         let lvl = store.currentLevel(for: track)
         let idx = max(0, TrackRoadmap.getLevelIndex(track, level: lvl))
         let unlockedCount = idx + 1
-        let stats = store.stats(for: track)
+        let clearedStages = store.completedStageCount(for: track)
+        let stars = store.totalStarsEarned(for: track)
 
         return Button {
             withAnimation(.easeInOut(duration: 0.18)) {
@@ -118,12 +224,12 @@ public struct RoadmapView: View {
                     .lineLimit(1)
 
                 HStack {
-                    Text("\(unlockedCount)/\(levels.count) levels")
+                    Text("\(unlockedCount)/\(levels.count) lvls")
                         .font(CatFont.labelSm)
                         .monospacedDigit()
                         .foregroundColor(palette.ink2)
                     Spacer()
-                    Text("\(stats.masteredPct)%")
+                    Text(clearedStages > 0 ? "\(stars)★" : "Start")
                         .font(CatFont.labelSm)
                         .monospacedDigit()
                         .foregroundColor(palette.primary)
@@ -145,8 +251,10 @@ public struct RoadmapView: View {
 
     private var activeTrackControlCard: some View {
         let meta = store.currentTrackMeta
-        let stats = store.trackStats
         let unlockedLevels = currentLevelIdx + 1
+        let currentStages = store.stages(for: store.activeTrack, level: currentLevel)
+        let clearedInCurrent = currentStages.filter { (store.completedStages[$0.id]?.stars ?? 0) >= 1 }.count
+        let stagePct = currentStages.isEmpty ? 0 : Int(((Double(clearedInCurrent) / Double(currentStages.count)) * 100.0).rounded())
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
@@ -154,7 +262,7 @@ public struct RoadmapView: View {
                     Text(meta.nativeLabel)
                         .font(CatFont.labelSm)
                         .foregroundColor(palette.primary)
-                    Text("\(currentLevel) · Level \(unlockedLevels) of \(activeLevels.count)")
+                    Text("\(currentLevel) · Unit \(unlockedLevels) of \(activeLevels.count)")
                         .font(CatFont.headlineSm)
                         .foregroundColor(palette.ink)
                 }
@@ -192,18 +300,18 @@ public struct RoadmapView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Unlocked Mastery (\(stats.masteredCount)/\(stats.totalCount) points)")
+                    Text("Unit Stages Cleared (\(clearedInCurrent)/\(currentStages.count))")
                         .font(CatFont.labelSm)
                         .monospacedDigit()
                         .foregroundColor(palette.ink2)
                     Spacer()
-                    Text("\(stats.masteredPct)%")
+                    Text("\(stagePct)%")
                         .font(CatFont.labelSm)
                         .monospacedDigit()
                         .foregroundColor(palette.primary)
                 }
                 ProgressBarView(
-                    progress: Double(stats.masteredPct) / 100.0,
+                    progress: Double(stagePct) / 100.0,
                     palette: palette,
                     trackColor: palette.surface2,
                     height: 8
@@ -211,19 +319,37 @@ public struct RoadmapView: View {
             }
 
             HStack(spacing: 8) {
+                if let playable = nextPlayableInCurrentLevel {
+                    Button {
+                        store.startStagePractice(playable.id)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 12))
+                            Text(playable.isBoss ? "Challenge Boss" : "Play Stage \(playable.order)")
+                                .font(CatFont.labelMd)
+                        }
+                        .foregroundColor(palette.onPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(Capsule().fill(palette.primary))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                }
+
                 Button {
                     store.navigate(to: .srsSession)
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "play.fill")
+                    HStack(spacing: 4) {
+                        Image(systemName: "rectangle.stack.fill")
                             .font(.system(size: 12))
-                        Text("Study \(currentLevel)")
-                            .font(CatFont.labelMd)
+                        Text("SRS")
+                            .font(CatFont.labelSm)
                     }
-                    .foregroundColor(palette.onPrimary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Capsule().fill(palette.primary))
+                    .foregroundColor(palette.onPrimarySoft)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(Capsule().fill(palette.primarySoft))
                 }
                 .buttonStyle(PressScaleButtonStyle())
 
@@ -236,13 +362,13 @@ public struct RoadmapView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.up.circle.fill")
                                 .font(.system(size: 13))
-                            Text("Advance → \(next)")
+                            Text(next)
                                 .font(CatFont.labelSm)
                                 .lineLimit(1)
                         }
                         .foregroundColor(palette.onSecondary)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 11)
                         .background(Capsule().fill(palette.secondary))
                     }
                     .buttonStyle(PressScaleButtonStyle())
@@ -252,62 +378,68 @@ public struct RoadmapView: View {
         .catCard(palette: palette)
     }
 
-    // MARK: - Vertical Level Timeline
+    // MARK: - Duolingo Winding S-Curve Stage Path
 
-    private var levelTimelineSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private var duolingoStagePathSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("\(store.currentTrackMeta.shortName) Progression Path")
+                Text("\(store.currentTrackMeta.shortName) Learning Path")
                     .font(CatFont.headlineSm)
                     .foregroundColor(palette.ink)
                 Spacer()
-                Text("\(currentLevelIdx + 1)/\(activeLevels.count) unlocked")
+                Text("\(currentLevelIdx + 1)/\(activeLevels.count) units unlocked")
                     .font(CatFont.labelSm)
                     .monospacedDigit()
                     .foregroundColor(palette.ink2)
             }
 
-            VStack(spacing: 12) {
-                ForEach(Array(activeLevels.enumerated()), id: \.element) { idx, level in
-                    levelTimelineCard(idx: idx, level: level)
+            VStack(spacing: 14) {
+                ForEach(Array(activeStageGroups.enumerated()), id: \.element.id) { idx, group in
+                    levelWindingUnitCard(idx: idx, group: group)
                 }
             }
         }
     }
 
-    private func levelTimelineCard(idx: Int, level: String) -> some View {
-        let isCompleted = idx < currentLevelIdx
+    private func levelWindingUnitCard(idx: Int, group: LevelStageGroup) -> some View {
+        let level = group.level
+        let stages = group.stages
+        let isCompletedLevel = idx < currentLevelIdx
         let isCurrent = idx == currentLevelIdx
         let isLocked = idx > currentLevelIdx
         let isExpanded = expandedLevels.contains(level)
 
-        let levelItems = trackGrammar.filter {
-            TrackRoadmap.normalizeTrackLevel(store.activeTrack, level: $0.level) == level
-        }
-        let masteredCount = levelItems.filter { $0.status == .mastered || $0.srsStageNum >= 6 }.count
-        let progressFrac = levelItems.isEmpty ? 0.0 : Double(masteredCount) / Double(levelItems.count)
+        let clearedCount = stages.filter { (store.completedStages[$0.id]?.stars ?? 0) >= 1 }.count
+        let starsCount = stages.reduce(0) { acc, st in acc + (store.completedStages[st.id]?.stars ?? 0) }
+        let maxStars = stages.count * 3
+        let nextStageId = GamificationEngine.findNextPlayableStage(
+            levelStages: stages,
+            completedStages: store.completedStages,
+            currentTrackLevel: currentLevel
+        )?.id
 
-        let badgeText: String = isCompleted ? "Completed" : (isCurrent ? "Current" : "Locked")
-        let badgeBg: Color = isCompleted ? palette.success : (isCurrent ? palette.primary : palette.surface2)
-        let badgeFg: Color = isCompleted ? palette.onSuccess : (isCurrent ? palette.onPrimary : palette.ink2)
+        let badgeText = isCompletedLevel ? "Completed" : (isCurrent ? "Current Unit" : "Locked")
+        let badgeBg: Color = isCompletedLevel ? palette.success : (isCurrent ? palette.primary : palette.surface2)
+        let badgeFg: Color = isCompletedLevel ? palette.onSuccess : (isCurrent ? palette.onPrimary : palette.ink2)
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 14) {
+            // Unit Banner Header
             HStack(alignment: .center, spacing: 10) {
                 ZStack {
                     Circle()
-                        .fill(isCompleted ? palette.success : (isCurrent ? palette.primary : palette.surface2))
-                        .frame(width: 32, height: 32)
-                    if isCompleted {
+                        .fill(isCompletedLevel ? palette.success : (isCurrent ? palette.primary : palette.surface2))
+                        .frame(width: 36, height: 36)
+                    if isCompletedLevel {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 14, weight: .bold))
                             .foregroundColor(palette.onSuccess)
                     } else if isLocked {
                         Image(systemName: "lock.fill")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(palette.ink2)
                     } else {
                         Text("\(idx + 1)")
-                            .font(CatFont.labelMd)
+                            .font(CatFont.labelLg)
                             .foregroundColor(palette.onPrimary)
                     }
                 }
@@ -315,7 +447,7 @@ public struct RoadmapView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(level)
-                            .font(CatFont.titleMd)
+                            .font(CatFont.titleLg)
                             .foregroundColor(isLocked ? palette.ink2 : palette.ink)
                         Text(badgeText)
                             .font(.system(size: 10, weight: .bold))
@@ -324,7 +456,7 @@ public struct RoadmapView: View {
                             .padding(.vertical, 3)
                             .background(Capsule().fill(badgeBg))
                     }
-                    Text("\(levelItems.count) grammar points · \(masteredCount) mastered")
+                    Text("\(clearedCount)/\(stages.count) stages · \(starsCount)/\(maxStars)★")
                         .font(CatFont.labelSm)
                         .monospacedDigit()
                         .foregroundColor(palette.ink2)
@@ -333,7 +465,7 @@ public struct RoadmapView: View {
                 Spacer()
 
                 Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
                         if isExpanded {
                             expandedLevels.remove(level)
                         } else {
@@ -344,157 +476,224 @@ public struct RoadmapView: View {
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(palette.ink2)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .background(Circle().fill(palette.surface2))
                 }
                 .buttonStyle(PressScaleButtonStyle())
-                .accessibilityLabel("Toggle \(level) lessons")
+                .accessibilityLabel("Toggle \(level) stages")
             }
 
-            Text(TrackRoadmap.description(for: store.activeTrack, level: level))
-                .font(CatFont.bodySm)
-                .foregroundColor(palette.ink2)
-
             ProgressBarView(
-                progress: progressFrac,
+                progress: stages.isEmpty ? 0 : Double(clearedCount) / Double(stages.count),
                 palette: palette,
                 trackColor: palette.surface2,
                 height: 6
             )
 
-            if !isLocked {
-                HStack(spacing: 8) {
-                    Button {
-                        store.navigate(to: .srsSession)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "rectangle.stack.fill")
-                                .font(.system(size: 11))
-                            Text("Start SRS")
-                                .font(CatFont.labelSm)
-                        }
-                        .foregroundColor(palette.onPrimarySoft)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(palette.primarySoft))
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
+            if isExpanded && !stages.isEmpty {
+                // Winding S-Curve Path of Tactile Circular Stage Nodes
+                VStack(spacing: 0) {
+                    ForEach(Array(stages.enumerated()), id: \.element.id) { sIdx, stage in
+                        let offset = Self.sCurveOffsets[sIdx % Self.sCurveOffsets.count]
+                        let unlocked = store.isStageUnlocked(stage, in: stages)
+                        let record = store.completedStages[stage.id]
+                        let isCompleted = (record?.stars ?? 0) >= 1
+                        let isCurrentTarget = unlocked && !isCompleted && (stage.id == nextStageId)
 
-                    Button {
-                        store.flashcardSourceMode = .deck
-                        store.navigate(to: .flashcards)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "rectangle.on.rectangle")
-                                .font(.system(size: 11))
-                            Text("Flashcards")
-                                .font(CatFont.labelSm)
-                        }
-                        .foregroundColor(palette.ink)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(palette.surface2))
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-
-                    Spacer()
-
-                    if isCurrent, let next = nextLevel {
-                        Button {
-                            if let advanced = store.advanceLevel(for: store.activeTrack) {
-                                store.showToast("Unlocked \(advanced)!")
+                        VStack(spacing: 0) {
+                            if sIdx > 0 {
+                                let prevOffset = Self.sCurveOffsets[(sIdx - 1) % Self.sCurveOffsets.count]
+                                let midOffset = (prevOffset + offset) / 2.0
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(unlocked ? palette.primary.opacity(0.45) : palette.line)
+                                    .frame(width: 5, height: 22)
+                                    .offset(x: midOffset)
+                                    .padding(.vertical, 2)
                             }
-                        } label: {
-                            Text("Next: \(next)")
-                                .font(CatFont.labelSm)
-                                .foregroundColor(palette.onSecondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(Capsule().fill(palette.secondary))
+
+                            windingStageNode(
+                                stage: stage,
+                                unlocked: unlocked,
+                                record: record,
+                                isCurrentTarget: isCurrentTarget
+                            )
+                            .offset(x: offset)
                         }
-                        .buttonStyle(PressScaleButtonStyle())
+                        .frame(maxWidth: .infinity)
                     }
                 }
-            } else {
+                .padding(.vertical, 10)
+            } else if isLocked {
                 HStack(spacing: 6) {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 11))
                         .foregroundColor(palette.ink2)
-                    Text("Locked — advance to \(level) to unlock lessons and quizzes")
+                    Text("Clear the previous Boss Checkpoint or tap Set Level to unlock \(level).")
                         .font(CatFont.labelSm)
                         .foregroundColor(palette.ink2)
                 }
-                .padding(.vertical, 2)
-            }
-
-            if isExpanded && !levelItems.isEmpty {
-                VStack(spacing: 6) {
-                    ForEach(levelItems) { gp in
-                        if isLocked {
-                            HStack(spacing: 10) {
-                                Image(systemName: "lock.fill")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(palette.ink2)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(gp.title)
-                                        .font(CatFont.titleMd)
-                                        .foregroundColor(palette.ink2)
-                                    Text(gp.meaningShort)
-                                        .font(CatFont.bodySm)
-                                        .foregroundColor(palette.ink2.opacity(0.8))
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                Text("Locked")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(palette.ink2)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(palette.surface2))
-                            }
-                            .padding(10)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surface2.opacity(0.6)))
-                        } else {
-                            Button {
-                                store.navigate(to: .grammarPoint, grammarId: gp.id)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(gp.title)
-                                            .font(CatFont.titleMd)
-                                            .foregroundColor(palette.ink)
-                                        Text(gp.meaningShort)
-                                            .font(CatFont.bodySm)
-                                            .foregroundColor(palette.ink2)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer()
-                                    Text(gp.status == .mastered ? "Master" : gp.srsStage)
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(gp.status == .mastered ? palette.onSuccess : palette.onPrimarySoft)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Capsule().fill(gp.status == .mastered ? palette.success : palette.primarySoft))
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(palette.ink2)
-                                }
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surface2))
-                            }
-                            .buttonStyle(PressScaleButtonStyle())
-                        }
-                    }
-                }
-                .padding(.top, 4)
             }
         }
-        .opacity(isLocked ? 0.78 : 1.0)
+        .opacity(isLocked ? 0.8 : 1.0)
         .catCard(
             palette: palette,
-            cornerRadius: 20,
+            cornerRadius: 22,
             padding: 14,
             borderColor: isCurrent ? palette.primary : palette.line
         )
+    }
+
+    private func windingStageNode(
+        stage: LessonStage,
+        unlocked: Bool,
+        record: StageCompletionRecord?,
+        isCurrentTarget: Bool
+    ) -> some View {
+        let stars = record?.stars ?? 0
+        let isCompleted = stars >= 1
+        let diameter: CGFloat = stage.isBoss ? 78 : 66
+
+        let nodeFill: Color = {
+            if !unlocked { return palette.surface2 }
+            if stage.isBoss {
+                return isCompleted ? Color(hex: "#D97706") : Color(hex: "#F59E0B")
+            }
+            if isCompleted { return palette.success }
+            return palette.primary
+        }()
+
+        let lipColor: Color = {
+            if !unlocked { return palette.line }
+            if stage.isBoss { return Color(hex: "#B45309") }
+            if isCompleted { return Color(hex: "#165B31") }
+            return palette.inverse
+        }()
+
+        let iconFg: Color = {
+            if !unlocked { return palette.ink2 }
+            if stage.isBoss { return Color.white }
+            return isCompleted ? palette.onSuccess : palette.onPrimary
+        }()
+
+        return VStack(spacing: 6) {
+            if isCurrentTarget {
+                Text(stage.isBoss ? "BOSS START" : "START")
+                    .font(.system(size: 11, weight: .heavy))
+                    .tracking(0.8)
+                    .foregroundColor(palette.onPrimary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(stage.isBoss ? Color(hex: "#D97706") : palette.primary)
+                            .shadow(color: palette.primary.opacity(0.35), radius: 6, x: 0, y: 2)
+                    )
+                    .scaleEffect(pulseCurrentNode ? 1.05 : 0.98)
+            }
+
+            Button {
+                if unlocked {
+                    store.startStagePractice(stage.id)
+                } else {
+                    store.haptic(.warning)
+                    store.showToast("Clear the previous stage to unlock \"\(stage.title)\"")
+                }
+            } label: {
+                ZStack {
+                    if isCurrentTarget {
+                        Circle()
+                            .stroke(
+                                (stage.isBoss ? Color(hex: "#F59E0B") : palette.primary).opacity(pulseCurrentNode ? 0.5 : 0.2),
+                                lineWidth: 5
+                            )
+                            .frame(width: diameter + 14, height: diameter + 14)
+                            .scaleEffect(pulseCurrentNode ? 1.06 : 0.96)
+                    }
+
+                    // Tactile 3D Duolingo bottom lip
+                    Circle()
+                        .fill(lipColor)
+                        .frame(width: diameter, height: diameter)
+                        .offset(y: 5)
+
+                    // Main circular stage disc
+                    Circle()
+                        .fill(nodeFill)
+                        .frame(width: diameter, height: diameter)
+                        .overlay(
+                            Circle()
+                                .stroke(
+                                    stage.isBoss && unlocked ? Color(hex: "#FEF3C7") : Color.white.opacity(unlocked ? 0.35 : 0.0),
+                                    lineWidth: stage.isBoss ? 3 : 2
+                                )
+                        )
+
+                    if !unlocked {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: stage.isBoss ? 24 : 20, weight: .bold))
+                            .foregroundColor(iconFg)
+                    } else {
+                        Image(systemName: stage.isBoss ? "trophy.fill" : (isCompleted ? "checkmark" : stage.sfSymbol))
+                            .font(.system(size: stage.isBoss ? 28 : 22, weight: .bold))
+                            .foregroundColor(iconFg)
+                    }
+                }
+                .padding(.bottom, 5)
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .accessibilityLabel("\(stage.title), \(unlocked ? (isCompleted ? "Completed \(stars) stars" : "Unlocked") : "Locked")")
+
+            // 1–3 Star Rating Strip
+            if unlocked {
+                HStack(spacing: 3) {
+                    ForEach(1...3, id: \.self) { starIdx in
+                        Image(systemName: starIdx <= stars ? "star.fill" : "star")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(starIdx <= stars ? Color(hex: "#F59E0B") : palette.line)
+                    }
+                }
+            }
+
+            VStack(spacing: 2) {
+                Text(stage.isBoss ? "Boss Checkpoint" : stage.title)
+                    .font(CatFont.labelMd)
+                    .foregroundColor(unlocked ? palette.ink : palette.ink2)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+
+                if let rec = record, rec.stars >= 1 {
+                    Text("\(rec.bestAccuracy)% · +\(rec.xpEarned) XP")
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundColor(palette.success)
+                } else if unlocked {
+                    Text("+\(stage.baseXp) XP")
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundColor(palette.primary)
+                } else {
+                    Text("Locked")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(palette.ink2.opacity(0.8))
+                }
+            }
+            .frame(maxWidth: 168)
+
+            // Quick grammar guide link for regular unlocked stages
+            if unlocked && !stage.isBoss, let firstGrammarId = stage.grammarIds.first {
+                Button {
+                    store.navigate(to: .grammarPoint, grammarId: firstGrammarId)
+                } label: {
+                    Text("Guide")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(palette.ink2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(palette.surface2))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

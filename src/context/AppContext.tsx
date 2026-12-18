@@ -25,8 +25,10 @@ import type {
   ChatMessage,
   CloudHealthInfo,
   CurriculumBundle,
+  DailyCheckin,
   FlashcardItem,
   GrammarPointItem,
+  LessonStage,
   ListeningProgress,
   NewsArticle,
   NotificationItem,
@@ -34,6 +36,9 @@ import type {
   QuizAttempt,
   QuizQuestion,
   RouteId,
+  StageCompletionRecord,
+  StageRewardResult,
+  StreakUpdateResult,
   SyncStatus,
   TrackKey,
   TranslationLang,
@@ -47,10 +52,22 @@ import {
   normalizeTrackLevel,
 } from '../utils/levelRoadmap';
 import {
+  applyDailyActivity,
+  DEFAULT_DAILY_XP_GOAL,
+  DEFAULT_STREAK_FREEZES,
+  findStageById,
+  getLocalDateIso,
+  reconcileStreakOnLaunch,
+} from '../utils/gamificationEngine';
+import {
+  buildApiHeaders,
   buildApiUrl,
+  getStoredApiAuthToken,
   getStoredBackendUrl,
+  saveApiAuthToken,
   saveBackendUrl,
 } from '../utils/apiBase';
+import { decideSyncDirection } from '../utils/syncDecision';
 import { triggerHaptic, type HapticStyle } from '../utils/haptics';
 import {
   applySrsReview,
@@ -67,6 +84,23 @@ export type { TranslationLang };
 export type NavDirection = 'push' | 'pop' | 'tab';
 export type FlashcardSourceMode = 'deck' | 'saved' | 'custom';
 
+export interface StageExerciseSummary {
+  grammarId: string;
+  correct: boolean;
+}
+
+export interface StageCompletionOutcome {
+  reward: StageRewardResult;
+  streakUpdate: StreakUpdateResult;
+  promotedLevel: string | null;
+  isFirstClear: boolean;
+  stageRecord: StageCompletionRecord | null;
+}
+
+export function getTodayWeekdayIndex(date: Date = new Date()): number {
+  return (date.getDay() + 6) % 7;
+}
+
 const PROFILE_ID = 'default';
 const PRIMARY_TAB_ROUTES: RouteId[] = ['review', 'roadmap', 'stats', 'profile', 'settings'];
 
@@ -77,6 +111,7 @@ const ROUTE_TITLES: Record<RouteId, string> = {
   profile: 'Profile',
   settings: 'Settings',
   'srs-session': 'SRS Session',
+  'stage-practice': 'Stage Practice',
   flashcards: 'Flashcards',
   tests: 'Tests',
   'daily-news': 'Daily News',
@@ -256,6 +291,73 @@ function normalizeNotification(item: Partial<NotificationItem>): NotificationIte
   };
 }
 
+function normalizeDateIso(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+}
+
+function normalizeCompletedStages(raw: unknown): Record<string, StageCompletionRecord> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, StageCompletionRecord> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+    const obj = val as Partial<StageCompletionRecord>;
+    const stageId = typeof obj.stageId === 'string' && obj.stageId.trim() ? obj.stageId.trim() : key;
+    if (!stageId) continue;
+    const track = normalizeTrackKey(obj.track, 'jlpt');
+    result[stageId] = {
+      stageId,
+      track,
+      level: normalizeTrackLevel(track, typeof obj.level === 'string' ? obj.level : undefined),
+      stars:
+        typeof obj.stars === 'number' && Number.isFinite(obj.stars)
+          ? Math.min(3, Math.max(0, Math.round(obj.stars)))
+          : 0,
+      bestAccuracy:
+        typeof obj.bestAccuracy === 'number' && Number.isFinite(obj.bestAccuracy)
+          ? Math.min(100, Math.max(0, Math.round(obj.bestAccuracy)))
+          : 0,
+      attempts:
+        typeof obj.attempts === 'number' && Number.isFinite(obj.attempts)
+          ? Math.max(1, Math.round(obj.attempts))
+          : 1,
+      xpEarned:
+        typeof obj.xpEarned === 'number' && Number.isFinite(obj.xpEarned)
+          ? Math.max(0, Math.round(obj.xpEarned))
+          : 0,
+      completedAt:
+        typeof obj.completedAt === 'string' && obj.completedAt
+          ? obj.completedAt
+          : new Date().toISOString(),
+    };
+  }
+  return result;
+}
+
+function normalizeDailyCheckins(raw: unknown): DailyCheckin[] {
+  if (!Array.isArray(raw)) return [];
+  const list: DailyCheckin[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Partial<DailyCheckin>;
+    const dateIso = normalizeDateIso(obj.dateIso);
+    if (!dateIso) continue;
+    list.push({
+      dateIso,
+      completedMinutes:
+        typeof obj.completedMinutes === 'number' && Number.isFinite(obj.completedMinutes)
+          ? Math.max(0, Math.round(obj.completedMinutes))
+          : 0,
+      reviewsCount:
+        typeof obj.reviewsCount === 'number' && Number.isFinite(obj.reviewsCount)
+          ? Math.max(0, Math.round(obj.reviewsCount))
+          : 0,
+    });
+  }
+  return list.slice(0, 60);
+}
+
 function isServerPayloadFreshEmpty(p: Partial<ProgressBackupPayload>): boolean {
   const created = p.profile?.createdAt;
   const updated = p.profile?.updatedAt;
@@ -268,6 +370,7 @@ function isServerPayloadFreshEmpty(p: Partial<ProgressBackupPayload>): boolean {
     (p.streakDays ?? 0) === 0 &&
     (p.savedGrammarIds?.length ?? 0) === 0 &&
     Object.keys(p.grammarProgress || {}).length === 0 &&
+    Object.keys(p.completedStages || {}).length === 0 &&
     (p.customFlashcards?.length ?? 0) === 0 &&
     (p.customNews?.length ?? 0) === 0 &&
     Object.keys(p.customQuizzes || {}).length === 0 &&
@@ -278,6 +381,22 @@ function isServerPayloadFreshEmpty(p: Partial<ProgressBackupPayload>): boolean {
     (p.studyHistory?.length ?? 0) === 0 &&
     (p.notifications?.length ?? 0) === 0 &&
     (p.chatMessages?.length ?? 0) === 0
+  );
+}
+
+const UNAUTHORIZED_SYNC_ERROR = 'Unauthorized — set API Auth Token in Settings';
+
+function hasLocalPayloadData(p: ProgressBackupPayload): boolean {
+  return (
+    !p.isFreshStart ||
+    p.xpEarned > 0 ||
+    Object.keys(p.grammarProgress).length > 0 ||
+    Object.keys(p.completedStages || {}).length > 0 ||
+    p.studyHistory.length > 0 ||
+    p.customFlashcards.length > 0 ||
+    p.customNews.length > 0 ||
+    p.savedGrammarIds.length > 0 ||
+    p.practicedChars.length > 0
   );
 }
 
@@ -302,6 +421,22 @@ interface AppContextValue {
   advanceTrackLevel: (track: TrackKey) => string | null;
   isGrammarUnlocked: (grammar: GrammarPointItem) => boolean;
   isItemLevelUnlocked: (track: TrackKey, level?: string | null) => boolean;
+  completedStages: Record<string, StageCompletionRecord>;
+  xpToday: number;
+  dailyXpGoal: number;
+  setDailyXpGoal: (goal: number) => void;
+  lastStreakDate: string | null;
+  longestStreak: number;
+  streakFreezes: number;
+  streakCompletedToday: boolean;
+  dailyCheckins: DailyCheckin[];
+  activeStageId: string | null;
+  startStagePractice: (stageId: string) => void;
+  completeStagePractice: (
+    stage: LessonStage,
+    reward: StageRewardResult,
+    exercisesSummary?: StageExerciseSummary[]
+  ) => StageCompletionOutcome;
   darkMode: boolean;
   setDarkMode: (dark: boolean) => void;
   selectedGrammarId: string;
@@ -383,6 +518,8 @@ interface AppContextValue {
   pushToCloud: () => Promise<boolean>;
   backendServerUrl: string;
   setBackendServerUrl: (url: string) => string;
+  apiAuthToken: string;
+  setApiAuthToken: (token: string) => string;
   geminiApiKey: string;
   setGeminiApiKey: (key: string) => void;
   geminiModel: string;
@@ -433,6 +570,23 @@ function readOptionalStringStorage(key: string): string | null {
   }
 }
 
+const EXISTING_PROGRESS_KEYS = [
+  'bunpro_fresh_start_v1',
+  'bunpro_xp_earned',
+  'bunpro_streak_days',
+  'bunpro_grammar_progress_v1',
+  'bunpro_completed_stages_v1',
+  'bunpro_study_history_v1',
+] as const;
+
+function hasExistingLocalProgress(): boolean {
+  try {
+    return EXISTING_PROGRESS_KEYS.some((key) => localStorage.getItem(key) !== null);
+  } catch {
+    return false;
+  }
+}
+
 function normalizeTrackKey(raw: unknown, fallback: TrackKey = 'jlpt'): TrackKey {
   return raw === 'jlpt' || raw === 'toeic' || raw === 'hsk' || raw === 'topik'
     ? raw
@@ -457,6 +611,7 @@ function normalizeTranslationLang(
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [hadExistingLocalProgress] = useState<boolean>(() => hasExistingLocalProgress());
   const [routeStack, setRouteStack] = useState<RouteId[]>(['review']);
   const [navDirection, setNavDirection] = useState<NavDirection>('tab');
 
@@ -499,7 +654,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     readStorage<Record<string, GrammarProgressEntry>>('bunpro_grammar_progress_v1', {})
   );
   const [savedGrammarIds, setSavedGrammarIds] = useState<string[]>(() =>
-    readStorage<string[]>('bunpro_saved_grammar_ids', DEFAULT_SAVED_IDS)
+    readStorage<string[]>(
+      'bunpro_saved_grammar_ids',
+      hadExistingLocalProgress ? DEFAULT_SAVED_IDS : []
+    )
   );
   const [customFlashcards, setCustomFlashcards] = useState<FlashcardItem[]>(() =>
     readStorage<FlashcardItem[]>('bunpro_custom_flashcards_v2', [])
@@ -548,21 +706,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     readStorage<number>('bunpro_daily_goal_mins', 20)
   );
   const [weeklyCheckins, setWeeklyCheckins] = useState<boolean[]>(() =>
-    readStorage<boolean[]>('bunpro_weekly_checkins', [true, true, true, false, false, false, false])
-  );
-  const [studyHistory, setStudyHistory] = useState<StudyHistoryEntry[]>(() =>
-    readStorage<StudyHistoryEntry[]>('bunpro_study_history_v1', INITIAL_STUDY_HISTORY)
-  );
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    readStorage<NotificationItem[]>('bunpro_notifications_v2', INITIAL_NOTIFICATIONS).map(
-      normalizeNotification
+    readStorage<boolean[]>(
+      'bunpro_weekly_checkins',
+      hadExistingLocalProgress
+        ? [true, true, true, false, false, false, false]
+        : [false, false, false, false, false, false, false]
     )
   );
+  const [studyHistory, setStudyHistory] = useState<StudyHistoryEntry[]>(() =>
+    readStorage<StudyHistoryEntry[]>(
+      'bunpro_study_history_v1',
+      hadExistingLocalProgress ? INITIAL_STUDY_HISTORY : []
+    )
+  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    readStorage<NotificationItem[]>(
+      'bunpro_notifications_v2',
+      hadExistingLocalProgress ? INITIAL_NOTIFICATIONS : []
+    ).map(normalizeNotification)
+  );
   const [xpEarned, setXpEarned] = useState<number>(() =>
-    readStorage<number>('bunpro_xp_earned', 240)
+    readStorage<number>('bunpro_xp_earned', hadExistingLocalProgress ? 240 : 0)
   );
   const [reviewsCompletedToday, setReviewsCompletedToday] = useState<number>(() =>
-    readStorage<number>('bunpro_reviews_today', 18)
+    readStorage<number>('bunpro_reviews_today', hadExistingLocalProgress ? 18 : 0)
   );
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => {
     const stored = readStorage<ChatMessage[]>('bunpro_chat_messages_v1', []);
@@ -575,6 +742,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const backendServerUrlRef = useRef<string>(backendServerUrl);
   backendServerUrlRef.current = backendServerUrl;
+
+  const [apiAuthToken, setApiAuthTokenState] = useState<string>(() =>
+    getStoredApiAuthToken()
+  );
+  const apiAuthTokenRef = useRef<string>(apiAuthToken);
+  apiAuthTokenRef.current = apiAuthToken;
 
   const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() =>
     readStringStorage('bunpro_ai_gemini_key', '')
@@ -591,11 +764,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [elevenLabsModel, setElevenLabsModelState] = useState<string>(() =>
     readStringStorage('bunpro_elevenlabs_model', 'eleven_multilingual_v2')
   );
-  const [isFreshStart, setIsFreshStart] = useState<boolean>(
-    () => readStringStorage('bunpro_fresh_start_v1', 'false') === 'true'
+  const [isFreshStart, setIsFreshStart] = useState<boolean>(() =>
+    hadExistingLocalProgress
+      ? readStringStorage('bunpro_fresh_start_v1', 'false') === 'true'
+      : true
   );
   const [streakDays, setStreakDays] = useState<number>(() =>
-    readStorage<number>('bunpro_streak_days', 28)
+    readStorage<number>('bunpro_streak_days', hadExistingLocalProgress ? 28 : 0)
+  );
+  const [completedStages, setCompletedStages] = useState<Record<string, StageCompletionRecord>>(() =>
+    normalizeCompletedStages(readStorage<unknown>('bunpro_completed_stages_v1', {}))
+  );
+  const [xpToday, setXpToday] = useState<number>(() =>
+    Math.max(0, Math.round(readStorage<number>('bunpro_xp_today_v1', 0)))
+  );
+  const [dailyXpGoal, setDailyXpGoalState] = useState<number>(() => {
+    const raw = readStorage<number>('bunpro_daily_xp_goal_v1', DEFAULT_DAILY_XP_GOAL);
+    return Number.isFinite(raw) ? Math.min(500, Math.max(10, Math.round(raw))) : DEFAULT_DAILY_XP_GOAL;
+  });
+  const [lastStreakDate, setLastStreakDate] = useState<string | null>(() =>
+    normalizeDateIso(readOptionalStringStorage('bunpro_last_streak_date_v1'))
+  );
+  const [longestStreak, setLongestStreak] = useState<number>(() => {
+    const storedLongest = readStorage<number>('bunpro_longest_streak_v1', 0);
+    const storedStreak = readStorage<number>(
+      'bunpro_streak_days',
+      hadExistingLocalProgress ? 28 : 0
+    );
+    return Math.max(
+      Number.isFinite(storedLongest) ? Math.max(0, Math.round(storedLongest)) : 0,
+      Number.isFinite(storedStreak) ? Math.max(0, Math.round(storedStreak)) : 0
+    );
+  });
+  const [streakFreezes, setStreakFreezes] = useState<number>(() => {
+    const raw = readStorage<number>('bunpro_streak_freezes_v1', DEFAULT_STREAK_FREEZES);
+    return Number.isFinite(raw) ? Math.min(10, Math.max(0, Math.round(raw))) : DEFAULT_STREAK_FREEZES;
+  });
+  const [dailyCheckins, setDailyCheckins] = useState<DailyCheckin[]>(() =>
+    normalizeDailyCheckins(readStorage<unknown>('bunpro_daily_checkins_v1', []))
+  );
+  const [activeStageId, setActiveStageId] = useState<string | null>(null);
+
+  // Refs for synchronous access in streak/XP activity updates
+  const streakDaysRef = useRef<number>(streakDays);
+  streakDaysRef.current = streakDays;
+  const longestStreakRef = useRef<number>(longestStreak);
+  longestStreakRef.current = longestStreak;
+  const xpTodayRef = useRef<number>(xpToday);
+  xpTodayRef.current = xpToday;
+  const dailyXpGoalRef = useRef<number>(dailyXpGoal);
+  dailyXpGoalRef.current = dailyXpGoal;
+  const lastStreakDateRef = useRef<string | null>(lastStreakDate);
+  lastStreakDateRef.current = lastStreakDate;
+  const streakFreezesRef = useRef<number>(streakFreezes);
+  streakFreezesRef.current = streakFreezes;
+  const vacationModeRef = useRef<boolean>(vacationMode);
+  vacationModeRef.current = vacationMode;
+  const completedStagesRef = useRef<Record<string, StageCompletionRecord>>(completedStages);
+  completedStagesRef.current = completedStages;
+  const grammarProgressRef = useRef<Record<string, GrammarProgressEntry>>(grammarProgress);
+  grammarProgressRef.current = grammarProgress;
+  const weeklyCheckinsRef = useRef<boolean[]>(weeklyCheckins);
+  weeklyCheckinsRef.current = weeklyCheckins;
+  const reviewsCompletedTodayRef = useRef<number>(reviewsCompletedToday);
+  reviewsCompletedTodayRef.current = reviewsCompletedToday;
+  const reviewsDateRef = useRef<string | null>(
+    normalizeDateIso(readOptionalStringStorage('bunpro_reviews_date_v1'))
   );
 
   // Cloud Sync state
@@ -609,6 +843,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const hasBootstrappedRef = useRef(false);
   const lastAppliedSignatureRef = useRef<string>('');
   const debounceTimerRef = useRef<number | null>(null);
+
+  // Reconcile daily XP, daily reviews, and calendar streak on mount
+  useEffect(() => {
+    const todayIso = getLocalDateIso();
+    const reconciled = reconcileStreakOnLaunch(
+      {
+        streakDays: streakDaysRef.current,
+        longestStreak: longestStreakRef.current,
+        xpToday: xpTodayRef.current,
+        dailyXpGoal: dailyXpGoalRef.current,
+        lastStreakDate: lastStreakDateRef.current,
+        streakFreezes: streakFreezesRef.current,
+      },
+      todayIso,
+      vacationModeRef.current
+    );
+
+    if (reconciled.streakDays !== streakDaysRef.current) {
+      streakDaysRef.current = reconciled.streakDays;
+      setStreakDays(reconciled.streakDays);
+      writeStorage('bunpro_streak_days', reconciled.streakDays);
+    }
+    if (reconciled.longestStreak !== longestStreakRef.current) {
+      longestStreakRef.current = reconciled.longestStreak;
+      setLongestStreak(reconciled.longestStreak);
+      writeStorage('bunpro_longest_streak_v1', reconciled.longestStreak);
+    }
+    if (reconciled.xpToday !== xpTodayRef.current) {
+      xpTodayRef.current = reconciled.xpToday;
+      setXpToday(reconciled.xpToday);
+      writeStorage('bunpro_xp_today_v1', reconciled.xpToday);
+    }
+    if (reconciled.streakFreezes !== streakFreezesRef.current) {
+      streakFreezesRef.current = reconciled.streakFreezes;
+      setStreakFreezes(reconciled.streakFreezes);
+      writeStorage('bunpro_streak_freezes_v1', reconciled.streakFreezes);
+    }
+    if (reviewsDateRef.current !== todayIso) {
+      const hadReviewsToday = reviewsCompletedTodayRef.current > 0;
+      if (hadReviewsToday) {
+        reviewsCompletedTodayRef.current = 0;
+        setReviewsCompletedToday(0);
+        writeStorage('bunpro_reviews_today', 0);
+      }
+      if (hadReviewsToday || reviewsDateRef.current !== null) {
+        reviewsDateRef.current = todayIso;
+        writeStorage('bunpro_reviews_date_v1', todayIso);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const haptic = useCallback(
     (style: HapticStyle = 'light') => {
@@ -688,6 +973,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       listeningProgress,
       practicedChars,
       studyHistory,
+      dailyCheckins,
       weeklyCheckins,
       notifications,
       chatMessages,
@@ -699,6 +985,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       hapticsEnabled,
       translationLang,
       furiganaOn,
+      completedStages,
+      xpToday,
+      dailyXpGoal,
+      lastStreakDate,
+      longestStreak,
+      streakFreezes,
     }),
     [
       learnerName,
@@ -718,6 +1010,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       listeningProgress,
       practicedChars,
       studyHistory,
+      dailyCheckins,
       weeklyCheckins,
       notifications,
       chatMessages,
@@ -729,6 +1022,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       hapticsEnabled,
       translationLang,
       furiganaOn,
+      completedStages,
+      xpToday,
+      dailyXpGoal,
+      lastStreakDate,
+      longestStreak,
+      streakFreezes,
     ]
   );
 
@@ -815,6 +1114,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nextStudyHistory = Array.isArray(rawInput.studyHistory)
         ? (rawInput.studyHistory as StudyHistoryEntry[])
         : [];
+      const nextDailyCheckins = normalizeDailyCheckins(rawInput.dailyCheckins);
       const nextWeeklyCheckins =
         Array.isArray(rawInput.weeklyCheckins) && rawInput.weeklyCheckins.length === 7
           ? rawInput.weeklyCheckins.map(Boolean)
@@ -843,6 +1143,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nextFuriganaOn =
         typeof rawInput.furiganaOn === 'boolean' ? rawInput.furiganaOn : true;
 
+      const nextCompletedStages = normalizeCompletedStages(
+        rawInput.completedStages ?? profileRecord?.completedStages
+      );
+      const rawXpToday = rawInput.xpToday ?? profileRecord?.xpToday;
+      const nextXpToday =
+        typeof rawXpToday === 'number' && Number.isFinite(rawXpToday)
+          ? Math.max(0, Math.round(rawXpToday))
+          : 0;
+      const rawDailyXpGoal = rawInput.dailyXpGoal ?? profileRecord?.dailyXpGoal;
+      const nextDailyXpGoal =
+        typeof rawDailyXpGoal === 'number' && Number.isFinite(rawDailyXpGoal)
+          ? Math.min(500, Math.max(10, Math.round(rawDailyXpGoal)))
+          : DEFAULT_DAILY_XP_GOAL;
+      const nextLastStreakDate = normalizeDateIso(
+        rawInput.lastStreakDate ?? profileRecord?.lastStreakDate
+      );
+      const rawLongestStreak = rawInput.longestStreak ?? profileRecord?.longestStreak;
+      const nextLongestStreak = Math.max(
+        nextStreakDays,
+        typeof rawLongestStreak === 'number' && Number.isFinite(rawLongestStreak)
+          ? Math.max(0, Math.round(rawLongestStreak))
+          : 0
+      );
+      const rawStreakFreezes = rawInput.streakFreezes ?? profileRecord?.streakFreezes;
+      const nextStreakFreezes =
+        typeof rawStreakFreezes === 'number' && Number.isFinite(rawStreakFreezes)
+          ? Math.min(10, Math.max(0, Math.round(rawStreakFreezes)))
+          : DEFAULT_STREAK_FREEZES;
+
       const unsigned: Omit<ProgressBackupPayload, 'exportedAt' | 'updatedAt' | 'profile'> = {
         version: 2,
         learnerName: nextLearnerName,
@@ -862,6 +1191,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         listeningProgress: nextListeningProgress,
         practicedChars: nextPracticedChars,
         studyHistory: nextStudyHistory,
+        dailyCheckins: nextDailyCheckins,
         weeklyCheckins: nextWeeklyCheckins,
         notifications: nextNotifications,
         chatMessages: nextChatMessages,
@@ -873,6 +1203,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         hapticsEnabled: nextHapticsEnabled,
         translationLang: nextTranslationLang,
         furiganaOn: nextFuriganaOn,
+        completedStages: nextCompletedStages,
+        xpToday: nextXpToday,
+        dailyXpGoal: nextDailyXpGoal,
+        lastStreakDate: nextLastStreakDate,
+        longestStreak: nextLongestStreak,
+        streakFreezes: nextStreakFreezes,
       };
 
       lastAppliedSignatureRef.current = computeSyncSignature(unsigned);
@@ -894,10 +1230,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage('bunpro_listening_progress_v1', nextListeningProgress);
       writeStorage('bunpro_practiced_chars_v1', nextPracticedChars);
       writeStorage('bunpro_study_history_v1', nextStudyHistory);
+      writeStorage('bunpro_daily_checkins_v1', nextDailyCheckins);
       writeStorage('bunpro_weekly_checkins', nextWeeklyCheckins);
       writeStorage('bunpro_notifications_v2', nextNotifications);
       writeStorage('bunpro_chat_messages_v1', nextChatMessages);
       writeStorage('bunpro_streak_days', nextStreakDays);
+      writeStorage('bunpro_completed_stages_v1', nextCompletedStages);
+      writeStorage('bunpro_xp_today_v1', nextXpToday);
+      writeStorage('bunpro_daily_xp_goal_v1', nextDailyXpGoal);
+      if (nextLastStreakDate) {
+        writeStorage('bunpro_last_streak_date_v1', nextLastStreakDate);
+      } else {
+        try {
+          localStorage.removeItem('bunpro_last_streak_date_v1');
+        } catch {
+          // ignore
+        }
+      }
+      writeStorage('bunpro_longest_streak_v1', nextLongestStreak);
+      writeStorage('bunpro_streak_freezes_v1', nextStreakFreezes);
       writeStorage('bunpro_fresh_start_v1', String(nextIsFreshStart));
       writeStorage('bunpro_dark_mode', String(nextDarkMode));
       writeStorage('bunpro_voice_preset', nextVoicePreset);
@@ -906,6 +1257,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage('bunpro_translation_lang', nextTranslationLang);
       writeStorage('bunpro_furigana_on', String(nextFuriganaOn));
       writeStorage('bunpro_pending_push_v1', 'false');
+
+      const payloadTimestamp =
+        (typeof rawInput.updatedAt === 'string' && rawInput.updatedAt) ||
+        (typeof rawInput.exportedAt === 'string' && rawInput.exportedAt) ||
+        null;
+      const parsedPayloadDate = payloadTimestamp ? new Date(payloadTimestamp) : null;
+      const nextReviewsDate =
+        parsedPayloadDate && !Number.isNaN(parsedPayloadDate.getTime())
+          ? getLocalDateIso(parsedPayloadDate)
+          : getLocalDateIso();
+      if (nextReviewsCompletedToday > 0 || reviewsDateRef.current !== null) {
+        reviewsDateRef.current = nextReviewsDate;
+        writeStorage('bunpro_reviews_date_v1', nextReviewsDate);
+      }
+
+      streakDaysRef.current = nextStreakDays;
+      longestStreakRef.current = nextLongestStreak;
+      xpTodayRef.current = nextXpToday;
+      dailyXpGoalRef.current = nextDailyXpGoal;
+      lastStreakDateRef.current = nextLastStreakDate;
+      streakFreezesRef.current = nextStreakFreezes;
+      vacationModeRef.current = nextVacationMode;
+      completedStagesRef.current = nextCompletedStages;
+      grammarProgressRef.current = nextGrammarProgress;
+      weeklyCheckinsRef.current = nextWeeklyCheckins;
+      reviewsCompletedTodayRef.current = nextReviewsCompletedToday;
 
       setLearnerNameState(nextLearnerName);
       setActiveTrackState(nextActiveTrack);
@@ -924,10 +1301,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setListeningProgress(nextListeningProgress);
       setPracticedChars(nextPracticedChars);
       setStudyHistory(nextStudyHistory);
+      setDailyCheckins(nextDailyCheckins);
       setWeeklyCheckins(nextWeeklyCheckins);
       setNotifications(nextNotifications);
       setChatMessages(nextChatMessages);
       setStreakDays(nextStreakDays);
+      setCompletedStages(nextCompletedStages);
+      setXpToday(nextXpToday);
+      setDailyXpGoalState(nextDailyXpGoal);
+      setLastStreakDate(nextLastStreakDate);
+      setLongestStreak(nextLongestStreak);
+      setStreakFreezes(nextStreakFreezes);
       setIsFreshStart(nextIsFreshStart);
       setDarkModeState(nextDarkMode);
       setVoicePresetState(nextVoicePreset);
@@ -960,7 +1344,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const fetchCurriculum = useCallback(async () => {
     try {
-      const res = await fetch(buildApiUrl('/api/curriculum', backendServerUrlRef.current));
+      const res = await fetch(buildApiUrl('/api/curriculum', backendServerUrlRef.current), {
+        headers: buildApiHeaders(undefined, apiAuthTokenRef.current),
+      });
       if (!res.ok) return;
       const json = (await res.json()) as unknown;
       const merged = mergeCurriculumBundle(json);
@@ -1007,15 +1393,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const pushPayloadToCloud = useCallback(
-    async (payload: ProgressBackupPayload): Promise<boolean> => {
+    async (
+      payload: ProgressBackupPayload,
+      options?: { replace?: boolean }
+    ): Promise<boolean> => {
       setSyncStatus('syncing');
       try {
         const res = await fetch(buildApiUrl('/api/import', backendServerUrlRef.current), {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Profile-Id': PROFILE_ID,
-          },
+          headers: buildApiHeaders(
+            {
+              'Content-Type': 'application/json',
+              'X-Profile-Id': PROFILE_ID,
+              ...(options?.replace ? { 'X-Sync-Replace': 'true' } : {}),
+            },
+            apiAuthTokenRef.current
+          ),
           body: JSON.stringify(payload),
         });
         const json = (await res.json().catch(() => ({}))) as {
@@ -1024,7 +1417,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           error?: string;
         };
         if (!res.ok || !json.imported) {
-          const msg = json.error || `Sync push failed (HTTP ${res.status})`;
+          const msg =
+            res.status === 401
+              ? UNAUTHORIZED_SYNC_ERROR
+              : json.error || `Sync push failed (HTTP ${res.status})`;
           setSyncStatus(res.status === 503 ? 'offline' : 'error');
           setLastSyncError(msg);
           writeStorage('bunpro_pending_push_v1', 'true');
@@ -1060,13 +1456,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
-        headers: { 'X-Profile-Id': PROFILE_ID },
+        headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
       });
       const json = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
         error?: string;
       };
       if (!res.ok) {
-        const msg = json.error || `Pull failed (HTTP ${res.status})`;
+        const msg =
+          res.status === 401
+            ? UNAUTHORIZED_SYNC_ERROR
+            : json.error || `Pull failed (HTTP ${res.status})`;
         setSyncStatus(res.status === 503 ? 'offline' : 'error');
         setLastSyncError(msg);
         return false;
@@ -1108,35 +1507,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const pendingPush = readStringStorage('bunpro_pending_push_v1', 'false') === 'true';
-    if (pendingPush) {
-      return pushPayloadToCloud(buildPayloadRef.current());
-    }
-
     try {
       const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
-        headers: { 'X-Profile-Id': PROFILE_ID },
+        headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
       });
       const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
         error?: string;
       };
       if (!res.ok) {
         setSyncStatus(res.status === 503 ? 'offline' : 'error');
-        setLastSyncError(serverPayload.error || `Bootstrap failed (HTTP ${res.status})`);
+        setLastSyncError(
+          res.status === 401
+            ? UNAUTHORIZED_SYNC_ERROR
+            : serverPayload.error || `Bootstrap failed (HTTP ${res.status})`
+        );
         return false;
       }
 
       const localPayload = buildPayloadRef.current();
-      const localHasData =
-        !localPayload.isFreshStart ||
-        localPayload.xpEarned > 0 ||
-        Object.keys(localPayload.grammarProgress).length > 0 ||
-        localPayload.studyHistory.length > 0 ||
-        localPayload.customFlashcards.length > 0 ||
-        localPayload.customNews.length > 0 ||
-        localPayload.savedGrammarIds.length > 0 ||
-        localPayload.practicedChars.length > 0;
+      const localHasData = hasLocalPayloadData(localPayload);
+      const remoteIsFreshEmpty = isServerPayloadFreshEmpty(serverPayload);
+      const direction = decideSyncDirection({
+        localHasData,
+        remoteHasData: !remoteIsFreshEmpty,
+        remoteIsFreshEmpty,
+        hasPendingLocalChanges: pendingPush,
+        localLastSyncedAt: readOptionalStringStorage('bunpro_last_synced_at_v1'),
+      });
 
-      if (isServerPayloadFreshEmpty(serverPayload) && localHasData) {
+      if (direction === 'push') {
         return pushPayloadToCloud(localPayload);
       }
 
@@ -1177,7 +1576,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const pendingPush = readStringStorage('bunpro_pending_push_v1', 'false') === 'true';
       try {
         const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
-          headers: { 'X-Profile-Id': PROFILE_ID },
+          headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
         });
         if (cancelled) return;
         const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
@@ -1187,22 +1586,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           lastAppliedSignatureRef.current = payloadSignature;
           hasBootstrappedRef.current = true;
           setSyncStatus(res.status === 503 ? 'offline' : 'error');
-          setLastSyncError(serverPayload.error || `Bootstrap failed (HTTP ${res.status})`);
+          setLastSyncError(
+            res.status === 401
+              ? UNAUTHORIZED_SYNC_ERROR
+              : serverPayload.error || `Bootstrap failed (HTTP ${res.status})`
+          );
           return;
         }
 
         const localPayload = buildPayloadRef.current();
-        const localHasData =
-          !localPayload.isFreshStart ||
-          localPayload.xpEarned > 0 ||
-          Object.keys(localPayload.grammarProgress).length > 0 ||
-          localPayload.studyHistory.length > 0 ||
-          localPayload.customFlashcards.length > 0 ||
-          localPayload.customNews.length > 0 ||
-          localPayload.savedGrammarIds.length > 0 ||
-          localPayload.practicedChars.length > 0;
+        const localHasData = hasLocalPayloadData(localPayload);
+        const remoteIsFreshEmpty = isServerPayloadFreshEmpty(serverPayload);
+        const direction = decideSyncDirection({
+          localHasData,
+          remoteHasData: !remoteIsFreshEmpty,
+          remoteIsFreshEmpty,
+          hasPendingLocalChanges: pendingPush,
+          localLastSyncedAt: readOptionalStringStorage('bunpro_last_synced_at_v1'),
+        });
 
-        if (pendingPush || (isServerPayloadFreshEmpty(serverPayload) && localHasData)) {
+        if (direction === 'push') {
           lastAppliedSignatureRef.current = payloadSignature;
           hasBootstrappedRef.current = true;
           await pushPayloadToCloud(localPayload);
@@ -1369,13 +1772,122 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [haptic]);
 
-  const bumpStreakIfZero = useCallback(() => {
-    setStreakDays((prev) => {
-      if (prev > 0) return prev;
-      writeStorage('bunpro_streak_days', 1);
-      return 1;
-    });
+  const addReviewsCompletedToday = useCallback((delta: number) => {
+    const todayIso = getLocalDateIso();
+    const base = reviewsDateRef.current === todayIso ? reviewsCompletedTodayRef.current : 0;
+    const next = base + delta;
+    reviewsCompletedTodayRef.current = next;
+    setReviewsCompletedToday(next);
+    writeStorage('bunpro_reviews_today', next);
+    if (reviewsDateRef.current !== todayIso) {
+      reviewsDateRef.current = todayIso;
+      writeStorage('bunpro_reviews_date_v1', todayIso);
+    }
   }, []);
+
+  const recordDailyXpActivity = useCallback(
+    (
+      gainedXp: number,
+      minutesDelta: number = 1,
+      reviewsDelta: number = 0,
+      countsAsActivity: boolean = false
+    ): StreakUpdateResult => {
+      const safeXp = Math.max(0, Math.round(Number.isFinite(gainedXp) ? gainedXp : 0));
+      const todayIso = getLocalDateIso();
+      const result = applyDailyActivity(
+        {
+          streakDays: streakDaysRef.current,
+          longestStreak: longestStreakRef.current,
+          xpToday: xpTodayRef.current,
+          dailyXpGoal: dailyXpGoalRef.current,
+          lastStreakDate: lastStreakDateRef.current,
+          streakFreezes: streakFreezesRef.current,
+        },
+        safeXp,
+        todayIso,
+        vacationModeRef.current,
+        countsAsActivity || reviewsDelta > 0
+      );
+
+      if (safeXp > 0) {
+        setXpEarned((prev) => {
+          const next = prev + safeXp;
+          writeStorage('bunpro_xp_earned', next);
+          return next;
+        });
+      }
+
+      const { nextState } = result;
+      if (nextState.streakDays !== streakDaysRef.current) {
+        streakDaysRef.current = nextState.streakDays;
+        setStreakDays(nextState.streakDays);
+        writeStorage('bunpro_streak_days', nextState.streakDays);
+      }
+      if (nextState.longestStreak !== longestStreakRef.current) {
+        longestStreakRef.current = nextState.longestStreak;
+        setLongestStreak(nextState.longestStreak);
+        writeStorage('bunpro_longest_streak_v1', nextState.longestStreak);
+      }
+      if (nextState.xpToday !== xpTodayRef.current) {
+        xpTodayRef.current = nextState.xpToday;
+        setXpToday(nextState.xpToday);
+        writeStorage('bunpro_xp_today_v1', nextState.xpToday);
+      }
+      if (nextState.lastStreakDate !== lastStreakDateRef.current) {
+        lastStreakDateRef.current = nextState.lastStreakDate;
+        setLastStreakDate(nextState.lastStreakDate);
+        if (nextState.lastStreakDate) {
+          writeStorage('bunpro_last_streak_date_v1', nextState.lastStreakDate);
+        }
+      }
+      if (nextState.streakFreezes !== streakFreezesRef.current) {
+        streakFreezesRef.current = nextState.streakFreezes;
+        setStreakFreezes(nextState.streakFreezes);
+        writeStorage('bunpro_streak_freezes_v1', nextState.streakFreezes);
+      }
+
+      if (safeXp > 0 || reviewsDelta > 0) {
+        const todayIdx = getTodayWeekdayIndex();
+        if (!weeklyCheckinsRef.current[todayIdx]) {
+          const next = [...weeklyCheckinsRef.current];
+          next[todayIdx] = true;
+          weeklyCheckinsRef.current = next;
+          setWeeklyCheckins(next);
+          writeStorage('bunpro_weekly_checkins', next);
+        }
+
+        setDailyCheckins((prev) => {
+          const idx = prev.findIndex((c) => c.dateIso === todayIso);
+          let next: DailyCheckin[];
+          if (idx >= 0) {
+            next = prev.map((c, i) =>
+              i === idx
+                ? {
+                    ...c,
+                    completedMinutes: c.completedMinutes + Math.max(0, minutesDelta),
+                    reviewsCount: c.reviewsCount + Math.max(0, reviewsDelta),
+                  }
+                : c
+            );
+          } else {
+            next = [
+              {
+                dateIso: todayIso,
+                completedMinutes: Math.max(1, minutesDelta),
+                reviewsCount: Math.max(0, reviewsDelta),
+              },
+              ...prev,
+            ].slice(0, 60);
+          }
+          writeStorage('bunpro_daily_checkins_v1', next);
+          return next;
+        });
+      }
+
+      return result;
+    },
+    []
+  );
 
   const addStudyHistory = useCallback(
     (entry: Omit<StudyHistoryEntry, 'id' | 'dateLabel'>) => {
@@ -1389,16 +1901,165 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         writeStorage('bunpro_study_history_v1', next);
         return next;
       });
-      setWeeklyCheckins((prev) => {
-        if (prev[3]) return prev;
-        const next = [...prev];
-        next[3] = true;
+      const todayIdx = getTodayWeekdayIndex();
+      if (!weeklyCheckinsRef.current[todayIdx]) {
+        const next = [...weeklyCheckinsRef.current];
+        next[todayIdx] = true;
+        weeklyCheckinsRef.current = next;
+        setWeeklyCheckins(next);
         writeStorage('bunpro_weekly_checkins', next);
-        return next;
-      });
-      bumpStreakIfZero();
+      }
+      recordDailyXpActivity(0, 0, 0, true);
     },
-    [bumpStreakIfZero]
+    [recordDailyXpActivity]
+  );
+
+  const startStagePractice = useCallback(
+    (stageId: string) => {
+      const found = findStageById(stageId, curriculum.grammarPoints);
+      if (found && found.track !== activeTrack) {
+        setActiveTrackState(found.track);
+        writeStorage('bunpro_active_track', found.track);
+      }
+      setActiveStageId(stageId);
+      navigate('stage-practice');
+    },
+    [activeTrack, curriculum.grammarPoints, navigate]
+  );
+
+  const completeStagePractice = useCallback(
+    (
+      stage: LessonStage,
+      reward: StageRewardResult,
+      exercisesSummary?: StageExerciseSummary[]
+    ): StageCompletionOutcome => {
+      const prevRecord = completedStagesRef.current[stage.id];
+      const isFirstClear = !(prevRecord && prevRecord.stars >= 1);
+      const nowIso = new Date().toISOString();
+
+      // 1. Update grammarProgress for practiced grammar points
+      const summaryByGrammar = new Map<string, { correct: number; wrong: number }>();
+      if (exercisesSummary && exercisesSummary.length > 0) {
+        for (const item of exercisesSummary) {
+          const cur = summaryByGrammar.get(item.grammarId) || { correct: 0, wrong: 0 };
+          if (item.correct) cur.correct += 1;
+          else cur.wrong += 1;
+          summaryByGrammar.set(item.grammarId, cur);
+        }
+      } else if (reward.passed) {
+        for (const gid of stage.grammarIds) {
+          summaryByGrammar.set(gid, { correct: 1, wrong: 0 });
+        }
+      }
+
+      if (summaryByGrammar.size > 0) {
+        const nextProgressMap: Record<string, GrammarProgressEntry> = {
+          ...grammarProgressRef.current,
+        };
+        let mutated = false;
+        for (const [gid, counts] of summaryByGrammar.entries()) {
+          const base = curriculum.grammarPoints.find((g) => g.id === gid);
+          if (!base) continue;
+          const existing = nextProgressMap[gid];
+          const effectiveBase =
+            isFreshStart && !existing
+              ? { ...base, srsStageNum: 1, score: 0, reviewsCount: 0 }
+              : base;
+          const merged = mergeGrammarWithProgress(effectiveBase, existing);
+          let rating: SrsRating = 'Good';
+          if (counts.wrong === 0 && reward.stars === 3) {
+            rating = 'Easy';
+          } else if (counts.correct >= counts.wrong) {
+            rating = 'Good';
+          } else if (counts.correct > 0) {
+            rating = 'Hard';
+          } else {
+            rating = 'Again';
+          }
+          nextProgressMap[gid] = applySrsReview(merged, rating, srsMultiplier, nowIso);
+          mutated = true;
+        }
+        if (mutated) {
+          grammarProgressRef.current = nextProgressMap;
+          setGrammarProgress(nextProgressMap);
+          writeStorage('bunpro_grammar_progress_v1', nextProgressMap);
+        }
+      }
+
+      // 2. Save best stars & accuracy in completedStages
+      let stageRecord: StageCompletionRecord | null = prevRecord ?? null;
+      if (reward.passed) {
+        stageRecord = {
+          stageId: stage.id,
+          track: stage.track,
+          level: normalizeTrackLevel(stage.track, stage.level),
+          stars: Math.max(prevRecord?.stars ?? 0, reward.stars),
+          bestAccuracy: Math.max(prevRecord?.bestAccuracy ?? 0, reward.accuracyPct),
+          attempts: (prevRecord?.attempts ?? 0) + 1,
+          xpEarned: (prevRecord?.xpEarned ?? 0) + reward.totalXp,
+          completedAt: nowIso,
+        };
+        const nextCompleted = {
+          ...completedStagesRef.current,
+          [stage.id]: stageRecord,
+        };
+        completedStagesRef.current = nextCompleted;
+        setCompletedStages(nextCompleted);
+        writeStorage('bunpro_completed_stages_v1', nextCompleted);
+      }
+
+      // 3. Apply XP, calendar streak, daily check-ins, and review counts
+      const practicedCount = Math.max(1, exercisesSummary?.length ?? stage.grammarIds.length);
+      const streakUpdate = recordDailyXpActivity(
+        reward.totalXp,
+        stage.isBoss ? 5 : 3,
+        practicedCount
+      );
+
+      if (reward.passed) {
+        addReviewsCompletedToday(practicedCount);
+
+        addStudyHistory({
+          grammarId: stage.grammarIds[0],
+          track: stage.track,
+          title: stage.title,
+          subtitle: stage.isBoss
+            ? `Boss Cleared · ${'★'.repeat(reward.stars)} (${reward.accuracyPct}%)`
+            : `Stage ${stage.order} · ${'★'.repeat(reward.stars)} (${reward.accuracyPct}%)`,
+          xp: reward.totalXp,
+          kind: stage.isBoss ? 'test' : 'srs',
+        });
+      }
+
+      // 4. Auto-unlock & advance next level if Boss Checkpoint passed on current track level
+      let promotedLevel: string | null = null;
+      if (
+        stage.isBoss &&
+        reward.passed &&
+        normalizeTrackLevel(stage.track, stage.level) ===
+          normalizeTrackLevel(stage.track, currentLevelByTrack[stage.track])
+      ) {
+        promotedLevel = advanceTrackLevel(stage.track);
+      }
+
+      return {
+        reward,
+        streakUpdate,
+        promotedLevel,
+        isFirstClear,
+        stageRecord,
+      };
+    },
+    [
+      addReviewsCompletedToday,
+      addStudyHistory,
+      advanceTrackLevel,
+      curriculum.grammarPoints,
+      currentLevelByTrack,
+      isFreshStart,
+      recordDailyXpActivity,
+      srsMultiplier,
+    ]
   );
 
   const recordSrsReview = useCallback(
@@ -1414,6 +2075,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       setGrammarProgress((prev) => {
         const next = { ...prev, [grammarId]: updated };
+        grammarProgressRef.current = next;
         writeStorage('bunpro_grammar_progress_v1', next);
         return next;
       });
@@ -1426,10 +2088,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         xp: rating === 'Again' ? 5 : 15,
         kind: 'srs',
       });
-      bumpStreakIfZero();
       return updated;
     },
-    [curriculum.grammarPoints, grammarProgress, isFreshStart, srsMultiplier, addStudyHistory, bumpStreakIfZero]
+    [curriculum.grammarPoints, grammarProgress, isFreshStart, srsMultiplier, addStudyHistory]
   );
 
   const toggleSavedGrammar = useCallback(
@@ -1640,20 +2301,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [haptic]
   );
 
+  const setDailyXpGoal = useCallback(
+    (goal: number) => {
+      const clamped = Math.min(500, Math.max(10, Math.round(goal)));
+      haptic('light');
+      dailyXpGoalRef.current = clamped;
+      setDailyXpGoalState(clamped);
+      writeStorage('bunpro_daily_xp_goal_v1', clamped);
+    },
+    [haptic]
+  );
+
   const toggleTodayCheckin = useCallback(() => {
     haptic('success');
-    let checkedOn = false;
-    setWeeklyCheckins((prev) => {
-      const next = [...prev];
-      next[3] = !next[3];
-      checkedOn = next[3];
-      writeStorage('bunpro_weekly_checkins', next);
-      return next;
-    });
+    const todayIdx = getTodayWeekdayIndex();
+    const checkedOn = !weeklyCheckinsRef.current[todayIdx];
+    const next = [...weeklyCheckinsRef.current];
+    next[todayIdx] = checkedOn;
+    weeklyCheckinsRef.current = next;
+    setWeeklyCheckins(next);
+    writeStorage('bunpro_weekly_checkins', next);
     if (checkedOn) {
-      bumpStreakIfZero();
+      recordDailyXpActivity(0, 0, 0, true);
     }
-  }, [haptic, bumpStreakIfZero]);
+  }, [haptic, recordDailyXpActivity]);
 
   const markAllNotificationsRead = useCallback(() => {
     haptic('light');
@@ -1684,28 +2355,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [haptic]
   );
 
-  const addXp = useCallback((amount: number) => {
-    setXpEarned((prev) => {
-      const next = prev + amount;
-      writeStorage('bunpro_xp_earned', next);
-      return next;
-    });
-  }, []);
+  const addXp = useCallback(
+    (amount: number) => {
+      if (!Number.isFinite(amount) || amount <= 0) return;
+      recordDailyXpActivity(amount, 1, 0);
+    },
+    [recordDailyXpActivity]
+  );
 
   const incrementReviewsCompleted = useCallback(() => {
-    setReviewsCompletedToday((prev) => {
-      const next = prev + 1;
-      writeStorage('bunpro_reviews_today', next);
-      return next;
-    });
-    bumpStreakIfZero();
-  }, [bumpStreakIfZero]);
+    addReviewsCompletedToday(1);
+    recordDailyXpActivity(0, 1, 1, true);
+  }, [addReviewsCompletedToday, recordDailyXpActivity]);
 
   const setBackendServerUrl = useCallback((url: string): string => {
     const normalized = saveBackendUrl(url);
     backendServerUrlRef.current = normalized;
     setBackendServerUrlState(normalized);
     return normalized;
+  }, []);
+
+  const setApiAuthToken = useCallback((token: string): string => {
+    const saved = saveApiAuthToken(token);
+    apiAuthTokenRef.current = saved;
+    setApiAuthTokenState(saved);
+    return saved;
   }, []);
 
   const setGeminiApiKey = useCallback((key: string) => {
@@ -1747,7 +2421,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, error: 'Backup JSON must be an object.' };
         }
         const applied = applyBackupPayload(parsed as Record<string, unknown>);
-        await pushPayloadToCloud(applied);
+        await pushPayloadToCloud(applied, { replace: true });
         return { ok: true };
       } catch (err) {
         return {
@@ -1787,6 +2461,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       listeningProgress: [],
       practicedChars: [],
       studyHistory: [],
+      dailyCheckins: [],
       weeklyCheckins: emptyWeek,
       notifications: [],
       chatMessages: [WELCOME_CHAT_MESSAGE],
@@ -1798,6 +2473,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       hapticsEnabled: true,
       translationLang: 'English',
       furiganaOn: true,
+      completedStages: {},
+      xpToday: 0,
+      dailyXpGoal: DEFAULT_DAILY_XP_GOAL,
+      lastStreakDate: null,
+      longestStreak: 0,
+      streakFreezes: DEFAULT_STREAK_FREEZES,
     };
     lastAppliedSignatureRef.current = computeSyncSignature(resetUnsigned);
 
@@ -1812,6 +2493,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     writeStorage('bunpro_quiz_attempts_v1', []);
     writeStorage('bunpro_listening_progress_v1', []);
     writeStorage('bunpro_practiced_chars_v1', []);
+    writeStorage('bunpro_daily_checkins_v1', []);
     writeStorage('bunpro_weekly_checkins', emptyWeek);
     writeStorage('bunpro_study_history_v1', []);
     writeStorage('bunpro_notifications_v2', []);
@@ -1819,6 +2501,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     writeStorage('bunpro_xp_earned', 0);
     writeStorage('bunpro_reviews_today', 0);
     writeStorage('bunpro_streak_days', 0);
+    writeStorage('bunpro_completed_stages_v1', {});
+    writeStorage('bunpro_xp_today_v1', 0);
+    writeStorage('bunpro_daily_xp_goal_v1', DEFAULT_DAILY_XP_GOAL);
+    writeStorage('bunpro_longest_streak_v1', 0);
+    writeStorage('bunpro_streak_freezes_v1', DEFAULT_STREAK_FREEZES);
 
     try {
       [
@@ -1832,10 +2519,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'bunpro_furigana_on',
         'bunpro_learner_name',
         'bunpro_daily_goal_mins',
+        'bunpro_last_streak_date_v1',
+        'bunpro_reviews_date_v1',
       ].forEach((k) => localStorage.removeItem(k));
     } catch {
       // ignore
     }
+
+    streakDaysRef.current = 0;
+    longestStreakRef.current = 0;
+    xpTodayRef.current = 0;
+    dailyXpGoalRef.current = DEFAULT_DAILY_XP_GOAL;
+    lastStreakDateRef.current = null;
+    streakFreezesRef.current = DEFAULT_STREAK_FREEZES;
+    vacationModeRef.current = false;
+    completedStagesRef.current = {};
+    grammarProgressRef.current = {};
+    weeklyCheckinsRef.current = emptyWeek;
+    reviewsCompletedTodayRef.current = 0;
+    reviewsDateRef.current = null;
 
     setIsFreshStart(true);
     setCurrentLevelByTrackState(defaultLevels);
@@ -1848,12 +2550,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setQuizAttempts([]);
     setListeningProgress([]);
     setPracticedChars([]);
+    setDailyCheckins([]);
     setWeeklyCheckins(emptyWeek);
     setStudyHistory([]);
     setNotifications([]);
     setXpEarned(0);
     setReviewsCompletedToday(0);
     setStreakDays(0);
+    setCompletedStages({});
+    setXpToday(0);
+    setDailyXpGoalState(DEFAULT_DAILY_XP_GOAL);
+    setLastStreakDate(null);
+    setLongestStreak(0);
+    setStreakFreezes(DEFAULT_STREAK_FREEZES);
+    setActiveStageId(null);
 
     setActiveTrackState('jlpt');
     const firstUnlockedJlpt = curriculum.grammarPoints.find(
@@ -1872,10 +2582,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setDailyGoalMinutesState(20);
     setChatMessages([WELCOME_CHAT_MESSAGE]);
 
-    void pushPayloadToCloud({
-      ...resetUnsigned,
-      exportedAt: new Date().toISOString(),
-    });
+    void pushPayloadToCloud(
+      {
+        ...resetUnsigned,
+        exportedAt: new Date().toISOString(),
+      },
+      { replace: true }
+    );
   }, [curriculum.grammarPoints, haptic, pushPayloadToCloud]);
 
   const selectedGrammar =
@@ -1886,6 +2599,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const unreadCount = notifications.filter((n) => n.unread).length;
   const geminiConfigured = Boolean(cloudHealth?.geminiConfigured);
+  const streakCompletedToday = lastStreakDate === getLocalDateIso() && streakDays > 0;
 
   return (
     <AppContext.Provider
@@ -1906,6 +2620,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         advanceTrackLevel,
         isGrammarUnlocked,
         isItemLevelUnlocked,
+        completedStages,
+        xpToday,
+        dailyXpGoal,
+        setDailyXpGoal,
+        lastStreakDate,
+        longestStreak,
+        streakFreezes,
+        streakCompletedToday,
+        dailyCheckins,
+        activeStageId,
+        startStagePractice,
+        completeStagePractice,
         darkMode,
         setDarkMode,
         selectedGrammarId,
@@ -1981,6 +2707,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToCloud,
         backendServerUrl,
         setBackendServerUrl,
+        apiAuthToken,
+        setApiAuthToken,
         geminiApiKey,
         setGeminiApiKey,
         geminiModel,

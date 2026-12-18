@@ -355,6 +355,17 @@ public final class SQLiteDatabase {
         return TrackRoadmap.normalizeLevelMap(fromStringDict: strDict)
     }
 
+    private static func encodeCompletedStagesJSON(_ map: [String: StageCompletionRecord]) -> String {
+        encodeJSON(map, fallback: "{}")
+    }
+
+    private static func decodeCompletedStagesJSON(_ raw: String?) -> [String: StageCompletionRecord] {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return [:]
+        }
+        return decodeJSON(raw, fallback: [:])
+    }
+
     // MARK: - Schema Initialization
 
     private func initSchema() throws {
@@ -377,6 +388,12 @@ public final class SQLiteDatabase {
             reviews_completed_today INTEGER NOT NULL DEFAULT 18,
             last_active_date TEXT NOT NULL,
             is_fresh_start INTEGER NOT NULL DEFAULT 0,
+            completed_stages_json TEXT,
+            xp_today INTEGER NOT NULL DEFAULT 0,
+            daily_xp_goal INTEGER NOT NULL DEFAULT 50,
+            last_streak_date TEXT,
+            longest_streak INTEGER NOT NULL DEFAULT 0,
+            streak_freezes INTEGER NOT NULL DEFAULT 2,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -558,10 +575,20 @@ public final class SQLiteDatabase {
         """
         try execute(schemaSQL)
 
-        // Ensure existing databases migrate seamlessly to include current_levels_json
+        // Ensure existing databases migrate seamlessly to include roadmap & gamification columns
         let cols = try queryRows("PRAGMA table_info(profiles);")
-        if !cols.contains(where: { $0.string("name") == "current_levels_json" }) {
-            try execute("ALTER TABLE profiles ADD COLUMN current_levels_json TEXT;")
+        let existingNames = Set(cols.map { $0.string("name") })
+        let migrations: [(String, String)] = [
+            ("current_levels_json", "ALTER TABLE profiles ADD COLUMN current_levels_json TEXT;"),
+            ("completed_stages_json", "ALTER TABLE profiles ADD COLUMN completed_stages_json TEXT;"),
+            ("xp_today", "ALTER TABLE profiles ADD COLUMN xp_today INTEGER NOT NULL DEFAULT 0;"),
+            ("daily_xp_goal", "ALTER TABLE profiles ADD COLUMN daily_xp_goal INTEGER NOT NULL DEFAULT 50;"),
+            ("last_streak_date", "ALTER TABLE profiles ADD COLUMN last_streak_date TEXT;"),
+            ("longest_streak", "ALTER TABLE profiles ADD COLUMN longest_streak INTEGER NOT NULL DEFAULT 0;"),
+            ("streak_freezes", "ALTER TABLE profiles ADD COLUMN streak_freezes INTEGER NOT NULL DEFAULT 2;"),
+        ]
+        for (colName, sql) in migrations where !existingNames.contains(colName) {
+            try execute(sql)
         }
     }
 
@@ -593,7 +620,7 @@ public final class SQLiteDatabase {
         if let defaults = defaults, Self.legacyKeysToProbe.contains(where: { defaults.object(forKey: $0) != nil }) {
             try migrateFromUserDefaults(defaults)
         } else {
-            try seedDefaultDemoProfile()
+            try seedCleanDefaultProfile()
         }
     }
 
@@ -631,6 +658,7 @@ public final class SQLiteDatabase {
         let legacyLevelsDict: [String: String] = Self.readLegacyJSON(defaults, key: "bunpro_current_levels_v1", fallback: [:])
         let currentLevelsJSON = Self.encodeLevelsJSON(TrackRoadmap.normalizeLevelMap(fromStringDict: legacyLevelsDict))
 
+        let migratedLastStreakDate: String? = (isFreshStart || streakDays == 0) ? nil : todayIso
         try inTransaction {
             try runUpdate(
                 """
@@ -638,15 +666,20 @@ public final class SQLiteDatabase {
                     id, learner_name, active_track, current_levels_json, dark_mode, voice_preset, srs_multiplier,
                     vacation_mode, haptics_enabled, translation_lang, furigana_on,
                     daily_goal_minutes, xp_earned, streak_days, reviews_completed_today,
-                    last_active_date, is_fresh_start, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    last_active_date, is_fresh_start,
+                    completed_stages_json, xp_today, daily_xp_goal, last_streak_date, longest_streak, streak_freezes,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 params: [
                     .text("default"), .text(learnerName), .text(activeTrack.rawValue), .text(currentLevelsJSON),
                     .bool(darkMode), .text(voicePreset.rawValue), .text(srsMultiplier.rawValue),
                     .bool(vacationMode), .bool(hapticsEnabled), .text(translationLang.rawValue),
                     .bool(furiganaOn), .int(dailyGoal), .int(xpEarned), .int(streakDays),
-                    .int(reviewsToday), .text(todayIso), .bool(isFreshStart), .text(nowIso), .text(nowIso)
+                    .int(reviewsToday), .text(todayIso), .bool(isFreshStart),
+                    .text("{}"), .int(0), .int(GamificationEngine.defaultDailyXpGoal),
+                    .optionalText(migratedLastStreakDate), .int(streakDays), .int(GamificationEngine.defaultStreakFreezes),
+                    .text(nowIso), .text(nowIso)
                 ]
             )
 
@@ -755,7 +788,7 @@ public final class SQLiteDatabase {
         }
     }
 
-    private func seedDefaultDemoProfile() throws {
+    private func seedCleanDefaultProfile() throws {
         let now = Date()
         let nowIso = SRSEngine.formatISO8601(now)
         let todayIso = Self.todayDateISO(now: now)
@@ -768,62 +801,13 @@ public final class SQLiteDatabase {
                     id, learner_name, active_track, current_levels_json, dark_mode, voice_preset, srs_multiplier,
                     vacation_mode, haptics_enabled, translation_lang, furigana_on,
                     daily_goal_minutes, xp_earned, streak_days, reviews_completed_today,
-                    last_active_date, is_fresh_start, created_at, updated_at
-                ) VALUES (?, 'Kenji', 'jlpt', ?, 0, 'keiko', '1.0x', 0, 1, 'English', 1, 20, 240, 28, 18, ?, 0, ?, ?)
+                    last_active_date, is_fresh_start,
+                    completed_stages_json, xp_today, daily_xp_goal, last_streak_date, longest_streak, streak_freezes,
+                    created_at, updated_at
+                ) VALUES (?, 'Kenji', 'jlpt', ?, 0, 'keiko', '1.0x', 0, 1, 'English', 1, 20, 0, 0, 0, ?, 1, '{}', 0, 50, NULL, 0, 2, ?, ?)
                 """,
                 params: [.text("default"), .text(defaultLevelsJSON), .text(todayIso), .text(nowIso), .text(nowIso)]
             )
-
-            for gid in TracksData.defaultSavedIds {
-                try runUpdate(
-                    "INSERT OR IGNORE INTO saved_grammar (profile_id, grammar_id, created_at) VALUES (?, ?, ?)",
-                    params: [.text("default"), .text(gid), .text(nowIso)]
-                )
-            }
-
-            for (idx, n) in TracksData.initialNotifications.enumerated() {
-                let created = SRSEngine.formatISO8601(now.addingTimeInterval(Double(-idx * 3600)))
-                let route = n.targetRoute ?? TracksData.notificationTargets[n.id] ?? .review
-                try runUpdate(
-                    """
-                    INSERT OR IGNORE INTO notifications (
-                        id, profile_id, section, sf_symbol, icon_style, title, body,
-                        time_label, unread, target_route, target_grammar_id, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    params: [
-                        .text(n.id), .text("default"), .text(n.section.rawValue), .text(n.sfSymbol),
-                        .text(n.iconStyle.rawValue), .text(n.title), .text(n.body), .text(n.time),
-                        .bool(n.unread), .text(route.rawValue), .optionalText(n.targetGrammarId), .text(created)
-                    ]
-                )
-            }
-
-            for (idx, h) in TracksData.initialStudyHistory.enumerated() {
-                let ts = SRSEngine.formatISO8601(now.addingTimeInterval(Double(-(idx + 1) * 86400)))
-                try runUpdate(
-                    """
-                    INSERT OR IGNORE INTO study_history (
-                        id, profile_id, grammar_id, track, title, subtitle, date_label,
-                        kind, rating, correct, xp_delta, timestamp
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    params: [
-                        .text(h.id), .text("default"), .optionalText(h.grammarId), .text(h.track.rawValue),
-                        .text(h.title), .text(h.subtitle), .text(h.dateLabel), .text(h.kind.rawValue),
-                        .text("Good"), .int(1), .int(h.xp), .text(ts)
-                    ]
-                )
-            }
-
-            let week = Self.currentWeekDates(now: now)
-            let seedCount = min(3, week.todayIndex + 1)
-            for i in 0..<seedCount {
-                try runUpdate(
-                    "INSERT OR IGNORE INTO daily_checkins (profile_id, date_iso, completed_minutes, reviews_count) VALUES (?, ?, 20, 18)",
-                    params: [.text("default"), .text(week.dates[i])]
-                )
-            }
         }
     }
 
@@ -836,6 +820,15 @@ public final class SQLiteDatabase {
 
     private func mapProfile(_ row: SQLRow) -> ProfileRecord {
         let levels = Self.decodeLevelsJSON(row.optionalString("current_levels_json"))
+        let completedStages = Self.decodeCompletedStagesJSON(row.optionalString("completed_stages_json"))
+        let streakDays = max(0, row.int("streak_days"))
+        let xpToday = max(0, row.int("xp_today", fallback: 0))
+        let dailyXpGoal = min(500, max(10, row.int("daily_xp_goal", fallback: GamificationEngine.defaultDailyXpGoal)))
+        let rawLastStreak = row.optionalString("last_streak_date")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lastStreakDate = (rawLastStreak?.isEmpty == false) ? rawLastStreak : nil
+        let longestStreak = max(streakDays, max(0, row.int("longest_streak", fallback: streakDays)))
+        let streakFreezes = min(10, max(0, row.int("streak_freezes", fallback: GamificationEngine.defaultStreakFreezes)))
+
         return ProfileRecord(
             id: row.string("id"),
             learnerName: row.string("learner_name", fallback: "Kenji"),
@@ -850,10 +843,16 @@ public final class SQLiteDatabase {
             furiganaOn: row.bool("furigana_on", fallback: true),
             dailyGoalMinutes: max(5, row.int("daily_goal_minutes", fallback: 20)),
             xpEarned: max(0, row.int("xp_earned")),
-            streakDays: max(0, row.int("streak_days")),
+            streakDays: streakDays,
             reviewsCompletedToday: max(0, row.int("reviews_completed_today")),
             lastActiveDate: row.string("last_active_date"),
             isFreshStart: row.bool("is_fresh_start"),
+            completedStages: completedStages,
+            xpToday: xpToday,
+            dailyXpGoal: dailyXpGoal,
+            lastStreakDate: lastStreakDate,
+            longestStreak: longestStreak,
+            streakFreezes: streakFreezes,
             createdAt: row.string("created_at"),
             updatedAt: row.string("updated_at")
         )
@@ -921,8 +920,10 @@ public final class SQLiteDatabase {
                     id, learner_name, active_track, current_levels_json, dark_mode, voice_preset, srs_multiplier,
                     vacation_mode, haptics_enabled, translation_lang, furigana_on,
                     daily_goal_minutes, xp_earned, streak_days, reviews_completed_today,
-                    last_active_date, is_fresh_start, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, 0, 'keiko', '1.0x', 0, 1, ?, 1, ?, 0, 0, 0, ?, ?, ?, ?)
+                    last_active_date, is_fresh_start,
+                    completed_stages_json, xp_today, daily_xp_goal, last_streak_date, longest_streak, streak_freezes,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 0, 'keiko', '1.0x', 0, 1, ?, 1, ?, 0, 0, 0, ?, ?, '{}', 0, 50, NULL, 0, 2, ?, ?)
                 """,
                 params: [
                     .text(id), .text(finalName), .text(activeTrack.rawValue), .text(defaultLevelsJSON),
@@ -962,7 +963,14 @@ public final class SQLiteDatabase {
         xpEarned: Int? = nil,
         addXp: Int? = nil,
         reviewsCompletedToday: Int? = nil,
-        incrementReviews: Int? = nil
+        incrementReviews: Int? = nil,
+        completedStages: [String: StageCompletionRecord]? = nil,
+        xpToday: Int? = nil,
+        dailyXpGoal: Int? = nil,
+        lastStreakDate: String?? = nil,
+        longestStreak: Int? = nil,
+        streakFreezes: Int? = nil,
+        streakDays: Int? = nil
     ) throws -> ProfileRecord {
         return try inTransaction {
             let current = try requireProfile(profileId)
@@ -996,13 +1004,35 @@ public final class SQLiteDatabase {
                 nextReviews = max(0, current.reviewsCompletedToday + incrementReviews)
             }
 
+            let nextStages = completedStages ?? (current.completedStages ?? [:])
+            let nextStagesJSON = Self.encodeCompletedStagesJSON(nextStages)
+            let nextXpToday = xpToday.map { max(0, $0) } ?? (current.xpToday ?? 0)
+            let nextDailyXpGoal = dailyXpGoal.map { min(500, max(10, $0)) }
+                ?? (current.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal)
+            let nextStreakDays = streakDays.map { max(0, $0) } ?? current.streakDays
+            let nextLastStreakDate: String?
+            if let explicitLast = lastStreakDate {
+                nextLastStreakDate = explicitLast
+            } else {
+                nextLastStreakDate = current.lastStreakDate
+            }
+            let nextLongest = max(
+                nextStreakDays,
+                longestStreak.map { max(0, $0) } ?? (current.longestStreak ?? nextStreakDays)
+            )
+            let nextFreezes = streakFreezes.map { min(10, max(0, $0)) }
+                ?? (current.streakFreezes ?? GamificationEngine.defaultStreakFreezes)
+
             try runUpdate(
                 """
                 UPDATE profiles SET
                     learner_name = ?, active_track = ?, current_levels_json = ?, dark_mode = ?, voice_preset = ?,
                     srs_multiplier = ?, vacation_mode = ?, haptics_enabled = ?,
                     translation_lang = ?, furigana_on = ?, daily_goal_minutes = ?,
-                    xp_earned = ?, reviews_completed_today = ?, updated_at = ?
+                    xp_earned = ?, streak_days = ?, reviews_completed_today = ?,
+                    completed_stages_json = ?, xp_today = ?, daily_xp_goal = ?,
+                    last_streak_date = ?, longest_streak = ?, streak_freezes = ?,
+                    updated_at = ?
                 WHERE id = ?
                 """,
                 params: [
@@ -1018,7 +1048,14 @@ public final class SQLiteDatabase {
                     .bool(furiganaOn ?? current.furiganaOn),
                     .int(nextGoal),
                     .int(nextXp),
+                    .int(nextStreakDays),
                     .int(nextReviews),
+                    .text(nextStagesJSON),
+                    .int(nextXpToday),
+                    .int(nextDailyXpGoal),
+                    .optionalText(nextLastStreakDate),
+                    .int(nextLongest),
+                    .int(nextFreezes),
                     .text(nowIso),
                     .text(profileId)
                 ]
@@ -1036,38 +1073,51 @@ public final class SQLiteDatabase {
         reviewsDelta: Int = 0,
         minutesDelta: Int = 1,
         now: Date = Date()
-    ) throws -> ProfileRecord {
+    ) throws -> (profile: ProfileRecord, streakUpdate: StreakUpdateResult) {
         let nowIso = SRSEngine.formatISO8601(now)
-        let todayIso = Self.todayDateISO(now: now)
-        let yesterdayIso = Self.yesterdayDateISO(from: todayIso)
+        let todayIso = GamificationEngine.getLocalDateIso(now)
 
         let profile = try requireProfile(profileId)
-        var nextStreak = profile.streakDays
-        var nextReviewsToday = profile.reviewsCompletedToday
+        let streakInput = StreakStateInput(
+            streakDays: profile.streakDays,
+            longestStreak: max(profile.streakDays, profile.longestStreak ?? profile.streakDays),
+            xpToday: profile.xpToday ?? 0,
+            dailyXpGoal: profile.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal,
+            lastStreakDate: profile.lastStreakDate,
+            streakFreezes: profile.streakFreezes ?? GamificationEngine.defaultStreakFreezes
+        )
+        let activity = GamificationEngine.applyDailyActivity(
+            state: streakInput,
+            gainedXp: max(0, xpDelta),
+            todayIso: todayIso,
+            vacationMode: profile.vacationMode,
+            countsAsActivity: xpDelta > 0 || reviewsDelta > 0
+        )
 
-        if profile.lastActiveDate != todayIso {
-            nextReviewsToday = 0
-            if profile.lastActiveDate == yesterdayIso && profile.streakDays > 0 {
-                nextStreak = profile.streakDays + 1
-            } else {
-                nextStreak = 1
-            }
-        } else if nextStreak == 0 {
-            nextStreak = 1
-        }
-
+        var nextReviewsToday = profile.lastActiveDate == todayIso ? profile.reviewsCompletedToday : 0
         nextReviewsToday += reviewsDelta
         let nextXp = max(0, profile.xpEarned + xpDelta)
+        let nextState = activity.nextState
 
         try runUpdate(
             """
             UPDATE profiles
-            SET xp_earned = ?, streak_days = ?, reviews_completed_today = ?, last_active_date = ?, updated_at = ?
+            SET xp_earned = ?, streak_days = ?, longest_streak = ?, xp_today = ?,
+                last_streak_date = ?, streak_freezes = ?,
+                reviews_completed_today = ?, last_active_date = ?, updated_at = ?
             WHERE id = ?
             """,
             params: [
-                .int(nextXp), .int(nextStreak), .int(nextReviewsToday),
-                .text(todayIso), .text(nowIso), .text(profileId)
+                .int(nextXp),
+                .int(nextState.streakDays),
+                .int(nextState.longestStreak),
+                .int(nextState.xpToday),
+                .optionalText(nextState.lastStreakDate),
+                .int(nextState.streakFreezes),
+                .int(nextReviewsToday),
+                .text(todayIso),
+                .text(nowIso),
+                .text(profileId)
             ]
         )
 
@@ -1083,19 +1133,20 @@ public final class SQLiteDatabase {
         )
 
         let milestones = [1, 7, 14, 30, 50, 100]
-        if nextStreak > profile.streakDays && milestones.contains(nextStreak) {
+        if nextState.streakDays > profile.streakDays && milestones.contains(nextState.streakDays) {
             try insertNotificationTx(
                 profileId: profileId,
                 sfSymbol: "flame.fill",
                 iconStyle: .secondary,
-                title: "\(nextStreak)-Day Streak Milestone!",
-                body: "You hit \(nextStreak) consecutive days of study. Keep the momentum going!",
+                title: "\(nextState.streakDays)-Day Streak Milestone!",
+                body: "You hit \(nextState.streakDays) consecutive days of study. Keep the momentum going!",
                 targetRoute: .profile,
                 now: now
             )
         }
 
-        return try requireProfile(profileId)
+        let updatedProfile = try requireProfile(profileId)
+        return (updatedProfile, activity)
     }
 
     @discardableResult
@@ -1189,6 +1240,79 @@ public final class SQLiteDatabase {
 
     // MARK: - SRS & Grammar Progress
 
+    private func applyAndUpsertGrammarProgressTx(
+        profile: ProfileRecord,
+        base: GrammarPointItem,
+        rating: SRSRating,
+        nowIso: String
+    ) throws -> (applied: GrammarProgressEntry, wasMastered: Bool) {
+        let existing = try queryOne(
+            "SELECT * FROM grammar_progress WHERE profile_id = ? AND grammar_id = ?",
+            params: [.text(profile.id), .text(base.id)]
+        )
+
+        let currentStageNum: Int
+        let currentScore: Int
+        let currentReviewsCount: Int
+        let prevCorrectCount: Int
+
+        if let row = existing {
+            currentStageNum = row.int("srs_stage_num", fallback: 1)
+            currentScore = row.int("score")
+            currentReviewsCount = row.int("reviews_count")
+            prevCorrectCount = row.int("correct_count")
+        } else if profile.isFreshStart {
+            currentStageNum = 1
+            currentScore = 0
+            currentReviewsCount = 0
+            prevCorrectCount = 0
+        } else {
+            currentStageNum = base.srsStageNum
+            currentScore = base.score
+            currentReviewsCount = base.reviewsCount
+            prevCorrectCount = Int((Double(base.reviewsCount) * Double(min(100, max(0, base.score))) / 100.0).rounded())
+        }
+
+        let wasMastered = currentStageNum >= 6
+        let applied = SRSEngine.applySRSReview(
+            srsStageNum: currentStageNum,
+            score: currentScore,
+            reviewsCount: currentReviewsCount,
+            correctCount: prevCorrectCount,
+            rating: rating,
+            multiplier: profile.srsMultiplier,
+            nowIso: nowIso
+        )
+
+        try runUpdate(
+            """
+            INSERT INTO grammar_progress (
+                profile_id, grammar_id, srs_stage_num, srs_stage, score, status,
+                reviews_count, correct_count, last_reviewed_at, due_at, next_due_label
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(profile_id, grammar_id) DO UPDATE SET
+                srs_stage_num = excluded.srs_stage_num,
+                srs_stage = excluded.srs_stage,
+                score = excluded.score,
+                status = excluded.status,
+                reviews_count = excluded.reviews_count,
+                correct_count = excluded.correct_count,
+                last_reviewed_at = excluded.last_reviewed_at,
+                due_at = excluded.due_at,
+                next_due_label = excluded.next_due_label
+            """,
+            params: [
+                .text(profile.id), .text(base.id), .int(applied.srsStageNum),
+                .text(applied.srsStage), .int(applied.score), .text(applied.status.rawValue),
+                .int(applied.reviewsCount), .int(applied.correctCount),
+                .text(applied.lastReviewedAt), .text(applied.dueAt ?? nowIso),
+                .text(applied.nextDueLabel)
+            ]
+        )
+
+        return (applied, wasMastered)
+    }
+
     public func recordSRSReview(
         profileId: String,
         grammarId: String,
@@ -1201,69 +1325,12 @@ public final class SQLiteDatabase {
 
         return try inTransaction {
             let profile = try requireProfile(profileId)
-            let existing = try queryOne(
-                "SELECT * FROM grammar_progress WHERE profile_id = ? AND grammar_id = ?",
-                params: [.text(profileId), .text(grammarId)]
-            )
-
-            let currentStageNum: Int
-            let currentScore: Int
-            let currentReviewsCount: Int
-            let prevCorrectCount: Int
-
-            if let row = existing {
-                currentStageNum = row.int("srs_stage_num", fallback: 1)
-                currentScore = row.int("score")
-                currentReviewsCount = row.int("reviews_count")
-                prevCorrectCount = row.int("correct_count")
-            } else if profile.isFreshStart {
-                currentStageNum = 1
-                currentScore = 0
-                currentReviewsCount = 0
-                prevCorrectCount = 0
-            } else {
-                currentStageNum = base.srsStageNum
-                currentScore = base.score
-                currentReviewsCount = base.reviewsCount
-                prevCorrectCount = Int((Double(base.reviewsCount) * Double(min(100, max(0, base.score))) / 100.0).rounded())
-            }
-
-            let wasMastered = currentStageNum >= 6
             let nowIso = SRSEngine.formatISO8601(now)
-            let applied = SRSEngine.applySRSReview(
-                srsStageNum: currentStageNum,
-                score: currentScore,
-                reviewsCount: currentReviewsCount,
-                correctCount: prevCorrectCount,
+            let (applied, wasMastered) = try applyAndUpsertGrammarProgressTx(
+                profile: profile,
+                base: base,
                 rating: rating,
-                multiplier: profile.srsMultiplier,
                 nowIso: nowIso
-            )
-
-            try runUpdate(
-                """
-                INSERT INTO grammar_progress (
-                    profile_id, grammar_id, srs_stage_num, srs_stage, score, status,
-                    reviews_count, correct_count, last_reviewed_at, due_at, next_due_label
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(profile_id, grammar_id) DO UPDATE SET
-                    srs_stage_num = excluded.srs_stage_num,
-                    srs_stage = excluded.srs_stage,
-                    score = excluded.score,
-                    status = excluded.status,
-                    reviews_count = excluded.reviews_count,
-                    correct_count = excluded.correct_count,
-                    last_reviewed_at = excluded.last_reviewed_at,
-                    due_at = excluded.due_at,
-                    next_due_label = excluded.next_due_label
-                """,
-                params: [
-                    .text(profileId), .text(grammarId), .int(applied.srsStageNum),
-                    .text(applied.srsStage), .int(applied.score), .text(applied.status.rawValue),
-                    .int(applied.reviewsCount), .int(applied.correctCount),
-                    .text(applied.lastReviewedAt), .text(applied.dueAt ?? nowIso),
-                    .text(applied.nextDueLabel)
-                ]
             )
 
             let xpDelta = rating == .again ? 5 : 15
@@ -1919,21 +1986,250 @@ public final class SQLiteDatabase {
         }
     }
 
-    public func addXP(profileId: String, amount: Int) throws {
-        _ = try updateProfile(profileId, addXp: amount)
+    @discardableResult
+    public func addXP(profileId: String, amount: Int, now: Date = Date()) throws -> StreakUpdateResult {
+        return try inTransaction {
+            if amount <= 0 {
+                let profile = try requireProfile(profileId)
+                let todayIso = GamificationEngine.getLocalDateIso(now)
+                let reconciled = GamificationEngine.reconcileStreakOnLaunch(
+                    state: StreakStateInput(
+                        streakDays: profile.streakDays,
+                        longestStreak: max(profile.streakDays, profile.longestStreak ?? profile.streakDays),
+                        xpToday: profile.xpToday ?? 0,
+                        dailyXpGoal: profile.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal,
+                        lastStreakDate: profile.lastStreakDate,
+                        streakFreezes: profile.streakFreezes ?? GamificationEngine.defaultStreakFreezes
+                    ),
+                    todayIso: todayIso,
+                    vacationMode: profile.vacationMode
+                )
+                return StreakUpdateResult(
+                    nextState: reconciled,
+                    streakExtendedToday: false,
+                    freezeUsed: false,
+                    dailyGoalJustReached: false
+                )
+            }
+            let res = try recordStudyActivityTx(
+                profileId: profileId,
+                xpDelta: amount,
+                reviewsDelta: 0,
+                minutesDelta: 1,
+                now: now
+            )
+            return res.streakUpdate
+        }
+    }
+
+    @discardableResult
+    public func reconcileStreakOnLaunch(profileId: String, now: Date = Date()) throws -> StreakSnapshot {
+        return try inTransaction {
+            let profile = try requireProfile(profileId)
+            let todayIso = GamificationEngine.getLocalDateIso(now)
+            let reconciled = GamificationEngine.reconcileStreakOnLaunch(
+                state: StreakStateInput(
+                    streakDays: profile.streakDays,
+                    longestStreak: max(profile.streakDays, profile.longestStreak ?? profile.streakDays),
+                    xpToday: profile.xpToday ?? 0,
+                    dailyXpGoal: profile.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal,
+                    lastStreakDate: profile.lastStreakDate,
+                    streakFreezes: profile.streakFreezes ?? GamificationEngine.defaultStreakFreezes
+                ),
+                todayIso: todayIso,
+                vacationMode: profile.vacationMode
+            )
+
+            let prevXpToday = profile.xpToday ?? 0
+            let prevLongest = profile.longestStreak ?? profile.streakDays
+            let prevFreezes = profile.streakFreezes ?? GamificationEngine.defaultStreakFreezes
+            let changed = reconciled.streakDays != profile.streakDays
+                || reconciled.xpToday != prevXpToday
+                || reconciled.longestStreak != prevLongest
+                || reconciled.streakFreezes != prevFreezes
+
+            if changed {
+                try runUpdate(
+                    """
+                    UPDATE profiles
+                    SET streak_days = ?, longest_streak = ?, xp_today = ?, streak_freezes = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    params: [
+                        .int(reconciled.streakDays),
+                        .int(reconciled.longestStreak),
+                        .int(reconciled.xpToday),
+                        .int(reconciled.streakFreezes),
+                        .text(SRSEngine.formatISO8601(now)),
+                        .text(profileId)
+                    ]
+                )
+            }
+            return reconciled
+        }
+    }
+
+    @discardableResult
+    public func completeStagePractice(
+        profileId: String,
+        stage: LessonStage,
+        reward: StageRewardResult,
+        exerciseSummary: [StageExerciseSummary] = [],
+        now: Date = Date()
+    ) throws -> (record: StageCompletionRecord?, streakUpdate: StreakUpdateResult, autoUnlockedLevel: String?) {
+        return try inTransaction {
+            let profile = try requireProfile(profileId)
+            let nowIso = SRSEngine.formatISO8601(now)
+            let todayIso = GamificationEngine.getLocalDateIso(now)
+
+            var summaryByGrammar: [String: (correct: Int, wrong: Int)] = [:]
+            if !exerciseSummary.isEmpty {
+                for item in exerciseSummary {
+                    var counts = summaryByGrammar[item.grammarId] ?? (correct: 0, wrong: 0)
+                    if item.correct {
+                        counts.correct += 1
+                    } else {
+                        counts.wrong += 1
+                    }
+                    summaryByGrammar[item.grammarId] = counts
+                }
+            } else if reward.passed {
+                for gid in stage.grammarIds {
+                    summaryByGrammar[gid] = (correct: 1, wrong: 0)
+                }
+            }
+            for (gid, counts) in summaryByGrammar {
+                guard let base = TracksData.grammarPoints.first(where: { $0.id == gid }) else { continue }
+                let rating: SRSRating
+                if counts.wrong == 0 && reward.stars == 3 {
+                    rating = .easy
+                } else if counts.correct >= counts.wrong {
+                    rating = .good
+                } else if counts.correct > 0 {
+                    rating = .hard
+                } else {
+                    rating = .again
+                }
+                _ = try applyAndUpsertGrammarProgressTx(
+                    profile: profile,
+                    base: base,
+                    rating: rating,
+                    nowIso: nowIso
+                )
+            }
+
+            var stages = profile.completedStages ?? [:]
+            let prev = stages[stage.id]
+            let record: StageCompletionRecord?
+            let streakUpdate: StreakUpdateResult
+            var autoUnlockedLevel: String? = nil
+
+            if reward.passed {
+                let updatedRecord = StageCompletionRecord(
+                    stageId: stage.id,
+                    track: stage.track,
+                    level: TrackRoadmap.normalizeTrackLevel(stage.track, level: stage.level),
+                    stars: max(prev?.stars ?? 0, min(3, max(1, reward.stars))),
+                    bestAccuracy: max(prev?.bestAccuracy ?? 0, min(100, max(0, reward.accuracyPct))),
+                    attempts: (prev?.attempts ?? 0) + 1,
+                    xpEarned: (prev?.xpEarned ?? 0) + max(0, reward.totalXp),
+                    completedAt: nowIso
+                )
+                stages[stage.id] = updatedRecord
+                record = updatedRecord
+
+                let stagesJSON = Self.encodeCompletedStagesJSON(stages)
+
+                var nextLevels = TrackRoadmap.normalizeLevelMap(profile.currentLevelByTrack)
+                let currentTrackLvl = TrackRoadmap.normalizeTrackLevel(stage.track, level: nextLevels[stage.track])
+                let stageLvl = TrackRoadmap.normalizeTrackLevel(stage.track, level: stage.level)
+                if stage.isBoss && stageLvl == currentTrackLvl,
+                   let nextLvl = TrackRoadmap.getNextLevel(stage.track, currentLevel: currentTrackLvl) {
+                    nextLevels[stage.track] = nextLvl
+                    autoUnlockedLevel = nextLvl
+                }
+                let nextLevelsJSON = Self.encodeLevelsJSON(nextLevels)
+
+                try runUpdate(
+                    """
+                    UPDATE profiles
+                    SET completed_stages_json = ?, current_levels_json = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    params: [
+                        .text(stagesJSON),
+                        .text(nextLevelsJSON),
+                        .text(nowIso),
+                        .text(profileId)
+                    ]
+                )
+
+                let activityRes = try recordStudyActivityTx(
+                    profileId: profileId,
+                    xpDelta: reward.totalXp,
+                    reviewsDelta: max(1, stage.grammarIds.count),
+                    minutesDelta: stage.isBoss ? 5 : 3,
+                    now: now
+                )
+                streakUpdate = activityRes.streakUpdate
+
+                _ = try insertStudyHistoryTx(
+                    profileId: profileId,
+                    grammarId: stage.grammarIds.first,
+                    track: stage.track,
+                    title: stage.isBoss ? "\(stage.level) Boss Cleared" : stage.title,
+                    subtitle: "\(reward.stars)★ · \(reward.accuracyPct)% accuracy · +\(reward.totalXp) XP",
+                    kind: stage.isBoss ? .test : .srs,
+                    correct: true,
+                    xpDelta: reward.totalXp,
+                    now: now
+                )
+
+                if let unlocked = autoUnlockedLevel {
+                    try insertNotificationTx(
+                        profileId: profileId,
+                        sfSymbol: "trophy.fill",
+                        iconStyle: .secondary,
+                        title: "Unlocked \(unlocked)!",
+                        body: "You cleared the \(stage.level) Boss Checkpoint and unlocked \(unlocked) lessons.",
+                        targetRoute: .roadmap,
+                        now: now
+                    )
+                }
+            } else {
+                record = prev
+                let reconciled = GamificationEngine.reconcileStreakOnLaunch(
+                    state: StreakStateInput(
+                        streakDays: profile.streakDays,
+                        longestStreak: max(profile.streakDays, profile.longestStreak ?? profile.streakDays),
+                        xpToday: profile.xpToday ?? 0,
+                        dailyXpGoal: profile.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal,
+                        lastStreakDate: profile.lastStreakDate,
+                        streakFreezes: profile.streakFreezes ?? GamificationEngine.defaultStreakFreezes
+                    ),
+                    todayIso: todayIso,
+                    vacationMode: profile.vacationMode
+                )
+                streakUpdate = StreakUpdateResult(
+                    nextState: reconciled,
+                    streakExtendedToday: false,
+                    freezeUsed: false,
+                    dailyGoalJustReached: false
+                )
+            }
+
+            return (record, streakUpdate, autoUnlockedLevel)
+        }
     }
 
     public func incrementReviewsCompleted(profileId: String, now: Date = Date()) throws {
         try inTransaction {
-            let profile = try requireProfile(profileId)
-            let todayIso = Self.todayDateISO(now: now)
-            let nowIso = SRSEngine.formatISO8601(now)
-            let baseReviews = profile.lastActiveDate == todayIso ? profile.reviewsCompletedToday : 0
-            let nextReviews = baseReviews + 1
-            let nextStreak = profile.streakDays == 0 ? 1 : profile.streakDays
-            try runUpdate(
-                "UPDATE profiles SET reviews_completed_today = ?, streak_days = ?, last_active_date = ?, updated_at = ? WHERE id = ?",
-                params: [.int(nextReviews), .int(nextStreak), .text(todayIso), .text(nowIso), .text(profileId)]
+            _ = try recordStudyActivityTx(
+                profileId: profileId,
+                xpDelta: 0,
+                reviewsDelta: 1,
+                minutesDelta: 1,
+                now: now
             )
         }
     }
@@ -1988,10 +2284,27 @@ public final class SQLiteDatabase {
     public func getBootstrap(profileId: String = "default", now: Date = Date()) throws -> DatabaseSnapshot {
         return try withLock {
             var profile = try requireProfile(profileId)
-            let todayIso = Self.todayDateISO(now: now)
+            let todayIso = GamificationEngine.getLocalDateIso(now)
             if profile.lastActiveDate != todayIso {
                 profile.reviewsCompletedToday = 0
             }
+            let reconciled = GamificationEngine.reconcileStreakOnLaunch(
+                state: StreakStateInput(
+                    streakDays: profile.streakDays,
+                    longestStreak: max(profile.streakDays, profile.longestStreak ?? profile.streakDays),
+                    xpToday: profile.xpToday ?? 0,
+                    dailyXpGoal: profile.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal,
+                    lastStreakDate: profile.lastStreakDate,
+                    streakFreezes: profile.streakFreezes ?? GamificationEngine.defaultStreakFreezes
+                ),
+                todayIso: todayIso,
+                vacationMode: profile.vacationMode
+            )
+            profile.streakDays = reconciled.streakDays
+            profile.longestStreak = reconciled.longestStreak
+            profile.xpToday = reconciled.xpToday
+            profile.dailyXpGoal = reconciled.dailyXpGoal
+            profile.streakFreezes = reconciled.streakFreezes
             let profiles = try listProfiles()
 
             let gpRows = try queryRows("SELECT * FROM grammar_progress WHERE profile_id = ?", params: [.text(profileId)])
@@ -2283,6 +2596,12 @@ public final class SQLiteDatabase {
             hapticsEnabled: p.hapticsEnabled,
             translationLang: p.translationLang,
             furiganaOn: p.furiganaOn,
+            completedStages: p.completedStages ?? [:],
+            xpToday: p.xpToday ?? 0,
+            dailyXpGoal: p.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal,
+            lastStreakDate: p.lastStreakDate,
+            longestStreak: max(p.streakDays, p.longestStreak ?? p.streakDays),
+            streakFreezes: p.streakFreezes ?? GamificationEngine.defaultStreakFreezes,
             profile: p
         )
     }
@@ -2312,6 +2631,24 @@ public final class SQLiteDatabase {
             )
             let importedLevelsJSON = Self.encodeLevelsJSON(importedLevels)
 
+            let importedStages = payload.completedStages ?? p?.completedStages ?? [:]
+            let importedStagesJSON = Self.encodeCompletedStagesJSON(importedStages)
+            let importedXpToday = max(0, payload.xpToday ?? p?.xpToday ?? 0)
+            let importedDailyXpGoal = min(
+                500,
+                max(10, payload.dailyXpGoal ?? p?.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal)
+            )
+            let importedLastStreakDate = payload.lastStreakDate ?? p?.lastStreakDate
+            let importedStreakDays = max(0, payload.streakDays)
+            let importedLongestStreak = max(
+                importedStreakDays,
+                max(0, payload.longestStreak ?? p?.longestStreak ?? importedStreakDays)
+            )
+            let importedStreakFreezes = min(
+                10,
+                max(0, payload.streakFreezes ?? p?.streakFreezes ?? GamificationEngine.defaultStreakFreezes)
+            )
+
             try runUpdate(
                 """
                 UPDATE profiles SET
@@ -2319,7 +2656,10 @@ public final class SQLiteDatabase {
                     srs_multiplier = ?, vacation_mode = ?, haptics_enabled = ?,
                     translation_lang = ?, furigana_on = ?, daily_goal_minutes = ?,
                     xp_earned = ?, streak_days = ?, reviews_completed_today = ?,
-                    last_active_date = ?, is_fresh_start = ?, updated_at = ?
+                    last_active_date = ?, is_fresh_start = ?,
+                    completed_stages_json = ?, xp_today = ?, daily_xp_goal = ?,
+                    last_streak_date = ?, longest_streak = ?, streak_freezes = ?,
+                    updated_at = ?
                 WHERE id = ?
                 """,
                 params: [
@@ -2335,10 +2675,16 @@ public final class SQLiteDatabase {
                     .bool(payload.furiganaOn ?? p?.furiganaOn ?? existingProfile.furiganaOn),
                     .int(max(5, payload.dailyGoalMinutes)),
                     .int(max(0, payload.xpEarned)),
-                    .int(max(0, payload.streakDays)),
+                    .int(importedStreakDays),
                     .int(max(0, payload.reviewsCompletedToday)),
                     .text(p?.lastActiveDate ?? todayIso),
                     .bool(payload.isFreshStart ?? p?.isFreshStart ?? false),
+                    .text(importedStagesJSON),
+                    .int(importedXpToday),
+                    .int(importedDailyXpGoal),
+                    .optionalText(importedLastStreakDate),
+                    .int(importedLongestStreak),
+                    .int(importedStreakFreezes),
                     .text(nowIso),
                     .text(profileId)
                 ]
@@ -2544,6 +2890,8 @@ public final class SQLiteDatabase {
                     haptics_enabled = 1, translation_lang = 'English', furigana_on = 1,
                     daily_goal_minutes = 20, xp_earned = 0, streak_days = 0,
                     reviews_completed_today = 0, last_active_date = ?, is_fresh_start = 1,
+                    completed_stages_json = '{}', xp_today = 0, daily_xp_goal = 50,
+                    last_streak_date = NULL, longest_streak = 0, streak_freezes = 2,
                     updated_at = ?
                 WHERE id = ?
                 """,
@@ -2564,6 +2912,29 @@ public final class SQLiteDatabase {
             .hsk: "HSK 4",
             .topik: "TOPIK II (3-4)",
         ])
+        let sampleStages: [String: StageCompletionRecord] = [
+            "stage-jlpt-n5-wa": StageCompletionRecord(
+                stageId: "stage-jlpt-n5-wa",
+                track: .jlpt,
+                level: "JLPT N5",
+                stars: 3,
+                bestAccuracy: 100,
+                attempts: 1,
+                xpEarned: 67,
+                completedAt: nowIso
+            ),
+            "stage-jlpt-n5-teiru": StageCompletionRecord(
+                stageId: "stage-jlpt-n5-teiru",
+                track: .jlpt,
+                level: "JLPT N5",
+                stars: 2,
+                bestAccuracy: 80,
+                attempts: 1,
+                xpEarned: 54,
+                completedAt: nowIso
+            ),
+        ]
+        let sampleStagesJSON = Self.encodeCompletedStagesJSON(sampleStages)
 
         try inTransaction {
             _ = try requireProfile(profileId)
@@ -2580,10 +2951,17 @@ public final class SQLiteDatabase {
                 """
                 UPDATE profiles SET
                     current_levels_json = ?, xp_earned = 240, streak_days = 7, reviews_completed_today = 12,
-                    last_active_date = ?, is_fresh_start = 0, updated_at = ?
+                    last_active_date = ?, is_fresh_start = 0,
+                    completed_stages_json = ?, xp_today = 35, daily_xp_goal = 50,
+                    last_streak_date = ?, longest_streak = 14, streak_freezes = 2,
+                    updated_at = ?
                 WHERE id = ?
                 """,
-                params: [.text(sampleLevelsJSON), .text(todayIso), .text(nowIso), .text(profileId)]
+                params: [
+                    .text(sampleLevelsJSON), .text(todayIso),
+                    .text(sampleStagesJSON), .text(todayIso),
+                    .text(nowIso), .text(profileId)
+                ]
             )
 
             let due14d = SRSEngine.formatISO8601(now.addingTimeInterval(14 * 86400))

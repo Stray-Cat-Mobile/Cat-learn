@@ -32,6 +32,7 @@ public final class AppStore: ObservableObject {
         public static let aiGeminiKey = "bunpro_ai_gemini_key"
         public static let aiGeminiModel = "bunpro_ai_gemini_model"
         public static let aiServerURL = "bunpro_ai_server_url"
+        public static let apiAuthToken = "bunpro_api_auth_token"
         public static let elevenLabsAPIKey = "bunpro_elevenlabs_api_key"
         public static let elevenLabsVoiceId = "bunpro_elevenlabs_voice_id"
         public static let elevenLabsModel = "bunpro_elevenlabs_model"
@@ -39,6 +40,8 @@ public final class AppStore: ObservableObject {
         public static let streakDays = "bunpro_streak_days"
         public static let autoSyncEnabled = "bunpro_auto_sync_enabled"
         public static let lastSyncedAt = "bunpro_last_synced_at"
+        public static let hasPendingLocalChanges = "bunpro_pending_push_v1"
+        fileprivate static let pendingReplacePush = "bunpro_pending_replace_push_v1"
         public static let currentLevels = "bunpro_current_levels_v1"
         fileprivate static let cachedCurriculum = "catlearn_cached_curriculum_v1"
         fileprivate static let testSQLitePath = "catlearn_test_sqlite_path"
@@ -55,7 +58,12 @@ public final class AppStore: ObservableObject {
     private let database: SQLiteDatabase
     private var toastWorkItem: DispatchWorkItem?
     private var isHydrating = false
-    private var hasPendingLocalChanges = false
+    private var hasPendingLocalChanges: Bool {
+        didSet { defaults.set(hasPendingLocalChanges, forKey: StorageKey.hasPendingLocalChanges) }
+    }
+    private var pendingReplacePush: Bool {
+        didSet { defaults.set(pendingReplacePush, forKey: StorageKey.pendingReplacePush) }
+    }
     private var autoPushTask: Task<Void, Never>?
     private var didRunLaunchSync = false
 
@@ -144,6 +152,13 @@ public final class AppStore: ObservableObject {
     @Published public private(set) var toastMessage: String?
     @Published public private(set) var isFreshStart: Bool = false
     @Published public private(set) var streakDays: Int = 0
+    @Published public var activeStageId: String? = nil
+    @Published public private(set) var completedStages: [String: StageCompletionRecord] = [:]
+    @Published public private(set) var xpToday: Int = 0
+    @Published public private(set) var dailyXpGoal: Int = GamificationEngine.defaultDailyXpGoal
+    @Published public private(set) var lastStreakDate: String? = nil
+    @Published public private(set) var longestStreak: Int = 0
+    @Published public private(set) var streakFreezes: Int = GamificationEngine.defaultStreakFreezes
 
     // Optional Gemini / ElevenLabs / Server settings (device-local UserDefaults)
     @Published public var geminiAPIKey: String {
@@ -160,6 +175,9 @@ public final class AppStore: ObservableObject {
                 syncStatus = .offline
             }
         }
+    }
+    @Published public var apiAuthToken: String {
+        didSet { defaults.set(apiAuthToken, forKey: StorageKey.apiAuthToken) }
     }
     @Published public var elevenLabsAPIKey: String {
         didSet {
@@ -214,12 +232,15 @@ public final class AppStore: ObservableObject {
         self.geminiAPIKey = defaults.string(forKey: StorageKey.aiGeminiKey) ?? ""
         self.geminiModel = defaults.string(forKey: StorageKey.aiGeminiModel) ?? "gemini-2.5-flash"
         self.aiServerURL = defaults.string(forKey: StorageKey.aiServerURL) ?? ""
+        self.apiAuthToken = defaults.string(forKey: StorageKey.apiAuthToken) ?? ""
         self.elevenLabsAPIKey = defaults.string(forKey: StorageKey.elevenLabsAPIKey) ?? ""
         self.elevenLabsVoiceId = defaults.string(forKey: StorageKey.elevenLabsVoiceId) ?? ""
         let savedElevenModel = defaults.string(forKey: StorageKey.elevenLabsModel) ?? "eleven_multilingual_v2"
         self.elevenLabsModel = savedElevenModel.isEmpty ? "eleven_multilingual_v2" : savedElevenModel
         self.autoSyncEnabled = defaults.object(forKey: StorageKey.autoSyncEnabled) as? Bool ?? true
         self.lastSyncedAt = defaults.string(forKey: StorageKey.lastSyncedAt)
+        self.hasPendingLocalChanges = defaults.bool(forKey: StorageKey.hasPendingLocalChanges)
+        self.pendingReplacePush = defaults.bool(forKey: StorageKey.pendingReplacePush)
 
         if let cachedData = defaults.data(forKey: StorageKey.cachedCurriculum),
            let cached = try? JSONDecoder().decode(CurriculumBundle.self, from: cachedData) {
@@ -228,6 +249,7 @@ public final class AppStore: ObservableObject {
             self.curriculumUpdatedAt = cached.updatedAt.isEmpty ? nil : cached.updatedAt
         }
 
+        reconcileStreakOnLaunch()
         reloadFromDB()
         syncElevenLabsConfig()
     }
@@ -238,6 +260,16 @@ public final class AppStore: ObservableObject {
             voiceId: elevenLabsVoiceId,
             model: elevenLabsModel
         )
+    }
+
+    public func reconcileStreakOnLaunch(now: Date = Date()) {
+        let targetId: String
+        if (try? database.getProfile(activeProfileId)) != nil {
+            targetId = activeProfileId
+        } else {
+            targetId = "default"
+        }
+        _ = try? database.reconcileStreakOnLaunch(profileId: targetId, now: now)
     }
 
     private func reloadFromDB() {
@@ -274,6 +306,12 @@ public final class AppStore: ObservableObject {
         streakDays = p.streakDays
         reviewsCompletedToday = p.reviewsCompletedToday
         isFreshStart = p.isFreshStart
+        completedStages = p.completedStages ?? [:]
+        xpToday = p.xpToday ?? 0
+        dailyXpGoal = p.dailyXpGoal ?? GamificationEngine.defaultDailyXpGoal
+        lastStreakDate = p.lastStreakDate
+        longestStreak = max(p.streakDays, p.longestStreak ?? p.streakDays)
+        streakFreezes = p.streakFreezes ?? GamificationEngine.defaultStreakFreezes
 
         grammarProgress = snap.grammarProgress
         dueGrammarIds = snap.dueGrammarIds
@@ -617,6 +655,77 @@ public final class AppStore: ObservableObject {
         return "SQLite · \(tracked) tracked grammar · \(cards) custom cards · \(quizzes) quiz attempts · \(history) logs"
     }
 
+    // MARK: - Gamification & Duolingo Stage Helpers
+
+    public var xpLevelInfo: XPLevelInfo {
+        GamificationEngine.calculateXpLevelInfo(totalXp: xpEarned)
+    }
+
+    public var dailyXpProgressPct: Int {
+        let target = max(10, dailyXpGoal)
+        return min(100, Int(((Double(xpToday) / Double(target)) * 100.0).rounded()))
+    }
+
+    public var streakCompletedToday: Bool {
+        lastStreakDate == GamificationEngine.getLocalDateIso() && streakDays > 0
+    }
+
+    public var stageCurriculumInput: StageCurriculumInput {
+        var srsByTrack: [TrackKey: [SRSPromptItem]] = [:]
+        var fcByTrack: [TrackKey: [FlashcardItem]] = [:]
+        var quizByTrack: [TrackKey: TrackQuizzes] = [:]
+        var metaByTrack: [TrackKey: TrackMeta] = [:]
+        for tk in TrackKey.allCases {
+            srsByTrack[tk] = curriculumSRSPrompts(for: tk)
+            fcByTrack[tk] = curriculumFlashcards(for: tk)
+            quizByTrack[tk] = curriculumQuizzes(for: tk)
+            metaByTrack[tk] = trackMeta(for: tk)
+        }
+        return StageCurriculumInput(
+            grammarPoints: curriculumGrammarPoints,
+            srsItemsByTrack: srsByTrack,
+            flashcardsByTrack: fcByTrack,
+            quizzesByTrack: quizByTrack,
+            trackMeta: metaByTrack
+        )
+    }
+
+    public func stageGroups(for track: TrackKey) -> [LevelStageGroup] {
+        GamificationEngine.buildAllStagesForTrack(track: track, grammarPoints: curriculumGrammarPoints)
+    }
+
+    public func stages(for track: TrackKey, level: String) -> [LessonStage] {
+        GamificationEngine.buildStagesForLevel(track: track, level: level, grammarPoints: curriculumGrammarPoints)
+    }
+
+    public func findStage(_ stageId: String) -> LessonStage? {
+        GamificationEngine.findStageById(stageId, grammarPoints: curriculumGrammarPoints)
+    }
+
+    public func isStageUnlocked(_ stage: LessonStage, in levelStages: [LessonStage]) -> Bool {
+        GamificationEngine.isStageUnlocked(
+            stage: stage,
+            levelStages: levelStages,
+            completedStages: completedStages,
+            currentTrackLevel: currentLevel(for: stage.track)
+        )
+    }
+
+    public func completedStageCount(for track: TrackKey? = nil) -> Int {
+        completedStages.values.filter { rec in
+            guard rec.stars >= 1 else { return false }
+            if let track = track { return rec.track == track }
+            return true
+        }.count
+    }
+
+    public func totalStarsEarned(for track: TrackKey? = nil) -> Int {
+        completedStages.values.reduce(0) { acc, rec in
+            if let track = track, rec.track != track { return acc }
+            return acc + max(0, rec.stars)
+        }
+    }
+
     // MARK: - Multi-Profile Management
 
     public func switchProfile(_ profileId: String) {
@@ -626,6 +735,7 @@ public final class AppStore: ObservableObject {
         guard (try? database.getProfile(cleanId)) != nil else { return }
         activeProfileId = cleanId
         defaults.set(cleanId, forKey: StorageKey.activeProfileId)
+        reconcileStreakOnLaunch()
         reloadFromDB()
     }
 
@@ -1062,11 +1172,63 @@ public final class AppStore: ObservableObject {
         markLocalMutationAndScheduleAutoPush()
     }
 
+    public func setDailyXpGoal(_ goal: Int) {
+        haptic(.light)
+        let clamped = min(500, max(10, goal))
+        _ = try? database.updateProfile(activeProfileId, dailyXpGoal: clamped)
+        dailyXpGoal = clamped
+        markLocalMutationAndScheduleAutoPush()
+    }
+
     public func toggleTodayCheckin(dateIso: String? = nil) {
         haptic(.success)
         _ = try? database.toggleDailyCheckin(profileId: activeProfileId, dateIso: dateIso)
         reloadFromDB()
         markLocalMutationAndScheduleAutoPush()
+    }
+
+    // MARK: - Duolingo Stage Practice
+
+    public func startStagePractice(_ stageId: String) {
+        let trimmed = stageId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let stage = findStage(trimmed) {
+            let levelStages = stages(for: stage.track, level: stage.level)
+            if !isStageUnlocked(stage, in: levelStages) {
+                haptic(.warning)
+                showToast("Complete the previous stage to unlock this lesson.")
+                return
+            }
+            if stage.track != activeTrack {
+                setActiveTrack(stage.track)
+            }
+        }
+        activeStageId = trimmed
+        navigate(to: .stagePractice)
+    }
+
+    @discardableResult
+    public func completeStagePractice(
+        stage: LessonStage,
+        reward: StageRewardResult,
+        exerciseSummary: [StageExerciseSummary] = [],
+        now: Date = Date()
+    ) -> (record: StageCompletionRecord?, streakUpdate: StreakUpdateResult, autoUnlockedLevel: String?)? {
+        guard let result = try? database.completeStagePractice(
+            profileId: activeProfileId,
+            stage: stage,
+            reward: reward,
+            exerciseSummary: exerciseSummary,
+            now: now
+        ) else {
+            return nil
+        }
+        if reward.passed {
+            haptic(.success)
+        }
+        reloadFromDB()
+        markLocalMutationAndScheduleAutoPush()
+        return result
     }
 
     // MARK: - Notifications & Chat
@@ -1100,10 +1262,12 @@ public final class AppStore: ObservableObject {
 
     // MARK: - XP & Reviews
 
-    public func addXP(_ amount: Int) {
-        _ = try? database.addXP(profileId: activeProfileId, amount: amount)
+    @discardableResult
+    public func addXP(_ amount: Int, now: Date = Date()) -> StreakUpdateResult? {
+        let res = try? database.addXP(profileId: activeProfileId, amount: amount, now: now)
         reloadFromDB()
         markLocalMutationAndScheduleAutoPush()
+        return res
     }
 
     public func incrementReviewsCompleted() {
@@ -1153,7 +1317,7 @@ public final class AppStore: ObservableObject {
             let snap = try database.importBackup(profileId: activeProfileId, payload: payload)
             applySnapshot(snap)
             haptic(.success)
-            markLocalMutationAndScheduleAutoPush()
+            markLocalMutationAndScheduleAutoPush(replace: true)
             return (true, nil)
         } catch {
             return (false, error.localizedDescription)
@@ -1167,6 +1331,7 @@ public final class AppStore: ObservableObject {
             StorageKey.aiGeminiKey,
             StorageKey.aiGeminiModel,
             StorageKey.aiServerURL,
+            StorageKey.apiAuthToken,
             StorageKey.elevenLabsAPIKey,
             StorageKey.elevenLabsVoiceId,
             StorageKey.elevenLabsModel,
@@ -1178,12 +1343,13 @@ public final class AppStore: ObservableObject {
         if let snap = try? database.resetProfile(activeProfileId) {
             applySnapshot(snap)
         }
+        activeStageId = nil
         selectedGrammarId = defaultGrammarId(for: activeTrack)
         flashcardSourceMode = .deck
         syncStatus = .offline
         lastSyncError = nil
         lastSyncedAt = nil
-        markLocalMutationAndScheduleAutoPush()
+        markLocalMutationAndScheduleAutoPush(replace: true)
     }
 
     @discardableResult
@@ -1204,16 +1370,19 @@ public final class AppStore: ObservableObject {
 
     // MARK: - Optional Server Sync (SyncService)
 
-    private func markLocalMutationAndScheduleAutoPush() {
+    private func markLocalMutationAndScheduleAutoPush(replace: Bool = false) {
         guard !isHydrating else { return }
         hasPendingLocalChanges = true
+        if replace {
+            pendingReplacePush = true
+        }
         let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, autoSyncEnabled else { return }
         autoPushTask?.cancel()
         autoPushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             guard !Task.isCancelled, let self = self else { return }
-            _ = await self.pushToServer()
+            _ = await self.pushToServer(replace: self.pendingReplacePush)
         }
     }
 
@@ -1239,6 +1408,7 @@ public final class AppStore: ObservableObject {
             && xpEarned == 0
             && reviewsCompletedToday == 0
             && grammarProgress.isEmpty
+            && completedStages.isEmpty
             && customFlashcards.isEmpty
             && customNews.isEmpty
             && customQuizSets.isEmpty
@@ -1253,6 +1423,7 @@ public final class AppStore: ObservableObject {
             || remote.xpEarned > 0
             || remote.reviewsCompletedToday > 0
             || !remote.grammarProgress.isEmpty
+            || !(remote.completedStages ?? [:]).isEmpty
             || !remote.customFlashcards.isEmpty
             || !remote.customNews.isEmpty
             || !(remote.customQuizSets ?? []).isEmpty
@@ -1291,7 +1462,7 @@ public final class AppStore: ObservableObject {
         }
         isSyncingCurriculum = true
         defer { isSyncingCurriculum = false }
-        let res = await SyncService.fetchCurriculum(serverURL: trimmed)
+        let res = await SyncService.fetchCurriculum(serverURL: trimmed, authToken: apiAuthToken)
         if res.ok, let bundle = res.bundle {
             applySyncedCurriculum(bundle)
             return true
@@ -1304,7 +1475,7 @@ public final class AppStore: ObservableObject {
 
     @MainActor
     @discardableResult
-    public func pushToServer() async -> Bool {
+    public func pushToServer(replace: Bool = false) async -> Bool {
         let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             syncStatus = .offline
@@ -1316,9 +1487,17 @@ public final class AppStore: ObservableObject {
             return false
         }
         syncStatus = .syncing
-        let res = await SyncService.pushBackup(serverURL: trimmed, profileId: activeProfileId, payload: payload)
+        let shouldReplace = replace || pendingReplacePush
+        let res = await SyncService.pushBackup(
+            serverURL: trimmed,
+            profileId: activeProfileId,
+            payload: payload,
+            authToken: apiAuthToken,
+            replace: shouldReplace
+        )
         if res.ok {
             hasPendingLocalChanges = false
+            pendingReplacePush = false
             let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
             lastSyncedAt = stamp
             defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
@@ -1342,11 +1521,12 @@ public final class AppStore: ObservableObject {
             return false
         }
         syncStatus = .syncing
-        let res = await SyncService.pullBootstrap(serverURL: trimmed, profileId: activeProfileId)
+        let res = await SyncService.pullBootstrap(serverURL: trimmed, profileId: activeProfileId, authToken: apiAuthToken)
         if res.ok, let payload = res.payload,
            let snap = try? database.importBackup(profileId: activeProfileId, payload: payload) {
             applySnapshot(snap)
             hasPendingLocalChanges = false
+            pendingReplacePush = false
             let stamp = payload.updatedAt ?? SRSEngine.formatISO8601(Date())
             lastSyncedAt = stamp
             defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
@@ -1389,7 +1569,7 @@ public final class AppStore: ObservableObject {
             return false
         }
 
-        let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: activeProfileId)
+        let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: activeProfileId, authToken: apiAuthToken)
         guard pullRes.ok, let remote = pullRes.payload else {
             syncStatus = .offline
             lastSyncError = pullRes.errorMessage
@@ -1397,7 +1577,9 @@ public final class AppStore: ObservableObject {
         }
 
         let shouldPullRemote: Bool
-        if isEffectivelyEmptyLocalState() && hasRemoteProgressData(remote) {
+        if !pendingReplacePush && isEffectivelyEmptyLocalState() && hasRemoteProgressData(remote) {
+            shouldPullRemote = true
+        } else if lastSyncedAt == nil && !hasPendingLocalChanges && hasRemoteProgressData(remote) {
             shouldPullRemote = true
         } else if !hasPendingLocalChanges,
                   let remoteUpdated = remote.updatedAt ?? (remote.exportedAt.isEmpty ? nil : remote.exportedAt),
@@ -1416,6 +1598,7 @@ public final class AppStore: ObservableObject {
             }
             applySnapshot(snap)
             hasPendingLocalChanges = false
+            pendingReplacePush = false
             let stamp = remote.updatedAt ?? SRSEngine.formatISO8601(Date())
             lastSyncedAt = stamp
             defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
@@ -1424,7 +1607,7 @@ public final class AppStore: ObservableObject {
             return true
         }
 
-        return await pushToServer()
+        return await pushToServer(replace: pendingReplacePush)
     }
 
     @MainActor
