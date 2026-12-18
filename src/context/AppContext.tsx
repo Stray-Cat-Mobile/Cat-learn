@@ -1856,6 +1856,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...(typeof raw.geminiConfigured === 'boolean'
           ? { geminiConfigured: raw.geminiConfigured }
           : {}),
+        ...(typeof raw.authRequired === 'boolean' ? { authRequired: raw.authRequired } : {}),
         ...(typeof raw.error === 'string' ? { error: raw.error } : {}),
       };
       setCloudHealth(health);
