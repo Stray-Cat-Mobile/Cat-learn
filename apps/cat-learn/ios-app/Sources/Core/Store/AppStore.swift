@@ -1316,30 +1316,6 @@ public final class AppStore: ObservableObject {
 
     // MARK: - Export, Import & Reset
 
-    private static let recognizedProfileKeys: Set<String> = [
-        "learnerName", "activeTrack", "currentLevelByTrack", "xpEarned", "srsMultiplier",
-        "dailyGoalMinutes", "streakDays", "isFreshStart", "completedStages", "xpToday",
-        "dailyXpGoal", "lastStreakDate", "longestStreak", "streakFreezes",
-    ]
-
-    private static let recognizedBackupKeys: Set<String> = recognizedProfileKeys.union([
-        "grammarProgress", "savedGrammarIds", "customFlashcards", "customNews", "customQuizzes",
-        "customQuizSets", "studyHistory", "dailyCheckins", "weeklyCheckins", "notifications",
-        "chatMessages", "readNewsIds", "quizAttempts", "listeningProgress", "practicedChars",
-        "practicedCharDetails",
-    ])
-
-    private static func hasRecognizedBackupField(_ dict: [String: Any]) -> Bool {
-        if !recognizedBackupKeys.isDisjoint(with: dict.keys) {
-            return true
-        }
-        if let profile = dict["profile"] as? [String: Any],
-           !recognizedProfileKeys.isDisjoint(with: profile.keys) {
-            return true
-        }
-        return false
-    }
-
     public func exportProgressJSON() -> String? {
         guard let payload = try? database.exportBackup(profileId: activeProfileId) else {
             return nil
@@ -1375,7 +1351,7 @@ public final class AppStore: ObservableObject {
         }
         do {
             guard let rawObj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  Self.hasRecognizedBackupField(rawObj) else {
+                  ProgressBackupPayload.hasRecognizedBackupField(rawObj) else {
                 return (false, "Invalid backup JSON: missing recognized backup fields.")
             }
             let payload = try JSONDecoder().decode(ProgressBackupPayload.self, from: data)

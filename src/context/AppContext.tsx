@@ -1831,8 +1831,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setCloudHealth(errInfo);
         return null;
       }
-      const health = (await res.json()) as CloudHealthInfo;
+      const raw: unknown = await res.json();
       if (backendServerUrlRef.current !== targetUrl) return null;
+      if (!isPlainObject(raw)) {
+        throw new Error('Invalid JSON response from server.');
+      }
+      const rawStatus = typeof raw.status === 'string' && raw.status ? raw.status : undefined;
+      const db: CloudHealthInfo['db'] = raw.db === 'mongodb' ? 'mongodb' : 'disconnected';
+      const health: CloudHealthInfo = {
+        ok:
+          typeof raw.ok === 'boolean'
+            ? raw.ok
+            : rawStatus?.toLowerCase() === 'ok' || (raw.status == null && db === 'mongodb'),
+        status: rawStatus ?? (db === 'mongodb' ? 'ok' : 'error'),
+        db,
+        profileCount:
+          typeof raw.profileCount === 'number' && Number.isFinite(raw.profileCount)
+            ? raw.profileCount
+            : 0,
+        curriculumCount:
+          typeof raw.curriculumCount === 'number' && Number.isFinite(raw.curriculumCount)
+            ? raw.curriculumCount
+            : 0,
+        ...(typeof raw.geminiConfigured === 'boolean'
+          ? { geminiConfigured: raw.geminiConfigured }
+          : {}),
+        ...(typeof raw.error === 'string' ? { error: raw.error } : {}),
+      };
       setCloudHealth(health);
       return health;
     } catch (err) {
@@ -1984,12 +2009,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setLastSyncError('Invalid JSON response from sync server.');
         return false;
       }
-      const json = rawJson as unknown as ProgressBackupPayload;
-      applyBackupPayload(rawJson);
-      const syncedTs =
-        (typeof json.updatedAt === 'string' && json.updatedAt) ||
-        (typeof json.exportedAt === 'string' && json.exportedAt) ||
-        new Date().toISOString();
+      const applied = applyBackupPayload(rawJson);
+      const syncedTs = applied.updatedAt || applied.exportedAt;
       setLastSyncedAt(syncedTs);
       setLastSyncError(null);
       setSyncStatus('synced');
@@ -2096,8 +2117,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return pushPayloadToCloud(localPayload, pendingReplace ? { replace: true } : undefined);
       }
 
-      applyBackupPayload(serverPayload as unknown as Record<string, unknown>);
-      const syncedTs = serverPayload.updatedAt || serverPayload.exportedAt || new Date().toISOString();
+      const applied = applyBackupPayload(rawJson);
+      const syncedTs = applied.updatedAt || applied.exportedAt;
       setLastSyncedAt(syncedTs);
       setLastSyncError(null);
       setSyncStatus('synced');
@@ -2197,9 +2218,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        applyBackupPayloadRef.current(serverPayload as unknown as Record<string, unknown>);
-        const syncedTs =
-          serverPayload.updatedAt || serverPayload.exportedAt || new Date().toISOString();
+        const applied = applyBackupPayloadRef.current(rawJson);
+        const syncedTs = applied.updatedAt || applied.exportedAt;
         setLastSyncedAt(syncedTs);
         setLastSyncError(null);
         setSyncStatus('synced');

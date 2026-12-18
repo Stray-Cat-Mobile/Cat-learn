@@ -189,6 +189,10 @@ public enum SyncService {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return SyncPullResult(ok: false, errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
             }
+            guard let rawObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  ProgressBackupPayload.hasRecognizedBackupField(rawObj) else {
+                return SyncPullResult(ok: false, errorMessage: "Invalid JSON response from sync server.")
+            }
             let decoded = try JSONDecoder().decode(ProgressBackupPayload.self, from: data)
             return SyncPullResult(ok: true, payload: decoded)
         } catch {
@@ -228,11 +232,19 @@ public enum SyncService {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return SyncPushResult(ok: false, errorMessage: httpErrorMessage(statusCode: http.statusCode, data: data))
             }
+            let rawObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let env = try JSONDecoder().decode(ImportEnvelope.self, from: data)
             let imported = env.imported == true
+            let validBootstrap: ProgressBackupPayload?
+            if let bootstrapDict = rawObj?["bootstrap"] as? [String: Any],
+               ProgressBackupPayload.hasRecognizedBackupField(bootstrapDict) {
+                validBootstrap = env.bootstrap
+            } else {
+                validBootstrap = nil
+            }
             return SyncPushResult(
                 ok: imported,
-                importedBootstrap: env.bootstrap,
+                importedBootstrap: validBootstrap,
                 errorMessage: imported ? nil : (env.error ?? "Server rejected import.")
             )
         } catch {

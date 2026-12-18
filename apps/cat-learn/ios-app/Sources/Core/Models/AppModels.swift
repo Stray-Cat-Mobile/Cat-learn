@@ -1787,6 +1787,30 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
     public let streakFreezes: Int?
     public let profile: ProfileRecord?
 
+    public static let recognizedProfileKeys: Set<String> = [
+        "learnerName", "activeTrack", "currentLevelByTrack", "xpEarned", "srsMultiplier",
+        "dailyGoalMinutes", "streakDays", "isFreshStart", "completedStages", "xpToday",
+        "dailyXpGoal", "lastStreakDate", "longestStreak", "streakFreezes",
+    ]
+
+    public static let recognizedBackupKeys: Set<String> = recognizedProfileKeys.union([
+        "grammarProgress", "savedGrammarIds", "customFlashcards", "customNews", "customQuizzes",
+        "customQuizSets", "studyHistory", "dailyCheckins", "weeklyCheckins", "notifications",
+        "chatMessages", "readNewsIds", "quizAttempts", "listeningProgress", "practicedChars",
+        "practicedCharDetails",
+    ])
+
+    public static func hasRecognizedBackupField(_ dict: [String: Any]) -> Bool {
+        if !recognizedBackupKeys.isDisjoint(with: dict.keys) {
+            return true
+        }
+        if let profile = dict["profile"] as? [String: Any],
+           !recognizedProfileKeys.isDisjoint(with: profile.keys) {
+            return true
+        }
+        return false
+    }
+
     enum CodingKeys: String, CodingKey {
         case version, exportedAt, updatedAt, learnerName, activeTrack, currentLevelByTrack, xpEarned, reviewsCompletedToday
         case srsMultiplier, dailyGoalMinutes, savedGrammarIds, grammarProgress, customFlashcards
