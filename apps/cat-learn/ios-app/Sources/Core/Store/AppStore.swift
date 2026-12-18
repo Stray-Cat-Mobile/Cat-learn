@@ -79,6 +79,7 @@ public final class AppStore: ObservableObject {
     private var mutationVersionByProfile: [String: Int] = [:]
     private var replaceVersionByProfile: [String: Int] = [:]
     private var pushSeqByProfile: [String: Int] = [:]
+    private var serverConfigSeq: Int = 0
     private var hasPendingLocalChanges: Bool = false
     private var pendingReplacePush: Bool = false
     private var autoPushTask: Task<Void, Never>?
@@ -192,7 +193,7 @@ public final class AppStore: ObservableObject {
             if newTrimmed != oldTrimmed {
                 autoPushTask?.cancel()
                 autoPushTask = nil
-                _ = bumpPushSeq(for: activeProfileId)
+                serverConfigSeq &+= 1
                 lastHealthResult = nil
                 if syncStatus == .syncing {
                     syncStatus = .offline
@@ -212,7 +213,7 @@ public final class AppStore: ObservableObject {
                 != oldValue.trimmingCharacters(in: .whitespacesAndNewlines) {
                 autoPushTask?.cancel()
                 autoPushTask = nil
-                _ = bumpPushSeq(for: activeProfileId)
+                serverConfigSeq &+= 1
                 if syncStatus == .syncing {
                     syncStatus = .offline
                 }
@@ -1315,22 +1316,25 @@ public final class AppStore: ObservableObject {
 
     // MARK: - Export, Import & Reset
 
-    private static let recognizedBackupKeys: Set<String> = [
-        "learnerName", "activeTrack", "currentLevelByTrack", "grammarProgress", "completedStages",
-        "savedGrammarIds", "customFlashcards", "customNews", "customQuizzes", "customQuizSets",
-        "studyHistory", "dailyCheckins", "weeklyCheckins", "notifications", "chatMessages",
-        "xpEarned", "streakDays", "isFreshStart", "readNewsIds", "quizAttempts",
-        "listeningProgress", "practicedChars", "practicedCharDetails", "srsMultiplier",
-        "dailyGoalMinutes", "xpToday", "dailyXpGoal", "lastStreakDate", "longestStreak",
-        "streakFreezes",
+    private static let recognizedProfileKeys: Set<String> = [
+        "learnerName", "activeTrack", "currentLevelByTrack", "xpEarned", "srsMultiplier",
+        "dailyGoalMinutes", "streakDays", "isFreshStart", "completedStages", "xpToday",
+        "dailyXpGoal", "lastStreakDate", "longestStreak", "streakFreezes",
     ]
+
+    private static let recognizedBackupKeys: Set<String> = recognizedProfileKeys.union([
+        "grammarProgress", "savedGrammarIds", "customFlashcards", "customNews", "customQuizzes",
+        "customQuizSets", "studyHistory", "dailyCheckins", "weeklyCheckins", "notifications",
+        "chatMessages", "readNewsIds", "quizAttempts", "listeningProgress", "practicedChars",
+        "practicedCharDetails",
+    ])
 
     private static func hasRecognizedBackupField(_ dict: [String: Any]) -> Bool {
         if !recognizedBackupKeys.isDisjoint(with: dict.keys) {
             return true
         }
         if let profile = dict["profile"] as? [String: Any],
-           !recognizedBackupKeys.isDisjoint(with: profile.keys) {
+           !recognizedProfileKeys.isDisjoint(with: profile.keys) {
             return true
         }
         return false
@@ -1530,15 +1534,14 @@ public final class AppStore: ObservableObject {
     }
 
     private func pushSeq(for profileId: String) -> Int {
-        pushSeqByProfile[StorageKey.normalizedSyncProfileId(profileId)] ?? 0
+        (pushSeqByProfile[StorageKey.normalizedSyncProfileId(profileId)] ?? 0) &+ serverConfigSeq
     }
 
     @discardableResult
     private func bumpPushSeq(for profileId: String) -> Int {
         let key = StorageKey.normalizedSyncProfileId(profileId)
-        let next = (pushSeqByProfile[key] ?? 0) &+ 1
-        pushSeqByProfile[key] = next
-        return next
+        pushSeqByProfile[key] = (pushSeqByProfile[key] ?? 0) &+ 1
+        return pushSeq(for: profileId)
     }
 
     private func activateProfileSyncState(for profileId: String) {

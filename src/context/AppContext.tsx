@@ -268,12 +268,34 @@ function mergeCurriculumBundle(raw: unknown): CurriculumBundle | null {
 
 const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_TRACK_KEYS = new Set<TrackKey>(['jlpt', 'toeic', 'hsk', 'topik']);
-const RECOGNIZED_BACKUP_KEYS = new Set([
+const VALID_STUDY_HISTORY_KINDS = new Set<StudyHistoryEntry['kind']>([
+  'srs',
+  'flashcard',
+  'test',
+  'listening',
+  'writing',
+  'news',
+]);
+const VALID_SRS_RATINGS = new Set<SrsRating>(['Again', 'Hard', 'Good', 'Easy']);
+const RECOGNIZED_PROFILE_KEYS = new Set([
   'learnerName',
   'activeTrack',
   'currentLevelByTrack',
-  'grammarProgress',
+  'xpEarned',
+  'srsMultiplier',
+  'dailyGoalMinutes',
+  'streakDays',
+  'isFreshStart',
   'completedStages',
+  'xpToday',
+  'dailyXpGoal',
+  'lastStreakDate',
+  'longestStreak',
+  'streakFreezes',
+]);
+const RECOGNIZED_BACKUP_KEYS = new Set([
+  ...RECOGNIZED_PROFILE_KEYS,
+  'grammarProgress',
   'savedGrammarIds',
   'customFlashcards',
   'customNews',
@@ -284,21 +306,11 @@ const RECOGNIZED_BACKUP_KEYS = new Set([
   'weeklyCheckins',
   'notifications',
   'chatMessages',
-  'xpEarned',
-  'streakDays',
-  'isFreshStart',
   'readNewsIds',
   'quizAttempts',
   'listeningProgress',
   'practicedChars',
   'practicedCharDetails',
-  'srsMultiplier',
-  'dailyGoalMinutes',
-  'xpToday',
-  'dailyXpGoal',
-  'lastStreakDate',
-  'longestStreak',
-  'streakFreezes',
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -311,7 +323,7 @@ function hasRecognizedBackupField(record: Record<string, unknown>): boolean {
   }
   return (
     isPlainObject(record.profile) &&
-    Object.keys(record.profile).some((key) => RECOGNIZED_BACKUP_KEYS.has(key))
+    Object.keys(record.profile).some((key) => RECOGNIZED_PROFILE_KEYS.has(key))
   );
 }
 
@@ -466,19 +478,31 @@ function sanitizeCustomQuizzes(raw: unknown): Partial<Record<TrackKey, QuizQuest
   for (const [key, val] of Object.entries(raw)) {
     if (RESERVED_OBJECT_KEYS.has(key) || !VALID_TRACK_KEYS.has(key as TrackKey)) continue;
     if (!Array.isArray(val)) continue;
-    const valid = val.filter(
-      (q): q is QuizQuestion =>
-        isPlainObject(q) &&
-        typeof q.prompt === 'string' &&
-        Boolean(q.prompt.trim()) &&
-        Array.isArray(q.options) &&
-        q.options.length >= 2 &&
-        q.options.every((opt) => typeof opt === 'string') &&
-        typeof q.answer === 'number' &&
-        Number.isInteger(q.answer) &&
-        q.answer >= 0 &&
-        q.answer < q.options.length
-    );
+    const valid: QuizQuestion[] = [];
+    for (const q of val) {
+      if (
+        !isPlainObject(q) ||
+        typeof q.prompt !== 'string' ||
+        !q.prompt.trim() ||
+        !Array.isArray(q.options) ||
+        q.options.length < 2 ||
+        !q.options.every((opt): opt is string => typeof opt === 'string') ||
+        typeof q.answer !== 'number' ||
+        !Number.isInteger(q.answer) ||
+        q.answer < 0 ||
+        q.answer >= q.options.length
+      ) {
+        continue;
+      }
+      valid.push({
+        cat: typeof q.cat === 'string' ? q.cat : '',
+        ...(typeof q.level === 'string' && q.level ? { level: q.level } : {}),
+        prompt: q.prompt,
+        en: typeof q.en === 'string' ? q.en : '',
+        options: [...q.options],
+        answer: q.answer,
+      });
+    }
     result[key as TrackKey] = valid;
   }
   return result;
@@ -486,13 +510,32 @@ function sanitizeCustomQuizzes(raw: unknown): Partial<Record<TrackKey, QuizQuest
 
 function sanitizeStudyHistory(raw: unknown): StudyHistoryEntry[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is StudyHistoryEntry =>
-      isPlainObject(item) &&
-      typeof item.id === 'string' &&
-      Boolean(item.id) &&
-      typeof item.title === 'string'
-  );
+  const result: StudyHistoryEntry[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || !item.id || typeof item.title !== 'string') {
+      continue;
+    }
+    result.push({
+      id: item.id,
+      ...(typeof item.grammarId === 'string' && item.grammarId ? { grammarId: item.grammarId } : {}),
+      track: normalizeTrackKey(item.track, 'jlpt'),
+      title: item.title,
+      subtitle: typeof item.subtitle === 'string' ? item.subtitle : '',
+      dateLabel: typeof item.dateLabel === 'string' ? item.dateLabel : '',
+      xp: typeof item.xp === 'number' && Number.isFinite(item.xp) ? Math.max(0, Math.round(item.xp)) : 0,
+      kind:
+        typeof item.kind === 'string' &&
+        VALID_STUDY_HISTORY_KINDS.has(item.kind as StudyHistoryEntry['kind'])
+          ? (item.kind as StudyHistoryEntry['kind'])
+          : 'srs',
+      ...(typeof item.rating === 'string' && VALID_SRS_RATINGS.has(item.rating as SrsRating)
+        ? { rating: item.rating as SrsRating }
+        : {}),
+      ...(typeof item.correct === 'boolean' ? { correct: item.correct } : {}),
+      ...(typeof item.timestamp === 'string' && item.timestamp ? { timestamp: item.timestamp } : {}),
+    });
+  }
+  return result;
 }
 
 function sanitizeChatMessages(raw: unknown): ChatMessage[] {
@@ -1390,23 +1433,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const applyBackupPayload = useCallback(
     (rawInput: Record<string, unknown>): ProgressBackupPayload => {
+      const profileRecord = isPlainObject(rawInput.profile) ? rawInput.profile : null;
+      const rawLearnerName = rawInput.learnerName ?? profileRecord?.learnerName;
       const nextLearnerName =
-        typeof rawInput.learnerName === 'string' && rawInput.learnerName.trim()
-          ? rawInput.learnerName.trim()
+        typeof rawLearnerName === 'string' && rawLearnerName.trim()
+          ? rawLearnerName.trim()
           : 'Kenji';
-      const nextActiveTrack = normalizeTrackKey(rawInput.activeTrack, 'jlpt');
-      const profileRecord =
-        rawInput.profile && typeof rawInput.profile === 'object' && !Array.isArray(rawInput.profile)
-          ? (rawInput.profile as Record<string, unknown>)
-          : null;
+      const nextActiveTrack = normalizeTrackKey(
+        rawInput.activeTrack ?? profileRecord?.activeTrack,
+        'jlpt'
+      );
       const rawLevels =
         (rawInput.currentLevelByTrack as Partial<Record<TrackKey, string>> | undefined) ??
         (profileRecord?.currentLevelByTrack as Partial<Record<TrackKey, string>> | undefined) ??
         null;
       const nextCurrentLevelByTrack = normalizeLevelMap(rawLevels);
+      const rawXpEarned = rawInput.xpEarned ?? profileRecord?.xpEarned;
       const nextXpEarned =
-        typeof rawInput.xpEarned === 'number' && Number.isFinite(rawInput.xpEarned)
-          ? Math.max(0, Math.round(rawInput.xpEarned))
+        typeof rawXpEarned === 'number' && Number.isFinite(rawXpEarned)
+          ? Math.max(0, Math.round(rawXpEarned))
           : 0;
       const parsedReviewsCompletedToday =
         typeof rawInput.reviewsCompletedToday === 'number' &&
@@ -1425,11 +1470,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : todayIso;
       const nextReviewsCompletedToday =
         nextReviewsDate === todayIso ? parsedReviewsCompletedToday : 0;
-      const nextSrsMultiplier = normalizeMultiplier(rawInput.srsMultiplier, '1.0x');
+      const nextSrsMultiplier = normalizeMultiplier(
+        rawInput.srsMultiplier ?? profileRecord?.srsMultiplier,
+        '1.0x'
+      );
+      const rawDailyGoalMinutes = rawInput.dailyGoalMinutes ?? profileRecord?.dailyGoalMinutes;
       const nextDailyGoalMinutes =
-        typeof rawInput.dailyGoalMinutes === 'number' &&
-        Number.isFinite(rawInput.dailyGoalMinutes)
-          ? Math.min(240, Math.max(5, Math.round(rawInput.dailyGoalMinutes)))
+        typeof rawDailyGoalMinutes === 'number' &&
+        Number.isFinite(rawDailyGoalMinutes)
+          ? Math.min(240, Math.max(5, Math.round(rawDailyGoalMinutes)))
           : 20;
       const nextSavedGrammarIds = Array.isArray(rawInput.savedGrammarIds)
         ? rawInput.savedGrammarIds.filter((s): s is string => typeof s === 'string')
@@ -1459,12 +1508,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nextNotifications = normalizeNotificationsList(rawInput.notifications);
       const rawChat = sanitizeChatMessages(rawInput.chatMessages);
       const nextChatMessages = rawChat.length > 0 ? rawChat : [WELCOME_CHAT_MESSAGE];
+      const rawStreakDays = rawInput.streakDays ?? profileRecord?.streakDays;
       const parsedStreakDays =
-        typeof rawInput.streakDays === 'number' && Number.isFinite(rawInput.streakDays)
-          ? Math.max(0, Math.round(rawInput.streakDays))
+        typeof rawStreakDays === 'number' && Number.isFinite(rawStreakDays)
+          ? Math.max(0, Math.round(rawStreakDays))
           : 0;
+      const rawIsFreshStart = rawInput.isFreshStart ?? profileRecord?.isFreshStart;
       const nextIsFreshStart =
-        typeof rawInput.isFreshStart === 'boolean' ? rawInput.isFreshStart : false;
+        typeof rawIsFreshStart === 'boolean' ? rawIsFreshStart : false;
       const nextDarkMode =
         typeof rawInput.darkMode === 'boolean' ? rawInput.darkMode : false;
       const nextVoicePreset = normalizeVoicePreset(rawInput.voicePreset, 'keiko');

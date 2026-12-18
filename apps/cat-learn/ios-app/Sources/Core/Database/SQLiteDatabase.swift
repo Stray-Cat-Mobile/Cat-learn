@@ -608,31 +608,70 @@ public final class SQLiteDatabase {
             guard let track = TrackKey(rawValue: trackRaw) else { continue }
             let newId = Self.canonicalListeningEpisodeId(track: track, episodeId: oldId)
             guard newId != oldId else { continue }
-            try runUpdate(
-                """
-                INSERT INTO listening_progress (
-                    profile_id, track, episode_id, comprehension_passed, selected_answer,
-                    best_shadow_score, attempts_count, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(profile_id, episode_id) DO UPDATE SET
-                    comprehension_passed = MAX(comprehension_passed, excluded.comprehension_passed),
-                    selected_answer = COALESCE(selected_answer, excluded.selected_answer),
-                    best_shadow_score = MAX(best_shadow_score, excluded.best_shadow_score),
-                    attempts_count = MAX(attempts_count, excluded.attempts_count),
-                    updated_at = CASE WHEN excluded.updated_at > updated_at THEN excluded.updated_at ELSE updated_at END
-                """,
-                params: [
-                    .text(pid), .text(trackRaw), .text(newId),
-                    .int(row.int("comprehension_passed")), .optionalInt(row.optionalInt("selected_answer")),
-                    .int(row.int("best_shadow_score")), .int(row.int("attempts_count")),
-                    .text(row.string("updated_at"))
-                ]
+            try upsertMergedListeningProgress(
+                profileId: pid,
+                trackRaw: trackRaw,
+                episodeId: newId,
+                comprehensionPassed: row.int("comprehension_passed") != 0,
+                selectedAnswer: row.optionalInt("selected_answer"),
+                bestShadowScore: row.int("best_shadow_score"),
+                attemptsCount: row.int("attempts_count"),
+                updatedAt: row.string("updated_at")
             )
             try runUpdate(
                 "DELETE FROM listening_progress WHERE profile_id = ? AND episode_id = ?",
                 params: [.text(pid), .text(oldId)]
             )
         }
+    }
+
+    private func upsertMergedListeningProgress(
+        profileId: String,
+        trackRaw: String,
+        episodeId: String,
+        comprehensionPassed: Bool,
+        selectedAnswer: Int?,
+        bestShadowScore: Int,
+        attemptsCount: Int,
+        updatedAt: String
+    ) throws {
+        try runUpdate(
+            """
+            INSERT INTO listening_progress (
+                profile_id, track, episode_id, comprehension_passed, selected_answer,
+                best_shadow_score, attempts_count, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(profile_id, episode_id) DO UPDATE SET
+                comprehension_passed = MAX(comprehension_passed, excluded.comprehension_passed),
+                selected_answer = CASE
+                    WHEN excluded.updated_at >= updated_at THEN COALESCE(excluded.selected_answer, selected_answer)
+                    ELSE COALESCE(selected_answer, excluded.selected_answer)
+                END,
+                best_shadow_score = MAX(best_shadow_score, excluded.best_shadow_score),
+                attempts_count = MAX(attempts_count, excluded.attempts_count),
+                updated_at = CASE WHEN excluded.updated_at > updated_at THEN excluded.updated_at ELSE updated_at END
+            """,
+            params: [
+                .text(profileId), .text(trackRaw), .text(episodeId),
+                .bool(comprehensionPassed), .optionalInt(selectedAnswer),
+                .int(bestShadowScore), .int(attemptsCount), .text(updatedAt)
+            ]
+        )
+    }
+
+    private static func resolvedGrammarDueAt(
+        _ entry: GrammarProgressEntry,
+        multiplier: SRSMultiplier
+    ) -> String {
+        let trimmed = entry.dueAt?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmed = trimmed, !trimmed.isEmpty {
+            return trimmed
+        }
+        return SRSEngine.estimateDueAtIso(
+            lastReviewedAt: entry.lastReviewedAt,
+            stageNum: entry.srsStageNum,
+            multiplier: multiplier
+        )
     }
 
     private static func canonicalListeningEpisodeId(track: TrackKey, episodeId: String) -> String {
@@ -749,7 +788,7 @@ public final class SQLiteDatabase {
                         .text("default"), .text(gid), .int(gp.srsStageNum), .text(gp.srsStage),
                         .int(gp.score), .text(gp.status.rawValue), .int(gp.reviewsCount),
                         .int(gp.correctCount), .text(gp.lastReviewedAt),
-                        .text(gp.dueAt ?? gp.lastReviewedAt), .text(gp.nextDueLabel)
+                        .text(Self.resolvedGrammarDueAt(gp, multiplier: srsMultiplier)), .text(gp.nextDueLabel)
                     ]
                 )
             }
@@ -2759,14 +2798,7 @@ public final class SQLiteDatabase {
             )
 
             for (gid, gp) in payload.grammarProgress {
-                let trimmedDue = gp.dueAt?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let resolvedDue = (trimmedDue?.isEmpty == false)
-                    ? trimmedDue!
-                    : SRSEngine.estimateDueAtIso(
-                        lastReviewedAt: gp.lastReviewedAt,
-                        stageNum: gp.srsStageNum,
-                        multiplier: payload.srsMultiplier
-                    )
+                let resolvedDue = Self.resolvedGrammarDueAt(gp, multiplier: payload.srsMultiplier)
                 try runUpdate(
                     """
                     INSERT OR IGNORE INTO grammar_progress (
@@ -2863,24 +2895,15 @@ public final class SQLiteDatabase {
 
             for lp in payload.listeningProgress {
                 let canonicalEpId = Self.canonicalListeningEpisodeId(track: lp.track, episodeId: lp.episodeId)
-                try runUpdate(
-                    """
-                    INSERT INTO listening_progress (
-                        profile_id, track, episode_id, comprehension_passed, selected_answer,
-                        best_shadow_score, attempts_count, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(profile_id, episode_id) DO UPDATE SET
-                        comprehension_passed = MAX(comprehension_passed, excluded.comprehension_passed),
-                        selected_answer = COALESCE(selected_answer, excluded.selected_answer),
-                        best_shadow_score = MAX(best_shadow_score, excluded.best_shadow_score),
-                        attempts_count = MAX(attempts_count, excluded.attempts_count),
-                        updated_at = CASE WHEN excluded.updated_at > updated_at THEN excluded.updated_at ELSE updated_at END
-                    """,
-                    params: [
-                        .text(profileId), .text(lp.track.rawValue), .text(canonicalEpId),
-                        .bool(lp.comprehensionPassed), .optionalInt(lp.selectedAnswer),
-                        .int(lp.bestShadowScore), .int(lp.attemptsCount), .text(lp.updatedAt)
-                    ]
+                try upsertMergedListeningProgress(
+                    profileId: profileId,
+                    trackRaw: lp.track.rawValue,
+                    episodeId: canonicalEpId,
+                    comprehensionPassed: lp.comprehensionPassed,
+                    selectedAnswer: lp.selectedAnswer,
+                    bestShadowScore: lp.bestShadowScore,
+                    attemptsCount: lp.attemptsCount,
+                    updatedAt: lp.updatedAt
                 )
             }
 

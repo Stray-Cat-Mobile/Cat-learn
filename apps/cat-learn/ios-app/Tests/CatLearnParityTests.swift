@@ -2343,9 +2343,10 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(store.customFlashcards.first?.id, "fc-ok")
         XCTAssertEqual(store.customFlashcards.first?.level, "JLPT N5")
 
-        // Reject generic package.json / string-profile files without wiping profile; accept object profile with specific field
+        // Reject generic package.json / string-profile / non-profile-nested files without wiping profile; accept object profile with specific field
         XCTAssertFalse(store.importProgressJSON("{\"name\":\"app\",\"version\":\"1.0.0\"}").ok)
         XCTAssertFalse(store.importProgressJSON("{\"profile\":\"work\"}").ok)
+        XCTAssertFalse(store.importProgressJSON("{\"profile\":{\"notifications\":false}}").ok)
         XCTAssertFalse(store.importProgressJSON("{\"updatedAt\":\"2026-12-18T00:00:00Z\"}").ok)
         XCTAssertEqual(store.learnerName, "Mika")
 
@@ -2362,7 +2363,7 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertTrue(okHealth.ok)
 
         // Importing a payload with stale customQuizSets/practicedCharDetails still preserves extra customQuizzes/practicedChars
-        // and merges legacy <track>-ep-<i> listening rows into canonical exercise.id without duplicates
+        // and merges legacy <track>-ep-<i> listening rows into canonical exercise.id without duplicates (newer selectedAnswer wins)
         let canonicalTopik = try XCTUnwrap(TracksData.listeningByTrack[.topik]?.first?.id)
         let mergeJSON = """
         {
@@ -2390,8 +2391,8 @@ final class CatLearnParityTests: XCTestCase {
           ],
           "practicedChars": ["jlpt:あ", "jlpt:い"],
           "listeningProgress": [
-            { "track": "topik", "episodeId": "topik-ep-0", "comprehensionPassed": true, "selectedAnswer": 1, "bestShadowScore": 88, "attemptsCount": 2, "updatedAt": "2026-12-17T00:00:00.000Z" },
-            { "track": "topik", "episodeId": "\(canonicalTopik)", "comprehensionPassed": false, "selectedAnswer": null, "bestShadowScore": 60, "attemptsCount": 1, "updatedAt": "2026-12-16T00:00:00.000Z" }
+            { "track": "topik", "episodeId": "\(canonicalTopik)", "comprehensionPassed": false, "selectedAnswer": 2, "bestShadowScore": 60, "attemptsCount": 1, "updatedAt": "2026-12-16T00:00:00.000Z" },
+            { "track": "topik", "episodeId": "topik-ep-0", "comprehensionPassed": true, "selectedAnswer": 1, "bestShadowScore": 88, "attemptsCount": 2, "updatedAt": "2026-12-17T00:00:00.000Z" }
           ]
         }
         """
@@ -2408,18 +2409,42 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(topikListening.count, 1)
         XCTAssertEqual(topikListening.first?.episodeId, canonicalTopik)
         XCTAssertEqual(topikListening.first?.comprehensionPassed, true)
+        XCTAssertEqual(topikListening.first?.selectedAnswer, 1)
         XCTAssertEqual(topikListening.first?.bestShadowScore, 88)
 
-        // Schema reopen migrates any legacy <track>-ep-<i> row directly recorded in SQLite
+        // Legacy UserDefaults migration estimates missing dueAt, and schema reopen migrates legacy <track>-ep-<i> rows
         let env2 = makeTempDBEnvironment(prefix: "audit-listen-mig")
         defer { cleanupTempDBEnvironment(tempDir: env2.tempDir, suiteName: env2.suiteName) }
+        let legacyReviewedAt = "2026-12-09T00:00:00.000Z"
+        let legacyGrammarJSON = """
+        {
+          "jlpt-wake": {
+            "srsStageNum": 5,
+            "srsStage": "SRS Stage 5",
+            "score": 80,
+            "status": "pending",
+            "reviewsCount": 4,
+            "correctCount": 3,
+            "lastReviewedAt": "\(legacyReviewedAt)",
+            "nextDueLabel": "7d"
+          }
+        }
+        """
+        env2.defaults.set(legacyGrammarJSON.data(using: .utf8), forKey: "bunpro_grammar_progress_v1")
         let db2 = try SQLiteDatabase(path: env2.dbPath, migrationDefaults: env2.defaults)
         let store2 = AppStore(defaults: env2.defaults, database: db2)
+        let canonicalJlpt = try XCTUnwrap(TracksData.listeningByTrack[.jlpt]?.first?.id)
+        _ = store2.recordListeningProgress(track: .jlpt, episodeId: canonicalJlpt, comprehensionPassed: false, selectedAnswer: 2, shadowScore: 50, title: "Older")
         _ = store2.recordListeningProgress(track: .jlpt, episodeId: "jlpt-ep-0", comprehensionPassed: true, selectedAnswer: 0, shadowScore: 77, title: "Legacy")
         let reopened2 = try SQLiteDatabase(path: env2.dbPath, migrationDefaults: env2.defaults)
         let snap2 = try reopened2.getBootstrap(profileId: "default")
-        let canonicalJlpt = try XCTUnwrap(TracksData.listeningByTrack[.jlpt]?.first?.id)
+        XCTAssertEqual(
+            snap2.grammarProgress["jlpt-wake"]?.dueAt,
+            SRSEngine.estimateDueAtIso(lastReviewedAt: legacyReviewedAt, stageNum: 5, multiplier: .standard)
+        )
         XCTAssertEqual(snap2.listeningProgress.count, 1)
         XCTAssertEqual(snap2.listeningProgress.first?.episodeId, canonicalJlpt)
+        XCTAssertEqual(snap2.listeningProgress.first?.comprehensionPassed, true)
+        XCTAssertEqual(snap2.listeningProgress.first?.selectedAnswer, 0)
     }
 }

@@ -24,6 +24,9 @@ export interface StudyHistoryEntry {
   dateLabel: string;
   xp: number;
   kind: 'srs' | 'flashcard' | 'test' | 'listening' | 'writing' | 'news';
+  rating?: SrsRating;
+  correct?: boolean;
+  timestamp?: string;
 }
 
 export interface RetentionBreakdown {
