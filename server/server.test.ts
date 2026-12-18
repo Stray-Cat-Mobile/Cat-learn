@@ -715,7 +715,7 @@ test('merge preserves chatMessages, notifications, weeklyCheckins, isFreshStart:
       dailyXpGoal: 50,
       savedGrammarIds: ['g-new'],
       chatMessages: [{ id: 'welcome', sender: 'ai', text: 'Welcome' }],
-      notifications: [],
+      notifications: [{ id: 'n-default', title: 'Default', body: '', time: 'now', read: false, icon: 'bell' }],
     },
     newLearner,
     undefined,
@@ -727,6 +727,21 @@ test('merge preserves chatMessages, notifications, weeklyCheckins, isFreshStart:
   assert.deepEqual(bookmarkPush.savedGrammarIds, ['g-new']);
   assert.deepEqual(bookmarkPush.chatMessages.map((m) => m.id), ['welcome', 'u-1', 'a-1']);
   assert.deepEqual(bookmarkPush.notifications.map((n) => n.id), ['n-1']);
+
+  const iosLikeLearner = { ...newLearner, chatMessages: [{ id: 'm1', sender: 'user', text: 'Keep me', isUser: true }] };
+  const iosBookmarkPush = resolveUpsertProfileBackup(
+    'default',
+    {
+      isFreshStart: true,
+      xpEarned: 0,
+      savedGrammarIds: ['g-new'],
+      chatMessages: [{ id: 'welcome', sender: 'ai', text: 'Welcome' }],
+    },
+    iosLikeLearner,
+    undefined,
+    '2026-12-18T12:06:00.000Z'
+  );
+  assert.deepEqual(iosBookmarkPush.chatMessages.map((m) => m.id), ['m1']);
 
   // Same-week conflict ORs weeklyCheckins, keeps chatMessages oldest-first, merges notifications & flashcard SRS & duplicate-key entries
   const sameWeekConflict = resolveUpsertProfileBackup(

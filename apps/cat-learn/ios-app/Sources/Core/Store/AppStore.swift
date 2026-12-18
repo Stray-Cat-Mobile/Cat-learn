@@ -41,7 +41,7 @@ public final class AppStore: ObservableObject {
         public static let autoSyncEnabled = "bunpro_auto_sync_enabled"
         public static let lastSyncedAt = "bunpro_last_synced_at"
         public static let hasPendingLocalChanges = "bunpro_pending_push_v1"
-        fileprivate static let pendingReplacePush = "bunpro_pending_replace_push_v1"
+        static let pendingReplacePush = "bunpro_pending_replace_push_v1"
         public static let currentLevels = "bunpro_current_levels_v1"
         fileprivate static let cachedCurriculum = "catlearn_cached_curriculum_v1"
         fileprivate static let testSQLitePath = "catlearn_test_sqlite_path"
@@ -77,6 +77,7 @@ public final class AppStore: ObservableObject {
     private var isHydrating = false
     private var mutationVersionByProfile: [String: Int] = [:]
     private var replaceVersionByProfile: [String: Int] = [:]
+    private var pushSeqByProfile: [String: Int] = [:]
     private var hasPendingLocalChanges: Bool = false
     private var pendingReplacePush: Bool = false
     private var autoPushTask: Task<Void, Never>?
@@ -1479,6 +1480,18 @@ public final class AppStore: ObservableObject {
         replaceVersionByProfile[key] = (replaceVersionByProfile[key] ?? 0) &+ 1
     }
 
+    private func pushSeq(for profileId: String) -> Int {
+        pushSeqByProfile[StorageKey.normalizedSyncProfileId(profileId)] ?? 0
+    }
+
+    @discardableResult
+    private func bumpPushSeq(for profileId: String) -> Int {
+        let key = StorageKey.normalizedSyncProfileId(profileId)
+        let next = (pushSeqByProfile[key] ?? 0) &+ 1
+        pushSeqByProfile[key] = next
+        return next
+    }
+
     private func activateProfileSyncState(for profileId: String) {
         autoPushTask?.cancel()
         autoPushTask = nil
@@ -1651,6 +1664,7 @@ public final class AppStore: ObservableObject {
         }
         let versionBeforePush = mutationVersion(for: targetProfileId)
         let replaceVersionBeforePush = replaceVersion(for: targetProfileId)
+        let requestSeq = bumpPushSeq(for: targetProfileId)
         syncStatus = .syncing
         let res = await SyncService.pushBackup(
             serverURL: trimmed,
@@ -1660,6 +1674,9 @@ public final class AppStore: ObservableObject {
             replace: shouldReplace,
             baseUpdatedAt: baseUpdatedAt
         )
+        guard pushSeq(for: targetProfileId) == requestSeq else {
+            return res.ok
+        }
         let sameProfile = activeProfileId == targetProfileId
         if res.ok {
             let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
@@ -1742,6 +1759,7 @@ public final class AppStore: ObservableObject {
             autoPushTask = nil
             bumpMutationVersion(for: targetProfileId)
             bumpReplaceVersion(for: targetProfileId)
+            bumpPushSeq(for: targetProfileId)
             applySnapshot(snap)
             setPendingLocalChanges(false, for: targetProfileId)
             setPendingReplacePush(false, for: targetProfileId)
@@ -1836,6 +1854,7 @@ public final class AppStore: ObservableObject {
             autoPushTask = nil
             bumpMutationVersion(for: targetProfileId)
             bumpReplaceVersion(for: targetProfileId)
+            bumpPushSeq(for: targetProfileId)
             applySnapshot(snap)
             setPendingLocalChanges(false, for: targetProfileId)
             setPendingReplacePush(false, for: targetProfileId)

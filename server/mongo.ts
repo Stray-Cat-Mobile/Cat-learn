@@ -1284,9 +1284,6 @@ export function mergeProfileBackups(
     b.dateIso.localeCompare(a.dateIso)
   );
 
-  const notifications = mergeById(existing.notifications, incoming.notifications);
-  const chatMessages = mergeById(incoming.chatMessages, existing.chatMessages);
-
   const existingWeek = getWeekMondayIso(existingDate);
   const incomingWeek = getWeekMondayIso(incomingDate);
   const existingWeekly = asWeeklyCheckins(existing.weeklyCheckins);
@@ -1307,12 +1304,17 @@ export function mergeProfileBackups(
 
   // When a fresh-start device merges minor offline items (e.g. a bookmark) into an established profile,
   // keep the established profile's settings/notifications/chat instead of overwriting with defaults.
-  const prefs =
+  const useExistingPrefs =
     keepExistingPrefs ||
     (incoming.isFreshStart && !existing.isFreshStart) ||
-    (!hasCoreProgress(incoming) && hasCoreProgress(existing))
-      ? existing
-      : incoming;
+    (!hasCoreProgress(incoming) && hasCoreProgress(existing));
+  const prefs = useExistingPrefs ? existing : incoming;
+  const notifications = useExistingPrefs
+    ? existing.notifications
+    : mergeById(existing.notifications, incoming.notifications);
+  const chatMessages = useExistingPrefs
+    ? existing.chatMessages
+    : mergeById(incoming.chatMessages, existing.chatMessages);
   const createdAt = existing.profile?.createdAt || incoming.profile?.createdAt || incoming.updatedAt;
 
   return {
