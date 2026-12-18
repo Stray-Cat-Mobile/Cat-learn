@@ -9,22 +9,43 @@ test('decideSyncDirection pulls on fresh install when remote has data and no pen
       hasPendingLocalChanges: false,
       localHasData: true,
       remoteHasData: true,
-      remoteIsFreshEmpty: false,
     }),
     'pull'
   );
 });
 
-test('decideSyncDirection pulls when remote has data, local is empty, and no pending local changes', () => {
+test('decideSyncDirection pulls when remote has data and local is empty, even with pending local setting changes', () => {
   assert.equal(
     decideSyncDirection({
       localLastSyncedAt: '2026-12-10T00:00:00.000Z',
       hasPendingLocalChanges: false,
       localHasData: false,
       remoteHasData: true,
-      remoteIsFreshEmpty: false,
     }),
     'pull'
+  );
+  assert.equal(
+    decideSyncDirection({
+      localLastSyncedAt: null,
+      hasPendingLocalChanges: true,
+      hasPendingReplacePush: false,
+      localHasData: false,
+      remoteHasData: true,
+    }),
+    'pull'
+  );
+});
+
+test('decideSyncDirection pushes when hasPendingReplacePush is set even if local is empty', () => {
+  assert.equal(
+    decideSyncDirection({
+      localLastSyncedAt: '2026-12-10T00:00:00.000Z',
+      hasPendingLocalChanges: true,
+      hasPendingReplacePush: true,
+      localHasData: false,
+      remoteHasData: true,
+    }),
+    'push'
   );
 });
 
@@ -35,20 +56,18 @@ test('decideSyncDirection pushes when remote is fresh empty and local has data',
       hasPendingLocalChanges: false,
       localHasData: true,
       remoteHasData: false,
-      remoteIsFreshEmpty: true,
     }),
     'push'
   );
 });
 
-test('decideSyncDirection pushes when there are pending local changes', () => {
+test('decideSyncDirection pushes when there are pending local changes and local has data', () => {
   assert.equal(
     decideSyncDirection({
       localLastSyncedAt: '2026-12-10T00:00:00.000Z',
       hasPendingLocalChanges: true,
       localHasData: true,
       remoteHasData: true,
-      remoteIsFreshEmpty: false,
     }),
     'push'
   );
@@ -61,7 +80,6 @@ test('decideSyncDirection defaults to pull when synced with no pending changes',
       hasPendingLocalChanges: false,
       localHasData: true,
       remoteHasData: true,
-      remoteIsFreshEmpty: false,
     }),
     'pull'
   );

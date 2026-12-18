@@ -16,6 +16,7 @@ import {
 } from '../src/data/tracksData.ts';
 import {
   DEFAULT_LEVEL_BY_TRACK,
+  getLevelIndex,
   normalizeTrackLevel,
 } from '../src/utils/levelRoadmap.ts';
 import type {
@@ -204,6 +205,19 @@ export class MongoDisconnectedError extends Error {
   }
 }
 
+export class ProfileConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProfileConflictError';
+  }
+}
+
+const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
 const VALID_TRACKS: readonly TrackKey[] = ['jlpt', 'toeic', 'hsk', 'topik'];
 const VALID_MULTIPLIERS: readonly SrsMultiplierKey[] = ['0.75x', '1.0x', '1.25x', '1.5x'];
 const VALID_VOICES: readonly VoicePreset[] = ['keiko', 'kenji', 'haruka'];
@@ -298,8 +312,13 @@ function asNullableDateIso(value: unknown, fallback: string | null): string | nu
   if (typeof value === 'string') {
     const trimmed = value.trim();
     if (!trimmed) return null;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-    if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) return trimmed.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(trimmed)) {
+      const candidate = trimmed.slice(0, 10);
+      const ms = Date.parse(`${candidate}T00:00:00Z`);
+      if (Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === candidate) {
+        return candidate;
+      }
+    }
   }
   return fallback;
 }
@@ -309,30 +328,30 @@ function asCompletedStages(
   fallback: Record<string, StageCompletionRecord> = {},
   nowIso: string = new Date().toISOString()
 ): Record<string, StageCompletionRecord> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isPlainObject(value)) {
     return { ...fallback };
   }
   const result: Record<string, StageCompletionRecord> = {};
-  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, raw] of Object.entries(value)) {
     const cleanKey = key.trim();
-    if (!cleanKey || !raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-    const entry = raw as Record<string, unknown>;
-    const track = asTrackKey(entry.track, 'jlpt');
+    if (!cleanKey || RESERVED_OBJECT_KEYS.has(cleanKey) || !isPlainObject(raw)) continue;
+    const track = asTrackKey(raw.track, 'jlpt');
     const stageId =
-      typeof entry.stageId === 'string' && entry.stageId.trim()
-        ? entry.stageId.trim()
+      typeof raw.stageId === 'string' && raw.stageId.trim()
+        ? raw.stageId.trim()
         : cleanKey;
+    if (RESERVED_OBJECT_KEYS.has(stageId)) continue;
     const level = normalizeTrackLevel(
       track,
-      typeof entry.level === 'string' ? entry.level : undefined
+      typeof raw.level === 'string' ? raw.level : undefined
     );
-    const stars = Math.min(3, Math.max(0, asNonNegativeInt(entry.stars, 0)));
-    const bestAccuracy = Math.min(100, Math.max(0, asNonNegativeInt(entry.bestAccuracy, 0)));
-    const attempts = Math.max(1, asNonNegativeInt(entry.attempts, 1));
-    const xpEarned = asNonNegativeInt(entry.xpEarned, 0);
+    const stars = Math.min(3, Math.max(0, asNonNegativeInt(raw.stars, 0)));
+    const bestAccuracy = Math.min(100, Math.max(0, asNonNegativeInt(raw.bestAccuracy, 0)));
+    const attempts = Math.max(1, asNonNegativeInt(raw.attempts, 1));
+    const xpEarned = asNonNegativeInt(raw.xpEarned, 0);
     const completedAt =
-      typeof entry.completedAt === 'string' && entry.completedAt.trim()
-        ? entry.completedAt.trim()
+      typeof raw.completedAt === 'string' && raw.completedAt.trim()
+        ? raw.completedAt.trim()
         : nowIso;
     result[stageId] = {
       stageId,
@@ -346,6 +365,68 @@ function asCompletedStages(
     };
   }
   return result;
+}
+
+function asGrammarProgress(
+  value: unknown,
+  fallback: Record<string, GrammarProgressEntry> = {}
+): Record<string, GrammarProgressEntry> {
+  if (!isPlainObject(value)) {
+    return { ...fallback };
+  }
+  const result: Record<string, GrammarProgressEntry> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!key || RESERVED_OBJECT_KEYS.has(key) || !isPlainObject(raw)) continue;
+    result[key] = raw as unknown as GrammarProgressEntry;
+  }
+  return result;
+}
+
+interface GamificationDefaults {
+  completedStages: Record<string, StageCompletionRecord>;
+  xpToday: number;
+  dailyXpGoal: number;
+  lastStreakDate: string | null;
+  longestStreak: number;
+  streakFreezes: number;
+}
+
+function normalizeGamificationFields(
+  primary: Record<string, unknown>,
+  nested: Record<string, unknown> | undefined,
+  defaults: GamificationDefaults,
+  streakDays: number,
+  nowIso: string = new Date().toISOString()
+): GamificationDefaults {
+  const completedStages = asCompletedStages(
+    primary.completedStages ?? nested?.completedStages,
+    defaults.completedStages,
+    nowIso
+  );
+  const xpToday = asNonNegativeInt(primary.xpToday ?? nested?.xpToday, defaults.xpToday);
+  const dailyXpGoal = Math.min(
+    500,
+    Math.max(10, asNonNegativeInt(primary.dailyXpGoal ?? nested?.dailyXpGoal, defaults.dailyXpGoal || 50))
+  );
+  const rawLastStreakDate =
+    primary.lastStreakDate !== undefined ? primary.lastStreakDate : nested?.lastStreakDate;
+  const lastStreakDate = asNullableDateIso(rawLastStreakDate, defaults.lastStreakDate);
+  const longestStreak = Math.max(
+    streakDays,
+    asNonNegativeInt(primary.longestStreak ?? nested?.longestStreak, defaults.longestStreak)
+  );
+  const streakFreezes = Math.min(
+    10,
+    asNonNegativeInt(primary.streakFreezes ?? nested?.streakFreezes, defaults.streakFreezes)
+  );
+  return {
+    completedStages,
+    xpToday,
+    dailyXpGoal,
+    lastStreakDate,
+    longestStreak,
+    streakFreezes,
+  };
 }
 
 export function buildSeedCurriculum(nowIso: string = new Date().toISOString()): CurriculumBundle {
@@ -490,28 +571,14 @@ export function normalizeBackupPayload(
   const dailyGoalMinutes = Math.min(240, Math.max(5, rawGoal));
   const streakDays = asNonNegativeInt(input.streakDays ?? nested?.streakDays, base.streakDays);
 
-  const completedStages = asCompletedStages(
-    input.completedStages ?? nested?.completedStages,
-    base.completedStages,
-    nowIso
-  );
-  const xpToday = asNonNegativeInt(input.xpToday ?? nested?.xpToday, base.xpToday);
-  const rawDailyXpGoal = asNonNegativeInt(
-    input.dailyXpGoal ?? nested?.dailyXpGoal,
-    base.dailyXpGoal || 50
-  );
-  const dailyXpGoal = Math.min(500, Math.max(10, rawDailyXpGoal));
-  const rawLastStreakDate =
-    input.lastStreakDate !== undefined ? input.lastStreakDate : nested?.lastStreakDate;
-  const lastStreakDate = asNullableDateIso(rawLastStreakDate, base.lastStreakDate);
-  const longestStreak = Math.max(
-    streakDays,
-    asNonNegativeInt(input.longestStreak ?? nested?.longestStreak, base.longestStreak)
-  );
-  const streakFreezes = Math.min(
-    10,
-    asNonNegativeInt(input.streakFreezes ?? nested?.streakFreezes, base.streakFreezes)
-  );
+  const {
+    completedStages,
+    xpToday,
+    dailyXpGoal,
+    lastStreakDate,
+    longestStreak,
+    streakFreezes,
+  } = normalizeGamificationFields(input, nested, base, streakDays, nowIso);
 
   const isFreshStart =
     typeof input.isFreshStart === 'boolean'
@@ -551,12 +618,7 @@ export function normalizeBackupPayload(
         ? nested.furiganaOn
         : base.furiganaOn;
 
-  const grammarProgress =
-    input.grammarProgress &&
-    typeof input.grammarProgress === 'object' &&
-    !Array.isArray(input.grammarProgress)
-      ? (input.grammarProgress as Record<string, GrammarProgressEntry>)
-      : base.grammarProgress;
+  const grammarProgress = asGrammarProgress(input.grammarProgress, base.grammarProgress);
 
   const customQuizzes =
     input.customQuizzes && typeof input.customQuizzes === 'object' && !Array.isArray(input.customQuizzes)
@@ -680,47 +742,30 @@ function stripProfileDoc(doc: ProfileDoc): ProgressBackupPayload {
     rest.currentLevelByTrack ?? rest.profile?.currentLevelByTrack
   );
   const streakDays = asNonNegativeInt(rest.streakDays ?? rest.profile?.streakDays, 0);
-  const completedStages = asCompletedStages(
-    rest.completedStages ?? rest.profile?.completedStages,
-    {}
-  );
-  const xpToday = asNonNegativeInt(rest.xpToday ?? rest.profile?.xpToday, 0);
-  const dailyXpGoal = Math.min(
-    500,
-    Math.max(10, asNonNegativeInt(rest.dailyXpGoal ?? rest.profile?.dailyXpGoal, 50))
-  );
-  const lastStreakDate = asNullableDateIso(
-    rest.lastStreakDate !== undefined ? rest.lastStreakDate : rest.profile?.lastStreakDate,
-    null
-  );
-  const longestStreak = Math.max(
+  const gamification = normalizeGamificationFields(
+    rest as unknown as Record<string, unknown>,
+    rest.profile as unknown as Record<string, unknown> | undefined,
+    {
+      completedStages: {},
+      xpToday: 0,
+      dailyXpGoal: 50,
+      lastStreakDate: null,
+      longestStreak: streakDays,
+      streakFreezes: 2,
+    },
     streakDays,
-    asNonNegativeInt(rest.longestStreak ?? rest.profile?.longestStreak, streakDays)
-  );
-  const streakFreezes = Math.min(
-    10,
-    asNonNegativeInt(rest.streakFreezes ?? rest.profile?.streakFreezes, 2)
+    typeof rest.updatedAt === 'string' ? rest.updatedAt : undefined
   );
   return {
     ...rest,
     currentLevelByTrack,
-    completedStages,
-    xpToday,
-    dailyXpGoal,
-    lastStreakDate,
-    longestStreak,
-    streakFreezes,
+    ...gamification,
     ...(rest.profile
       ? {
           profile: {
             ...rest.profile,
             currentLevelByTrack,
-            completedStages,
-            xpToday,
-            dailyXpGoal,
-            lastStreakDate,
-            longestStreak,
-            streakFreezes,
+            ...gamification,
           },
         }
       : {}),
@@ -992,11 +1037,14 @@ export function mergeProfileBackups(
   existing: ProgressBackupPayload,
   incoming: ProgressBackupPayload
 ): ProgressBackupPayload {
-  const completedStages: Record<string, StageCompletionRecord> = {
-    ...(existing.completedStages || {}),
-  };
+  const completedStages: Record<string, StageCompletionRecord> = {};
+  for (const [stageId, entry] of Object.entries(existing.completedStages || {})) {
+    if (!stageId || RESERVED_OBJECT_KEYS.has(stageId) || !isPlainObject(entry)) continue;
+    completedStages[stageId] = entry as StageCompletionRecord;
+  }
   for (const [stageId, inc] of Object.entries(incoming.completedStages || {})) {
-    const prev = completedStages[stageId];
+    if (!stageId || RESERVED_OBJECT_KEYS.has(stageId) || !isPlainObject(inc)) continue;
+    const prev = Object.hasOwn(completedStages, stageId) ? completedStages[stageId] : undefined;
     completedStages[stageId] = prev
       ? {
           ...prev,
@@ -1007,20 +1055,23 @@ export function mergeProfileBackups(
           xpEarned: Math.max(prev.xpEarned, inc.xpEarned),
           completedAt: pickNewerIso(prev.completedAt, inc.completedAt),
         }
-      : inc;
+      : (inc as StageCompletionRecord);
   }
 
-  const grammarProgress: Record<string, GrammarProgressEntry> = {
-    ...(existing.grammarProgress || {}),
-  };
+  const grammarProgress: Record<string, GrammarProgressEntry> = {};
+  for (const [grammarId, entry] of Object.entries(existing.grammarProgress || {})) {
+    if (!grammarId || RESERVED_OBJECT_KEYS.has(grammarId) || !isPlainObject(entry)) continue;
+    grammarProgress[grammarId] = entry as GrammarProgressEntry;
+  }
   for (const [grammarId, inc] of Object.entries(incoming.grammarProgress || {})) {
-    const prev = grammarProgress[grammarId];
+    if (!grammarId || RESERVED_OBJECT_KEYS.has(grammarId) || !isPlainObject(inc)) continue;
+    const prev = Object.hasOwn(grammarProgress, grammarId) ? grammarProgress[grammarId] : undefined;
     if (!prev) {
-      grammarProgress[grammarId] = inc;
+      grammarProgress[grammarId] = inc as GrammarProgressEntry;
       continue;
     }
-    const prevMs = Date.parse(prev.lastReviewedAt || '');
-    const incMs = Date.parse(inc.lastReviewedAt || '');
+    const prevMs = Date.parse(typeof prev.lastReviewedAt === 'string' ? prev.lastReviewedAt : '');
+    const incMs = Date.parse(typeof inc.lastReviewedAt === 'string' ? inc.lastReviewedAt : '');
     const prevValid = Number.isFinite(prevMs);
     const incValid = Number.isFinite(incMs);
     let pickIncoming: boolean;
@@ -1031,31 +1082,134 @@ export function mergeProfileBackups(
     } else {
       pickIncoming = (inc.reviewsCount ?? 0) >= (prev.reviewsCount ?? 0);
     }
-    grammarProgress[grammarId] = pickIncoming ? inc : prev;
+    grammarProgress[grammarId] = pickIncoming ? (inc as GrammarProgressEntry) : prev;
   }
 
+  const isFreshStart = Boolean(existing.isFreshStart && incoming.isFreshStart);
+  const existingDate = existing.lastStreakDate || '';
+  const incomingDate = incoming.lastStreakDate || '';
+  let lastStreakDate: string | null;
+  let streakDays: number;
+  let xpToday: number;
+  let streakFreezes: number;
+  if (existingDate > incomingDate) {
+    lastStreakDate = existing.lastStreakDate;
+    streakDays = existing.streakDays;
+    xpToday = existing.xpToday;
+    streakFreezes = existing.streakFreezes;
+  } else if (incomingDate > existingDate) {
+    lastStreakDate = incoming.lastStreakDate;
+    streakDays = incoming.streakDays;
+    xpToday = incoming.xpToday;
+    streakFreezes = incoming.streakFreezes;
+  } else {
+    lastStreakDate = incoming.lastStreakDate ?? existing.lastStreakDate;
+    streakDays = Math.max(existing.streakDays, incoming.streakDays);
+    xpToday = Math.max(existing.xpToday, incoming.xpToday);
+    streakFreezes = Math.min(existing.streakFreezes, incoming.streakFreezes);
+  }
+
+  const currentLevelByTrack: Record<TrackKey, string> = {
+    jlpt: DEFAULT_LEVEL_BY_TRACK.jlpt,
+    toeic: DEFAULT_LEVEL_BY_TRACK.toeic,
+    hsk: DEFAULT_LEVEL_BY_TRACK.hsk,
+    topik: DEFAULT_LEVEL_BY_TRACK.topik,
+  };
+  for (const track of VALID_TRACKS) {
+    const existingLevel = normalizeTrackLevel(track, existing.currentLevelByTrack?.[track]);
+    const incomingLevel = normalizeTrackLevel(track, incoming.currentLevelByTrack?.[track]);
+    currentLevelByTrack[track] =
+      getLevelIndex(track, incomingLevel) >= getLevelIndex(track, existingLevel)
+        ? incomingLevel
+        : existingLevel;
+  }
+
+  const savedGrammarIds = Array.from(
+    new Set([...(existing.savedGrammarIds || []), ...(incoming.savedGrammarIds || [])])
+  );
+  const customFlashcards = mergeById(existing.customFlashcards, incoming.customFlashcards);
+  const studyHistory = mergeById(existing.studyHistory, incoming.studyHistory);
+
+  const checkinsByDate = new Map<string, DailyCheckinRecord>();
+  for (const item of [...(existing.dailyCheckins || []), ...(incoming.dailyCheckins || [])]) {
+    if (!isPlainObject(item) || typeof item.dateIso !== 'string' || !item.dateIso.trim()) continue;
+    const prev = checkinsByDate.get(item.dateIso);
+    const minutes = asNonNegativeInt(item.completedMinutes, 0);
+    const reviews = asNonNegativeInt(item.reviewsCount, 0);
+    checkinsByDate.set(item.dateIso, {
+      dateIso: item.dateIso,
+      completedMinutes: prev ? Math.max(prev.completedMinutes, minutes) : minutes,
+      reviewsCount: prev ? Math.max(prev.reviewsCount, reviews) : reviews,
+    });
+  }
+  const dailyCheckins = Array.from(checkinsByDate.values()).sort((a, b) =>
+    b.dateIso.localeCompare(a.dateIso)
+  );
+
   const xpEarned = Math.max(existing.xpEarned, incoming.xpEarned);
-  const longestStreak = Math.max(existing.longestStreak, incoming.longestStreak);
+  const longestStreak = Math.max(existing.longestStreak, incoming.longestStreak, streakDays);
 
   return {
     ...incoming,
+    isFreshStart,
+    currentLevelByTrack,
+    savedGrammarIds,
+    customFlashcards,
+    studyHistory,
+    dailyCheckins,
     completedStages,
     grammarProgress,
     xpEarned,
+    streakDays,
+    xpToday,
+    lastStreakDate,
     longestStreak,
+    streakFreezes,
     profile: {
       ...incoming.profile,
+      isFreshStart,
+      currentLevelByTrack,
       completedStages,
       xpEarned,
+      streakDays,
+      xpToday,
+      lastStreakDate,
       longestStreak,
+      streakFreezes,
     },
   };
 }
 
-function isEmptyRecord(value: unknown): boolean {
+function mergeById<T extends { id?: unknown }>(
+  existingList: T[] | undefined,
+  incomingList: T[] | undefined
+): T[] {
+  const seen = new Set<string>();
+  const merged: T[] = [];
+  for (const item of [...(incomingList || []), ...(existingList || [])]) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || !item.id.trim()) continue;
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    merged.push(item as T);
+  }
+  return merged;
+}
+
+function hasProfileProgress(p: ProgressBackupPayload): boolean {
   return (
-    value === undefined ||
-    (value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0)
+    !p.isFreshStart ||
+    p.xpEarned > 0 ||
+    p.streakDays > 0 ||
+    p.longestStreak > 0 ||
+    p.xpToday > 0 ||
+    p.lastStreakDate !== null ||
+    p.reviewsCompletedToday > 0 ||
+    Object.keys(p.completedStages || {}).length > 0 ||
+    Object.keys(p.grammarProgress || {}).length > 0 ||
+    (p.studyHistory?.length ?? 0) > 0 ||
+    (p.quizAttempts?.length ?? 0) > 0 ||
+    (p.listeningProgress?.length ?? 0) > 0 ||
+    (p.dailyCheckins?.length ?? 0) > 0
   );
 }
 
@@ -1066,25 +1220,46 @@ export function resolveUpsertProfileBackup(
   options?: { replace?: boolean },
   nowIso?: string
 ): ProgressBackupPayload {
-  const saved = normalizeBackupPayload(profileId, body, existing, nowIso);
-  const isExplicitReset =
-    body.isFreshStart === true &&
-    asNonNegativeInt(body.xpEarned, -1) === 0 &&
-    isEmptyRecord(body.completedStages) &&
-    isEmptyRecord(body.grammarProgress) &&
-    (body.studyHistory === undefined || (Array.isArray(body.studyHistory) && body.studyHistory.length === 0));
-  const existingHasData = Boolean(
-    existing &&
-      (!existing.isFreshStart ||
-        existing.xpEarned > 0 ||
-        Object.keys(existing.completedStages || {}).length > 0 ||
-        Object.keys(existing.grammarProgress || {}).length > 0)
-  );
-  if (existing && !options?.replace && !isExplicitReset && existingHasData) {
+  const replace = options?.replace === true;
+  const saved = normalizeBackupPayload(profileId, body, replace ? null : existing, nowIso);
+  if (replace) {
+    if (existing?.profile?.createdAt) {
+      return {
+        ...saved,
+        profile: {
+          ...saved.profile,
+          createdAt: existing.profile.createdAt,
+        },
+      };
+    }
+    return saved;
+  }
+  if (!existing) {
+    return saved;
+  }
+  if (hasProfileProgress(existing)) {
+    const incomingOnly = normalizeBackupPayload(profileId, body, null, saved.updatedAt);
+    if (!hasProfileProgress(incomingOnly)) {
+      return {
+        ...existing,
+        updatedAt: saved.updatedAt,
+        ...(existing.profile
+          ? { profile: { ...existing.profile, updatedAt: saved.updatedAt } }
+          : {}),
+      };
+    }
     return mergeProfileBackups(existing, saved);
   }
   return saved;
 }
+
+function isDuplicateKeyError(err: unknown): boolean {
+  return Boolean(
+    err && typeof err === 'object' && 'code' in err && (err as { code?: unknown }).code === 11000
+  );
+}
+
+const MAX_UPSERT_ATTEMPTS = 4; // initial attempt + up to 3 retries
 
 export async function upsertProfileBackup(
   rawProfileId: string | null | undefined,
@@ -1098,22 +1273,51 @@ export async function upsertProfileBackup(
   }
 
   const profileId = normalizeProfileId(rawProfileId);
-  const existingDoc = await col.findOne({ _id: profileId });
-  const existing = existingDoc ? stripProfileDoc(existingDoc) : null;
-  const saved = resolveUpsertProfileBackup(profileId, body, existing, options);
+  for (let attempt = 0; attempt < MAX_UPSERT_ATTEMPTS; attempt += 1) {
+    const existingDoc = await col.findOne({ _id: profileId });
+    const existing = existingDoc ? stripProfileDoc(existingDoc) : null;
+    let nowMs = Date.now();
+    if (existingDoc) {
+      const updatedMs = Date.parse(existingDoc.updatedAt);
+      const createdMs = Date.parse(existingDoc.profile?.createdAt || '');
+      const prevMs = Math.max(
+        Number.isFinite(updatedMs) ? updatedMs : -Infinity,
+        Number.isFinite(createdMs) ? createdMs : -Infinity
+      );
+      if (Number.isFinite(prevMs) && nowMs <= prevMs) {
+        nowMs = prevMs + 1;
+      }
+    }
+    const nowIso = new Date(nowMs).toISOString();
+    const saved = resolveUpsertProfileBackup(profileId, body, existing, options, nowIso);
 
-  await col.updateOne(
-    { _id: profileId },
-    {
-      $set: {
-        profileId,
-        ...saved,
-      },
-    },
-    { upsert: true }
-  );
+    if (existingDoc) {
+      const result = await col.updateOne(
+        { _id: profileId, updatedAt: existingDoc.updatedAt },
+        {
+          $set: {
+            profileId,
+            ...saved,
+          },
+        },
+        { upsert: false }
+      );
+      if (result.matchedCount === 1) {
+        return saved;
+      }
+    } else {
+      try {
+        await col.insertOne({ _id: profileId, profileId, ...saved });
+        return saved;
+      } catch (err) {
+        if (!isDuplicateKeyError(err)) {
+          throw err;
+        }
+      }
+    }
+  }
 
-  return saved;
+  throw new ProfileConflictError('Profile was updated concurrently. Please retry syncing.');
 }
 
 export async function getCurriculumBundle(): Promise<CurriculumBundle> {

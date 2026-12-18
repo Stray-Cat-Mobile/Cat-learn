@@ -18,7 +18,7 @@ import {
   joinWordBankTokens,
   STAGE_DEFAULT_HEARTS,
 } from '../utils/gamificationEngine';
-import { speakUtterance } from '../utils/speech';
+import { speakUtterance, stopActiveAudio } from '../utils/speech';
 
 const KIND_META: Record<
   StageExercise['kind'],
@@ -135,22 +135,42 @@ export function StagePracticeView() {
 
   const [feedback, setFeedback] = useState<{
     status: 'idle' | 'correct' | 'wrong';
-    userAnswer: string;
-  }>({ status: 'idle', userAnswer: '' });
+    comboBonusAwarded?: boolean;
+  }>({ status: 'idle' });
   const [outOfHeartsOpen, setOutOfHeartsOpen] = useState(false);
   const [completionOutcome, setCompletionOutcome] = useState<StageCompletionOutcome | null>(null);
 
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const initialFirstClearRef = useRef<boolean>(
-    !(resolvedStageId && (completedStages[resolvedStageId]?.stars ?? 0) >= 1)
-  );
+  const feedbackOpenRef = useRef(false);
+  const audioPulseTimerRef = useRef<number | null>(null);
   const lastSessionKeyRef = useRef<string>(`${resolvedStageId ?? ''}:${attemptKey}`);
+
+  const clearAudioPulse = useCallback(() => {
+    if (audioPulseTimerRef.current !== null) {
+      window.clearTimeout(audioPulseTimerRef.current);
+      audioPulseTimerRef.current = null;
+    }
+    setAudioPulse(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (audioPulseTimerRef.current !== null) {
+        window.clearTimeout(audioPulseTimerRef.current);
+        audioPulseTimerRef.current = null;
+      }
+      stopActiveAudio();
+    };
+  }, []);
 
   // Reset stage runner strictly when resolvedStageId or attemptKey changes
   useEffect(() => {
     const sessionKey = `${resolvedStageId ?? ''}:${attemptKey}`;
     if (lastSessionKeyRef.current === sessionKey) return;
     lastSessionKeyRef.current = sessionKey;
+
+    stopActiveAudio();
+    clearAudioPulse();
+    feedbackOpenRef.current = false;
 
     const entries = buildInitialEntries(resolvedStageId);
     setQueue(entries);
@@ -167,13 +187,10 @@ export function StagePracticeView() {
     setSelectedTokenIndices([]);
     setTypedAnswer('');
     setShowHint(false);
-    setFeedback({ status: 'idle', userAnswer: '' });
+    setFeedback({ status: 'idle' });
     setOutOfHeartsOpen(false);
     setCompletionOutcome(null);
-    initialFirstClearRef.current = !(
-      resolvedStageId && (completedStagesRef.current[resolvedStageId]?.stars ?? 0) >= 1
-    );
-  }, [resolvedStageId, attemptKey]);
+  }, [resolvedStageId, attemptKey, clearAudioPulse]);
 
   const currentEntry = queue[cursor] ?? null;
   const currentExercise = currentEntry?.exercise ?? null;
@@ -183,19 +200,13 @@ export function StagePracticeView() {
     Math.round((completedUniqueIds.length / initialTotal) * 100)
   );
 
-  // Auto-play audio for listen-match and auto-focus input for type-answer
+  // Auto-play audio for listen-match
   useEffect(() => {
     if (!currentExercise || completionOutcome || outOfHeartsOpen) return;
     if (currentExercise.kind === 'listen-match' && currentExercise.targetSpeech) {
       const t = window.setTimeout(() => {
         speakUtterance(currentExercise.targetSpeech!, currentExercise.langCode, voicePreset);
       }, 220);
-      return () => window.clearTimeout(t);
-    }
-    if (currentExercise.kind === 'type-answer') {
-      const t = window.setTimeout(() => {
-        inputRef.current?.focus();
-      }, 150);
       return () => window.clearTimeout(t);
     }
     return undefined;
@@ -205,9 +216,15 @@ export function StagePracticeView() {
     (text: string | undefined, langCode: string, slow: boolean = false) => {
       if (!text) return;
       haptic('light');
+      if (audioPulseTimerRef.current !== null) {
+        window.clearTimeout(audioPulseTimerRef.current);
+      }
       setAudioPulse(slow ? 'slow' : 'normal');
       speakUtterance(text, langCode, voicePreset, slow ? 0.75 : undefined);
-      window.setTimeout(() => setAudioPulse(null), 550);
+      audioPulseTimerRef.current = window.setTimeout(() => {
+        audioPulseTimerRef.current = null;
+        setAudioPulse(null);
+      }, 550);
     },
     [haptic, voicePreset]
   );
@@ -238,7 +255,7 @@ export function StagePracticeView() {
   }, [currentExercise, feedback.status, selectedOption, selectedTokenIndices.length, typedAnswer]);
 
   const handleCheck = useCallback(() => {
-    if (!currentExercise || feedback.status !== 'idle') return;
+    if (!currentExercise || feedbackOpenRef.current || feedback.status !== 'idle') return;
 
     let answer = '';
     if (
@@ -258,6 +275,7 @@ export function StagePracticeView() {
       return;
     }
 
+    feedbackOpenRef.current = true;
     const ok = checkStageExerciseAnswer(currentExercise, answer);
     setTotalAttempts((n) => n + 1);
     setExerciseSummary((prev) => [
@@ -268,15 +286,19 @@ export function StagePracticeView() {
     if (ok) {
       haptic('success');
       setCorrectAttempts((n) => n + 1);
-      setCombo((prev) => {
-        const next = prev + 1;
-        setMaxCombo((m) => Math.max(m, next));
-        return next;
-      });
+      const nextCombo = combo + 1;
+      const raisedMaxCombo = nextCombo > maxCombo;
+      setCombo(nextCombo);
+      if (raisedMaxCombo) {
+        setMaxCombo(nextCombo);
+      }
       setCompletedUniqueIds((prev) =>
         prev.includes(currentExercise.id) ? prev : [...prev, currentExercise.id]
       );
-      setFeedback({ status: 'correct', userAnswer: answer });
+      setFeedback({
+        status: 'correct',
+        comboBonusAwarded: raisedMaxCombo && nextCombo >= 2 && nextCombo <= 11,
+      });
     } else {
       haptic('error');
       setCombo(0);
@@ -293,15 +315,17 @@ export function StagePracticeView() {
           },
         ]);
       }
-      setFeedback({ status: 'wrong', userAnswer: answer });
+      setFeedback({ status: 'wrong' });
     }
   }, [
     builtSentence,
+    combo,
     currentExercise,
     feedback.status,
     haptic,
     hearts,
     initialTotal,
+    maxCombo,
     queue.length,
     selectedOption,
     typedAnswer,
@@ -310,35 +334,39 @@ export function StagePracticeView() {
   const finishStage = useCallback(
     (finalHearts: number, finalCorrect: number, finalTotal: number, finalMaxCombo: number, summary: StageExerciseSummary[]) => {
       if (!stage) return;
+      const isFirstClear = (completedStagesRef.current[stage.id]?.stars ?? 0) < 1;
       const reward = calculateStageReward({
         baseXp: stage.baseXp,
         correctCount: finalCorrect,
         totalCount: Math.max(1, finalTotal),
         maxCombo: finalMaxCombo,
         heartsLeft: finalHearts,
-        isFirstClear: initialFirstClearRef.current,
+        isFirstClear,
         isBoss: stage.isBoss,
       });
       const outcome = completeStagePractice(stage, reward, summary);
       setCompletionOutcome(outcome);
-      haptic(reward.passed ? 'success' : 'warning');
+      haptic(outcome.reward.passed ? 'success' : 'warning');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
     [completeStagePractice, haptic, stage]
   );
 
   const handleContinue = useCallback(() => {
-    if (feedback.status === 'idle') return;
+    if (!feedbackOpenRef.current || feedback.status === 'idle') return;
+    feedbackOpenRef.current = false;
+    stopActiveAudio();
+    clearAudioPulse();
 
     if (hearts <= 0) {
-      setFeedback({ status: 'idle', userAnswer: '' });
+      setFeedback({ status: 'idle' });
       setOutOfHeartsOpen(true);
       return;
     }
 
     const nextCursor = cursor + 1;
     if (nextCursor >= queue.length) {
-      setFeedback({ status: 'idle', userAnswer: '' });
+      setFeedback({ status: 'idle' });
       finishStage(hearts, correctAttempts, totalAttempts, maxCombo, exerciseSummary);
       return;
     }
@@ -349,8 +377,9 @@ export function StagePracticeView() {
     setSelectedTokenIndices([]);
     setTypedAnswer('');
     setShowHint(false);
-    setFeedback({ status: 'idle', userAnswer: '' });
+    setFeedback({ status: 'idle' });
   }, [
+    clearAudioPulse,
     correctAttempts,
     cursor,
     exerciseSummary,
@@ -368,11 +397,15 @@ export function StagePracticeView() {
     if (completionOutcome || outOfHeartsOpen || !currentExercise) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      if (e.isComposing || e.keyCode === 229 || e.repeat || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+      const target = e.target instanceof Element ? e.target : null;
       const isInputFocused =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
+        target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
 
       if (e.key === 'Enter') {
+        if (target?.closest('button, a, [role="button"]')) return;
         if (feedback.status !== 'idle') {
           e.preventDefault();
           handleContinue();
@@ -430,8 +463,22 @@ export function StagePracticeView() {
   }, [completionOutcome, curriculum.grammarPoints, stage]);
 
   const handleRetryStage = () => {
+    stopActiveAudio();
+    clearAudioPulse();
     haptic('medium');
     setAttemptKey((k) => k + 1);
+  };
+
+  const handleExit = () => {
+    stopActiveAudio();
+    clearAudioPulse();
+    goBack();
+  };
+
+  const handleExitToRoadmap = () => {
+    stopActiveAudio();
+    clearAudioPulse();
+    navigate('roadmap');
   };
 
   if (!stage || initialExerciseCount === 0) {
@@ -469,7 +516,7 @@ export function StagePracticeView() {
 
   // ===== END-OF-STAGE CELEBRATION SCREEN =====
   if (completionOutcome) {
-    const { reward, streakUpdate, promotedLevel, isFirstClear } = completionOutcome;
+    const { reward, streakUpdate, promotedLevel } = completionOutcome;
     const safeGoal = Math.max(10, dailyXpGoal);
     const dailyPct = Math.min(100, Math.round((xpToday / safeGoal) * 100));
     const dailyGoalMet = xpToday >= safeGoal;
@@ -669,7 +716,7 @@ export function StagePracticeView() {
                     </dd>
                   </div>
                 )}
-                {reward.firstClearBonus > 0 && isFirstClear && (
+                {reward.firstClearBonus > 0 && (
                   <div className="flex items-center justify-between">
                     <dt className="text-ink-2">First-Clear Bonus</dt>
                     <dd className="font-label text-label-md text-primary tabular-nums">
@@ -737,13 +784,13 @@ export function StagePracticeView() {
               </button>
             ) : null}
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className={`grid gap-2.5 ${reward.passed ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <button
                 type="button"
-                onClick={() => navigate('roadmap')}
+                onClick={handleExitToRoadmap}
                 className={`py-3 px-4 rounded-2xl font-label text-label-md flex items-center justify-center gap-1.5 cursor-pointer ios-press ${
                   reward.passed && !nextStageAfterClear
-                    ? 'col-span-2 bg-primary text-on-primary border-b-4 border-inverse'
+                    ? 'bg-primary text-on-primary border-b-4 border-inverse'
                     : 'bg-surface border-2 border-b-4 border-line text-ink hover:border-primary'
                 }`}
               >
@@ -753,7 +800,7 @@ export function StagePracticeView() {
                 <span>Về lộ trình · Roadmap</span>
               </button>
 
-              {(reward.passed && nextStageAfterClear) || !reward.passed ? (
+              {reward.passed ? (
                 <button
                   type="button"
                   onClick={handleRetryStage}
@@ -783,7 +830,7 @@ export function StagePracticeView() {
         <div className="max-w-2xl mx-auto flex items-center gap-3">
           <button
             type="button"
-            onClick={goBack}
+            onClick={handleExit}
             aria-label="Exit Stage Practice"
             className="w-10 h-10 rounded-full bg-surface border border-line text-ink hover:bg-surface-2 flex items-center justify-center shrink-0 cursor-pointer ios-press"
           >
@@ -1308,9 +1355,9 @@ export function StagePracticeView() {
                     )}
 
                     <input
-                      ref={inputRef}
                       id="stage-type-input"
                       type="text"
+                      autoFocus
                       value={typedAnswer}
                       disabled={feedback.status !== 'idle'}
                       onChange={(e) => setTypedAnswer(e.target.value)}
@@ -1354,7 +1401,7 @@ export function StagePracticeView() {
           <motion.div
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
-            exit={{ y: '100%' }}
+            exit={{ y: '100%', pointerEvents: 'none' }}
             transition={{ type: 'spring', stiffness: 420, damping: 36 }}
             role="status"
             aria-live="polite"
@@ -1390,7 +1437,7 @@ export function StagePracticeView() {
                       </span>
                       {feedback.status === 'correct' && combo >= 2 && (
                         <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-200 font-label text-label-sm">
-                          🔥 {combo}x Combo (+3 XP)
+                          🔥 {combo}x Combo{feedback.comboBonusAwarded ? ' (+3 XP)' : ''}
                         </span>
                       )}
                       {feedback.status === 'wrong' && (
@@ -1452,7 +1499,7 @@ export function StagePracticeView() {
       {/* Out of Hearts Modal */}
       <IosSheet
         open={outOfHeartsOpen}
-        onClose={() => navigate('roadmap')}
+        onClose={handleExitToRoadmap}
         title="Hết tim rồi! · Out of Hearts"
         subtitle={`${stage.title} · 0/${STAGE_DEFAULT_HEARTS} ❤️ remaining`}
       >
@@ -1476,7 +1523,7 @@ export function StagePracticeView() {
 
           <button
             type="button"
-            onClick={() => navigate('roadmap')}
+            onClick={handleExitToRoadmap}
             className="w-full py-3 rounded-2xl bg-surface-2 border border-line text-ink font-label text-label-md hover:border-primary cursor-pointer ios-press"
           >
             Back to Roadmap

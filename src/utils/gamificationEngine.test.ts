@@ -103,6 +103,18 @@ test('stage generation covers all 4 tracks, all levels, and valid exercises', ()
           assert.ok(ex.correctAnswer.trim().length > 0);
           assert.ok(ex.explanation.trim().length > 0);
           assert.ok(checkStageExerciseAnswer(ex, ex.correctAnswer));
+          assert.ok(
+            stage.grammarIds.includes(ex.grammarId),
+            `${ex.id} grammarId must belong to ${stage.id}`
+          );
+
+          if (ex.kind === 'fill-blank') {
+            assert.ok(
+              (ex.sentenceBefore || '').trim().length > 0 ||
+                (ex.sentenceAfter || '').trim().length > 0,
+              `${ex.id} fill-blank must have non-empty sentenceBefore or sentenceAfter`
+            );
+          }
 
           if (ex.kind === 'meaning-choice' || ex.kind === 'fill-blank' || ex.kind === 'listen-match') {
             assert.ok(Array.isArray(ex.options), `${ex.id} must have options`);
@@ -149,8 +161,119 @@ test('stage generation covers all 4 tracks, all levels, and valid exercises', ()
   }
 
   assert.ok(totalStages >= 70);
+
+  for (const stageId of ['stage-jlpt-kakatte', 'stage-jlpt-kkonai', 'stage-jlpt-kuseni']) {
+    const stage = findStageById(stageId, GRAMMAR_POINTS);
+    assert.ok(stage, `${stageId} must exist`);
+    const fillBlank = buildExercisesForStage(stage, TEST_CURRICULUM).find(
+      (e) => e.kind === 'fill-blank'
+    );
+    assert.ok(fillBlank, `${stageId} must have a fill-blank exercise`);
+    assert.notEqual(fillBlank.correctAnswer.trim(), 'は', `${stageId} must not get the N5 は quiz`);
+  }
+
   const foundBoss = findStageById('stage-boss-jlpt-n5', GRAMMAR_POINTS);
   assert.ok(foundBoss && foundBoss.isBoss && foundBoss.level === 'JLPT N5');
+  const n5BossEx5 = buildExercisesForStage(foundBoss, TEST_CURRICULUM).find(
+    (e) => e.id === 'stage-boss-jlpt-n5-ex-5'
+  );
+  assert.equal(n5BossEx5?.grammarId, 'jlpt-n5-teiru');
+  assert.equal(n5BossEx5?.correctAnswer, 'ている');
+
+  const hsk1Boss = findStageById('stage-boss-hsk-1', GRAMMAR_POINTS);
+  assert.ok(hsk1Boss && hsk1Boss.isBoss);
+  const hsk1BossEx5 = buildExercisesForStage(hsk1Boss, TEST_CURRICULUM).find(
+    (e) => e.id === 'stage-boss-hsk-1-ex-5'
+  );
+  assert.equal(hsk1BossEx5?.grammarId, 'hsk-1-ma');
+  assert.equal(hsk1BossEx5?.correctAnswer, '吗');
+
+  const n3Boss = findStageById('stage-boss-jlpt-n3', GRAMMAR_POINTS);
+  assert.ok(n3Boss && n3Boss.isBoss);
+  const n3BossExercises = buildExercisesForStage(n3Boss, TEST_CURRICULUM);
+  assert.equal(
+    new Set(n3BossExercises.map((e) => e.grammarId)).size,
+    6,
+    'stage-boss-jlpt-n3 must cover 6 distinct grammar points'
+  );
+});
+
+test('fill-blank and boss quizzes skip prompts without a non-empty blank split', () => {
+  const n5WaStage = findStageById('stage-jlpt-n5-wa', GRAMMAR_POINTS);
+  const n5Boss = findStageById('stage-boss-jlpt-n5', GRAMMAR_POINTS);
+  assert.ok(n5WaStage && n5Boss);
+
+  const syntheticCurriculum = {
+    ...TEST_CURRICULUM,
+    srsItemsByTrack: { ...SRS_ITEMS_BY_TRACK, jlpt: [] },
+    quizzesByTrack: {
+      ...QUIZZES_BY_TRACK,
+      jlpt: {
+        daily: [
+          {
+            cat: 'Test',
+            level: 'JLPT N5',
+            prompt: 'No blank marker here',
+            en: 'No blank',
+            options: ['ている', 'は', 'が', 'を'],
+            answer: 0,
+          },
+          {
+            cat: 'Test',
+            level: 'JLPT N5',
+            prompt: '（　　）',
+            en: 'Only blank',
+            options: ['ている', 'は', 'が', 'を'],
+            answer: 1,
+          },
+        ],
+        mini: [],
+      },
+    },
+  };
+
+  const regularFill = buildExercisesForStage(n5WaStage, syntheticCurriculum).find(
+    (e) => e.kind === 'fill-blank'
+  );
+  assert.ok(regularFill);
+  assert.equal(regularFill.sentenceBefore, '私');
+  assert.equal(regularFill.sentenceAfter, '学生です。');
+  assert.notEqual(regularFill.subtitle, 'Only blank');
+
+  const bossEx5 = buildExercisesForStage(n5Boss, syntheticCurriculum).find(
+    (e) => e.id === 'stage-boss-jlpt-n5-ex-5'
+  );
+  assert.equal(bossEx5?.kind, 'meaning-choice');
+  assert.equal(bossEx5?.grammarId, 'jlpt-n5-teiru');
+});
+
+test('checkStageExerciseAnswer strips leading/trailing grammar markers before NFKC and rejects wrong answers', () => {
+  const hskMaStage = findStageById('stage-hsk-1-ma', GRAMMAR_POINTS);
+  const jpTeiruStage = findStageById('stage-jlpt-n5-teiru', GRAMMAR_POINTS);
+  assert.ok(hskMaStage && jpTeiruStage);
+
+  const hskMa = buildExercisesForStage(hskMaStage, TEST_CURRICULUM).find(
+    (e) => e.id === 'stage-hsk-1-ma-ex-5'
+  );
+  const jpTeiru = buildExercisesForStage(jpTeiruStage, TEST_CURRICULUM).find(
+    (e) => e.id === 'stage-jlpt-n5-teiru-ex-5'
+  );
+  assert.ok(hskMa && jpTeiru);
+
+  assert.equal(checkStageExerciseAnswer(hskMa, '……吗？'), true);
+  assert.equal(checkStageExerciseAnswer(hskMa, '……吗'), true);
+  assert.equal(checkStageExerciseAnswer(hskMa, '　……吗？　'), true);
+  assert.equal(checkStageExerciseAnswer(hskMa, '是'), false);
+  assert.equal(checkStageExerciseAnswer(hskMa, '……'), false);
+  assert.equal(checkStageExerciseAnswer(hskMa, ''), false);
+  assert.equal(checkStageExerciseAnswer(hskMa, '   '), false);
+
+  assert.equal(checkStageExerciseAnswer(jpTeiru, '〜ている'), true);
+  assert.equal(checkStageExerciseAnswer(jpTeiru, '～ている'), true);
+  assert.equal(checkStageExerciseAnswer(jpTeiru, '  〜ている。 '), true);
+  assert.equal(checkStageExerciseAnswer(jpTeiru, 'ていた'), false);
+  assert.equal(checkStageExerciseAnswer(jpTeiru, ''), false);
+  assert.equal(checkStageExerciseAnswer(jpTeiru, '〜'), false);
 });
 
 test('sequential stage unlocking enforces prerequisites and level locks', () => {
@@ -531,9 +654,42 @@ test('applyDailyActivity supports 0 XP countsAsActivity and preserves legacy str
   assert.equal(legacy.nextState.longestStreak, 28);
   assert.equal(legacy.nextState.lastStreakDate, '2026-12-18');
   assert.equal(legacy.streakExtendedToday, false);
+
+  // Backward calendar date (gap < 0) keeps lastStreakDate and avoids inflating/resetting on return
+  const backwardOneDay = applyDailyActivity(
+    {
+      streakDays: 5,
+      longestStreak: 10,
+      xpToday: 20,
+      dailyXpGoal: 50,
+      lastStreakDate: '2026-12-15',
+      streakFreezes: 2,
+    },
+    15,
+    '2026-12-14',
+    false
+  );
+  assert.equal(backwardOneDay.nextState.lastStreakDate, '2026-12-15');
+  assert.equal(backwardOneDay.nextState.streakDays, 5);
+  assert.equal(backwardOneDay.nextState.longestStreak, 10);
+  assert.equal(backwardOneDay.streakExtendedToday, false);
+
+  const returnedAfterOneDay = applyDailyActivity(backwardOneDay.nextState, 10, '2026-12-15', false);
+  assert.equal(returnedAfterOneDay.nextState.lastStreakDate, '2026-12-15');
+  assert.equal(returnedAfterOneDay.nextState.streakDays, 5);
+  assert.equal(returnedAfterOneDay.streakExtendedToday, false);
+
+  const backwardTenDays = applyDailyActivity(backwardOneDay.nextState, 10, '2026-12-05', false);
+  assert.equal(backwardTenDays.nextState.lastStreakDate, '2026-12-15');
+  assert.equal(backwardTenDays.nextState.streakDays, 5);
+
+  const returnedAfterTenDays = applyDailyActivity(backwardTenDays.nextState, 10, '2026-12-15', false);
+  assert.equal(returnedAfterTenDays.nextState.lastStreakDate, '2026-12-15');
+  assert.equal(returnedAfterTenDays.nextState.streakDays, 5);
+  assert.equal(returnedAfterTenDays.streakExtendedToday, false);
 });
 
-test('mergeProfileBackups keeps best progress and explicit reset/replace bypasses merge', () => {
+test('mergeProfileBackups keeps best progress and only replace bypasses merge', () => {
   const existing = normalizeBackupPayload(
     'default',
     {
@@ -652,8 +808,8 @@ test('mergeProfileBackups keeps best progress and explicit reset/replace bypasse
   assert.equal(merged.grammarProgress.g1.srsStageNum, 5);
   assert.equal(merged.grammarProgress.g2.reviewsCount, 6);
 
-  // Explicit reset replaces instead of merging existing data back in
-  const reset = resolveUpsertProfileBackup(
+  // Fresh-device push without replace preserves existing cloud data
+  const preserved = resolveUpsertProfileBackup(
     'default',
     {
       isFreshStart: true,
@@ -666,12 +822,14 @@ test('mergeProfileBackups keeps best progress and explicit reset/replace bypasse
     },
     existing
   );
-  assert.equal(reset.xpEarned, 0);
-  assert.equal(reset.longestStreak, 0);
-  assert.deepEqual(reset.completedStages, {});
-  assert.deepEqual(reset.grammarProgress, {});
+  assert.equal(preserved.xpEarned, 500);
+  assert.equal(preserved.streakDays, 5);
+  assert.equal(preserved.longestStreak, 14);
+  assert.ok(preserved.completedStages['stage-a']);
+  assert.ok(preserved.completedStages['stage-only-existing']);
+  assert.equal(preserved.grammarProgress.g1.srsStageNum, 5);
 
-  // Explicit replace option also bypasses merge
+  // Explicit replace bypasses merge and resets omitted fields (including streakDays/longestStreak)
   const replaced = resolveUpsertProfileBackup(
     'default',
     { isFreshStart: false, xpEarned: 10, completedStages: {}, grammarProgress: {} },
@@ -679,5 +837,10 @@ test('mergeProfileBackups keeps best progress and explicit reset/replace bypasse
     { replace: true }
   );
   assert.equal(replaced.xpEarned, 10);
+  assert.equal(replaced.streakDays, 0);
+  assert.equal(replaced.longestStreak, 0);
+  assert.equal(replaced.profile.streakDays, 0);
+  assert.equal(replaced.profile.longestStreak, 0);
   assert.deepEqual(replaced.completedStages, {});
+  assert.deepEqual(replaced.grammarProgress, {});
 });

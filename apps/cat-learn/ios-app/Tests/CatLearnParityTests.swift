@@ -1554,12 +1554,19 @@ final class CatLearnParityTests: XCTestCase {
                         XCTAssertFalse(ex.correctAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         XCTAssertFalse(ex.explanation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: ex, userAnswer: ex.correctAnswer))
+                        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: ex, userAnswer: "__definitely_wrong__"))
 
                         if ex.kind == .meaningChoice || ex.kind == .fillBlank || ex.kind == .listenMatch {
                             let opts = ex.options ?? []
                             XCTAssertEqual(opts.count, 4, "\(ex.id) must have 4 options")
                             XCTAssertEqual(Set(opts).count, 4, "\(ex.id) options must be unique")
                             XCTAssertTrue(opts.contains(ex.correctAnswer), "\(ex.id) options must include correctAnswer")
+                        }
+
+                        if ex.kind == .fillBlank {
+                            let before = (ex.sentenceBefore ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            let after = (ex.sentenceAfter ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            XCTAssertTrue(!before.isEmpty || !after.isEmpty, "\(ex.id) fill-blank must include sentence context")
                         }
 
                         if ex.kind == .sentenceBuild {
@@ -1947,6 +1954,98 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(preserved.nextState.longestStreak, 28)
         XCTAssertEqual(preserved.nextState.lastStreakDate, "2026-12-10")
         XCTAssertFalse(preserved.streakExtendedToday)
+
+        let backward = GamificationEngine.applyDailyActivity(
+            state: StreakStateInput(
+                streakDays: 5,
+                longestStreak: 5,
+                xpToday: 20,
+                dailyXpGoal: 50,
+                lastStreakDate: "2026-12-15",
+                streakFreezes: 2
+            ),
+            gainedXp: 10,
+            todayIso: "2026-12-14",
+            vacationMode: false
+        )
+        XCTAssertEqual(backward.nextState.streakDays, 5)
+        XCTAssertEqual(backward.nextState.lastStreakDate, "2026-12-15")
+        XCTAssertFalse(backward.streakExtendedToday)
+    }
+
+    func testFillBlankRegexMarkerStrippingAndBossParity() throws {
+        let fullCurriculum = StageCurriculumInput(
+            grammarPoints: TracksData.grammarPoints,
+            srsItemsByTrack: TracksData.srsItemsByTrack,
+            flashcardsByTrack: TracksData.flashcardsByTrack,
+            quizzesByTrack: TracksData.quizzesByTrack,
+            trackMeta: TracksData.trackMeta
+        )
+
+        // Verify full-width space quiz blank splits cleanly when using quiz fallback (no SRS)
+        let n5WaQuiz = QuizQuestion(
+            cat: "N5 · Particle",
+            level: "JLPT N5",
+            prompt: "私（　　）学生です。",
+            en: "I am a student.",
+            options: ["は", "を", "へ", "で"],
+            answer: 0
+        )
+        let quizOnlyCurriculum = StageCurriculumInput(
+            grammarPoints: TracksData.grammarPoints,
+            srsItemsByTrack: [:],
+            flashcardsByTrack: [:],
+            quizzesByTrack: [.jlpt: TrackQuizzes(daily: [n5WaQuiz], mini: [])],
+            trackMeta: TracksData.trackMeta
+        )
+        let waStage = try XCTUnwrap(GamificationEngine.findStageById("stage-jlpt-n5-wa", grammarPoints: TracksData.grammarPoints))
+        let waFill = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: waStage, curriculum: quizOnlyCurriculum)
+                .first(where: { $0.kind == .fillBlank })
+        )
+        XCTAssertEqual(waFill.sentenceBefore, "私")
+        XCTAssertEqual(waFill.sentenceAfter, "学生です。")
+        XCTAssertEqual(waFill.correctAnswer, "は")
+        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: waFill, userAnswer: "を"))
+
+        // Cross-level N5 は quiz must not match JLPT N3 grammar
+        let kakatteStage = try XCTUnwrap(GamificationEngine.findStageById("stage-jlpt-kakatte", grammarPoints: TracksData.grammarPoints))
+        let kakatteFill = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: kakatteStage, curriculum: quizOnlyCurriculum)
+                .first(where: { $0.kind == .fillBlank })
+        )
+        XCTAssertNotEqual(kakatteFill.correctAnswer, "は")
+
+        // Boss ex-5 must match its tagged grammar point and include non-empty split context
+        let n5Boss = try XCTUnwrap(GamificationEngine.findStageById("stage-boss-jlpt-n5", grammarPoints: TracksData.grammarPoints))
+        let n5BossEx5 = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: n5Boss, curriculum: fullCurriculum)
+                .first(where: { $0.id == "stage-boss-jlpt-n5-ex-5" })
+        )
+        XCTAssertEqual(n5BossEx5.grammarId, "jlpt-n5-teiru")
+        XCTAssertEqual(n5BossEx5.correctAnswer, "ている")
+        XCTAssertEqual(n5BossEx5.sentenceBefore, "今、日本語を勉強し")
+        XCTAssertEqual(n5BossEx5.sentenceAfter, "。")
+
+        // Marker stripping runs before NFKC (……吗？) and strips wave dash (〜ている)
+        let maStage = try XCTUnwrap(GamificationEngine.findStageById("stage-hsk-1-ma", grammarPoints: TracksData.grammarPoints))
+        let maType = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: maStage, curriculum: fullCurriculum)
+                .first(where: { $0.kind == .typeAnswer })
+        )
+        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: maType, userAnswer: "……吗？"))
+        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: maType, userAnswer: "……吗"))
+        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: maType, userAnswer: "……"))
+        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: maType, userAnswer: "呢"))
+
+        let teiruStage = try XCTUnwrap(GamificationEngine.findStageById("stage-jlpt-n5-teiru", grammarPoints: TracksData.grammarPoints))
+        let teiruType = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: teiruStage, curriculum: fullCurriculum)
+                .first(where: { $0.kind == .typeAnswer })
+        )
+        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: teiruType, userAnswer: "〜ている"))
+        XCTAssertTrue(GamificationEngine.checkStageExerciseAnswer(exercise: teiruType, userAnswer: "～ている"))
+        XCTAssertFalse(GamificationEngine.checkStageExerciseAnswer(exercise: teiruType, userAnswer: "ました"))
     }
 
     func testIncrementReviewsCompletedAdvancesStreakAcrossDays() throws {

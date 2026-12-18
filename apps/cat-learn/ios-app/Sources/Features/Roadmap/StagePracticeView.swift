@@ -184,7 +184,7 @@ public struct StagePracticeView: View {
         )
     }
 
-    private func submitAnswer(stage: LessonStage, exercise: StageExercise) {
+    private func submitAnswer(exercise: StageExercise) {
         guard feedbackCorrect == nil else { return }
         let isCorrect = GamificationEngine.checkStageExerciseAnswer(
             exercise: exercise,
@@ -226,6 +226,7 @@ public struct StagePracticeView: View {
     }
 
     private func advanceOrFinish(stage: LessonStage) {
+        guard feedbackCorrect != nil, completionReward == nil else { return }
         SpeechSynthesizerService.shared.stop()
 
         if heartsLeft <= 0 {
@@ -251,6 +252,7 @@ public struct StagePracticeView: View {
     }
 
     private func finalizeStage(stage: LessonStage) {
+        guard !didRecordCompletion else { return }
         let isFirstClear = (store.completedStages[stage.id]?.stars ?? 0) == 0
         let reward = GamificationEngine.calculateStageReward(
             StageRewardInput(
@@ -264,17 +266,19 @@ public struct StagePracticeView: View {
             )
         )
 
-        if !didRecordCompletion {
-            didRecordCompletion = true
-            if let result = store.completeStagePractice(
-                stage: stage,
-                reward: reward,
-                exerciseSummary: exerciseSummary
-            ) {
-                completionStreakUpdate = result.streakUpdate
-                autoUnlockedLevel = result.autoUnlockedLevel
-            }
+        guard let result = store.completeStagePractice(
+            stage: stage,
+            reward: reward,
+            exerciseSummary: exerciseSummary
+        ) else {
+            store.haptic(.error)
+            store.showToast("Could not save stage progress. Please try again.")
+            return
         }
+
+        didRecordCompletion = true
+        completionStreakUpdate = result.streakUpdate
+        autoUnlockedLevel = result.autoUnlockedLevel
 
         withAnimation(.easeInOut(duration: 0.24)) {
             completionReward = reward
@@ -477,7 +481,7 @@ public struct StagePracticeView: View {
                 filled: selectedOption,
                 after: ex.sentenceAfter ?? "",
                 translation: ex.subtitle,
-                speech: ex.targetSpeech,
+                speech: feedbackCorrect != nil ? ex.targetSpeech : nil,
                 langCode: ex.langCode
             )
 
@@ -582,13 +586,15 @@ public struct StagePracticeView: View {
                         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
                 } else {
                     FlowLayout(spacing: 8, lineSpacing: 8) {
-                        ForEach(Array(selectedTokenIndices.enumerated()), id: \.offset) { pos, bankIdx in
+                        ForEach(selectedTokenIndices, id: \.self) { bankIdx in
                             if bank.indices.contains(bankIdx) {
                                 Button {
-                                    guard feedbackCorrect == nil else { return }
+                                    guard feedbackCorrect == nil, selectedTokenIndices.contains(bankIdx) else { return }
                                     store.haptic(.selection)
                                     withAnimation(.easeOut(duration: 0.15)) {
-                                        selectedTokenIndices.remove(at: pos)
+                                        if let i = selectedTokenIndices.firstIndex(of: bankIdx) {
+                                            selectedTokenIndices.remove(at: i)
+                                        }
                                     }
                                 } label: {
                                     Text(bank[bankIdx])
@@ -626,7 +632,7 @@ public struct StagePracticeView: View {
                     ForEach(Array(bank.enumerated()), id: \.offset) { idx, token in
                         let isUsed = usedSet.contains(idx)
                         Button {
-                            guard feedbackCorrect == nil, !isUsed else { return }
+                            guard feedbackCorrect == nil, !selectedTokenIndices.contains(idx) else { return }
                             store.haptic(.selection)
                             withAnimation(.easeOut(duration: 0.15)) {
                                 selectedTokenIndices.append(idx)
@@ -662,7 +668,7 @@ public struct StagePracticeView: View {
                 filled: typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : typedAnswer,
                 after: ex.sentenceAfter ?? "",
                 translation: ex.subtitle,
-                speech: ex.targetSpeech,
+                speech: feedbackCorrect != nil ? ex.targetSpeech : nil,
                 langCode: ex.langCode
             )
 
@@ -711,8 +717,8 @@ public struct StagePracticeView: View {
                             )
                     )
                     .onSubmit {
-                        if let stage = activeStage, canSubmitCurrent {
-                            submitAnswer(stage: stage, exercise: ex)
+                        if canSubmitCurrent {
+                            submitAnswer(exercise: ex)
                         }
                     }
 
@@ -929,7 +935,7 @@ public struct StagePracticeView: View {
             } else {
                 VStack(spacing: 8) {
                     Button {
-                        submitAnswer(stage: stage, exercise: exercise)
+                        submitAnswer(exercise: exercise)
                     } label: {
                         Text("Check Answer")
                             .font(CatFont.labelLg)

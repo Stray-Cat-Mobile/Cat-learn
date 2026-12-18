@@ -379,6 +379,7 @@ function isServerPayloadFreshEmpty(p: Partial<ProgressBackupPayload>): boolean {
     (p.listeningProgress?.length ?? 0) === 0 &&
     (p.practicedChars?.length ?? 0) === 0 &&
     (p.studyHistory?.length ?? 0) === 0 &&
+    (p.dailyCheckins?.length ?? 0) === 0 &&
     (p.notifications?.length ?? 0) === 0 &&
     (p.chatMessages?.length ?? 0) === 0
   );
@@ -390,12 +391,19 @@ function hasLocalPayloadData(p: ProgressBackupPayload): boolean {
   return (
     !p.isFreshStart ||
     p.xpEarned > 0 ||
+    p.reviewsCompletedToday > 0 ||
+    p.streakDays > 0 ||
     Object.keys(p.grammarProgress).length > 0 ||
     Object.keys(p.completedStages || {}).length > 0 ||
     p.studyHistory.length > 0 ||
+    (p.dailyCheckins?.length ?? 0) > 0 ||
     p.customFlashcards.length > 0 ||
     p.customNews.length > 0 ||
+    Object.keys(p.customQuizzes || {}).length > 0 ||
     p.savedGrammarIds.length > 0 ||
+    p.readNewsIds.length > 0 ||
+    p.quizAttempts.length > 0 ||
+    p.listeningProgress.length > 0 ||
     p.practicedChars.length > 0
   );
 }
@@ -560,6 +568,13 @@ function readStringStorage(key: string, fallback: string): string {
   } catch {
     return fallback;
   }
+}
+
+const PENDING_PUSH_KEY = 'bunpro_pending_push_v1';
+const PENDING_REPLACE_PUSH_KEY = 'bunpro_pending_replace_push_v1';
+
+function hasPendingReplacePush(): boolean {
+  return readStringStorage(PENDING_REPLACE_PUSH_KEY, 'false') === 'true';
 }
 
 function readOptionalStringStorage(key: string): string | null {
@@ -840,8 +855,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [cloudHealth, setCloudHealth] = useState<CloudHealthInfo | null>(null);
 
+  const selectedGrammarIdRef = useRef<string>(selectedGrammarId);
+  selectedGrammarIdRef.current = selectedGrammarId;
   const hasBootstrappedRef = useRef(false);
   const lastAppliedSignatureRef = useRef<string>('');
+  const pushRequestSeqRef = useRef(0);
   const debounceTimerRef = useRef<number | null>(null);
 
   // Reconcile daily XP, daily reviews, and calendar streak on mount
@@ -1035,6 +1053,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     () => computeSyncSignature(buildUnsignedPayload()),
     [buildUnsignedPayload]
   );
+  const payloadSignatureRef = useRef(payloadSignature);
+  payloadSignatureRef.current = payloadSignature;
 
   const buildProgressBackupPayload = useCallback(
     (): ProgressBackupPayload => ({
@@ -1067,11 +1087,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         typeof rawInput.xpEarned === 'number' && Number.isFinite(rawInput.xpEarned)
           ? Math.max(0, Math.round(rawInput.xpEarned))
           : 0;
-      const nextReviewsCompletedToday =
+      const parsedReviewsCompletedToday =
         typeof rawInput.reviewsCompletedToday === 'number' &&
         Number.isFinite(rawInput.reviewsCompletedToday)
           ? Math.max(0, Math.round(rawInput.reviewsCompletedToday))
           : 0;
+      const todayIso = getLocalDateIso();
+      const payloadTimestamp =
+        (typeof rawInput.updatedAt === 'string' && rawInput.updatedAt) ||
+        (typeof rawInput.exportedAt === 'string' && rawInput.exportedAt) ||
+        null;
+      const parsedPayloadDate = payloadTimestamp ? new Date(payloadTimestamp) : null;
+      const nextReviewsDate =
+        parsedPayloadDate && !Number.isNaN(parsedPayloadDate.getTime())
+          ? getLocalDateIso(parsedPayloadDate)
+          : todayIso;
+      const nextReviewsCompletedToday =
+        nextReviewsDate === todayIso ? parsedReviewsCompletedToday : 0;
       const nextSrsMultiplier = normalizeMultiplier(rawInput.srsMultiplier, '1.0x');
       const nextDailyGoalMinutes =
         typeof rawInput.dailyGoalMinutes === 'number' &&
@@ -1126,7 +1158,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? (rawInput.chatMessages as ChatMessage[])
         : [];
       const nextChatMessages = rawChat.length > 0 ? rawChat : [WELCOME_CHAT_MESSAGE];
-      const nextStreakDays =
+      const parsedStreakDays =
         typeof rawInput.streakDays === 'number' && Number.isFinite(rawInput.streakDays)
           ? Math.max(0, Math.round(rawInput.streakDays))
           : 0;
@@ -1147,30 +1179,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         rawInput.completedStages ?? profileRecord?.completedStages
       );
       const rawXpToday = rawInput.xpToday ?? profileRecord?.xpToday;
-      const nextXpToday =
+      const parsedXpToday =
         typeof rawXpToday === 'number' && Number.isFinite(rawXpToday)
           ? Math.max(0, Math.round(rawXpToday))
           : 0;
       const rawDailyXpGoal = rawInput.dailyXpGoal ?? profileRecord?.dailyXpGoal;
-      const nextDailyXpGoal =
+      const parsedDailyXpGoal =
         typeof rawDailyXpGoal === 'number' && Number.isFinite(rawDailyXpGoal)
           ? Math.min(500, Math.max(10, Math.round(rawDailyXpGoal)))
           : DEFAULT_DAILY_XP_GOAL;
-      const nextLastStreakDate = normalizeDateIso(
+      const parsedLastStreakDate = normalizeDateIso(
         rawInput.lastStreakDate ?? profileRecord?.lastStreakDate
       );
       const rawLongestStreak = rawInput.longestStreak ?? profileRecord?.longestStreak;
-      const nextLongestStreak = Math.max(
-        nextStreakDays,
+      const parsedLongestStreak = Math.max(
+        parsedStreakDays,
         typeof rawLongestStreak === 'number' && Number.isFinite(rawLongestStreak)
           ? Math.max(0, Math.round(rawLongestStreak))
           : 0
       );
       const rawStreakFreezes = rawInput.streakFreezes ?? profileRecord?.streakFreezes;
-      const nextStreakFreezes =
+      const parsedStreakFreezes =
         typeof rawStreakFreezes === 'number' && Number.isFinite(rawStreakFreezes)
           ? Math.min(10, Math.max(0, Math.round(rawStreakFreezes)))
           : DEFAULT_STREAK_FREEZES;
+
+      const reconciledStreak = reconcileStreakOnLaunch(
+        {
+          streakDays: parsedStreakDays,
+          longestStreak: parsedLongestStreak,
+          xpToday: parsedXpToday,
+          dailyXpGoal: parsedDailyXpGoal,
+          lastStreakDate: parsedLastStreakDate,
+          streakFreezes: parsedStreakFreezes,
+        },
+        todayIso,
+        nextVacationMode
+      );
+      const nextStreakDays = reconciledStreak.streakDays;
+      const nextLongestStreak = reconciledStreak.longestStreak;
+      const nextXpToday = reconciledStreak.xpToday;
+      const nextDailyXpGoal = reconciledStreak.dailyXpGoal;
+      const nextLastStreakDate = reconciledStreak.lastStreakDate;
+      const nextStreakFreezes = reconciledStreak.streakFreezes;
 
       const unsigned: Omit<ProgressBackupPayload, 'exportedAt' | 'updatedAt' | 'profile'> = {
         version: 2,
@@ -1211,7 +1262,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         streakFreezes: nextStreakFreezes,
       };
 
-      lastAppliedSignatureRef.current = computeSyncSignature(unsigned);
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      pushRequestSeqRef.current += 1;
+      const appliedSignature = computeSyncSignature(unsigned);
+      lastAppliedSignatureRef.current = appliedSignature;
+      payloadSignatureRef.current = appliedSignature;
 
       writeStorage('bunpro_learner_name', nextLearnerName);
       writeStorage('bunpro_active_track', nextActiveTrack);
@@ -1256,20 +1314,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage('bunpro_haptics_enabled', String(nextHapticsEnabled));
       writeStorage('bunpro_translation_lang', nextTranslationLang);
       writeStorage('bunpro_furigana_on', String(nextFuriganaOn));
-      writeStorage('bunpro_pending_push_v1', 'false');
+      writeStorage(PENDING_PUSH_KEY, 'false');
+      writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
 
-      const payloadTimestamp =
-        (typeof rawInput.updatedAt === 'string' && rawInput.updatedAt) ||
-        (typeof rawInput.exportedAt === 'string' && rawInput.exportedAt) ||
-        null;
-      const parsedPayloadDate = payloadTimestamp ? new Date(payloadTimestamp) : null;
-      const nextReviewsDate =
-        parsedPayloadDate && !Number.isNaN(parsedPayloadDate.getTime())
-          ? getLocalDateIso(parsedPayloadDate)
-          : getLocalDateIso();
-      if (nextReviewsCompletedToday > 0 || reviewsDateRef.current !== null) {
-        reviewsDateRef.current = nextReviewsDate;
-        writeStorage('bunpro_reviews_date_v1', nextReviewsDate);
+      if (
+        nextReviewsCompletedToday > 0 ||
+        parsedReviewsCompletedToday > 0 ||
+        reviewsDateRef.current !== null
+      ) {
+        reviewsDateRef.current = todayIso;
+        writeStorage('bunpro_reviews_date_v1', todayIso);
       }
 
       streakDaysRef.current = nextStreakDays;
@@ -1320,14 +1374,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setTranslationLangState(nextTranslationLang);
       setFuriganaOnState(nextFuriganaOn);
 
-      const firstForTrack =
-        curriculum.grammarPoints.find(
-          (g) =>
-            g.track === nextActiveTrack &&
-            isLevelUnlocked(nextActiveTrack, g.level, nextCurrentLevelByTrack[nextActiveTrack])
-        ) || curriculum.grammarPoints.find((g) => g.track === nextActiveTrack);
-      if (firstForTrack) {
-        setSelectedGrammarId(firstForTrack.id);
+      const currentSelected = curriculum.grammarPoints.find(
+        (g) => g.id === selectedGrammarIdRef.current
+      );
+      const keepSelected = Boolean(
+        currentSelected &&
+          currentSelected.track === nextActiveTrack &&
+          isLevelUnlocked(
+            nextActiveTrack,
+            currentSelected.level,
+            nextCurrentLevelByTrack[nextActiveTrack]
+          )
+      );
+      if (!keepSelected) {
+        const firstForTrack =
+          curriculum.grammarPoints.find(
+            (g) =>
+              g.track === nextActiveTrack &&
+              isLevelUnlocked(nextActiveTrack, g.level, nextCurrentLevelByTrack[nextActiveTrack])
+          ) || curriculum.grammarPoints.find((g) => g.track === nextActiveTrack);
+        if (firstForTrack) {
+          setSelectedGrammarId(firstForTrack.id);
+        }
       }
 
       return {
@@ -1341,6 +1409,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [curriculum.grammarPoints]
   );
+
+  const applyBackupPayloadRef = useRef(applyBackupPayload);
+  applyBackupPayloadRef.current = applyBackupPayload;
 
   const fetchCurriculum = useCallback(async () => {
     try {
@@ -1397,6 +1468,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       payload: ProgressBackupPayload,
       options?: { replace?: boolean }
     ): Promise<boolean> => {
+      const shouldReplace = Boolean(options?.replace) || hasPendingReplacePush();
+      const { exportedAt: _exportedAt, updatedAt: _updatedAt, profile: _profile, ...sentUnsigned } =
+        payload;
+      const sentSignature = computeSyncSignature(sentUnsigned);
+      const requestSeq = ++pushRequestSeqRef.current;
+
+      if (shouldReplace) {
+        writeStorage(PENDING_PUSH_KEY, 'true');
+        writeStorage(PENDING_REPLACE_PUSH_KEY, 'true');
+      }
       setSyncStatus('syncing');
       try {
         const res = await fetch(buildApiUrl('/api/import', backendServerUrlRef.current), {
@@ -1405,7 +1486,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             {
               'Content-Type': 'application/json',
               'X-Profile-Id': PROFILE_ID,
-              ...(options?.replace ? { 'X-Sync-Replace': 'true' } : {}),
+              ...(shouldReplace ? { 'X-Sync-Replace': 'true' } : {}),
             },
             apiAuthTokenRef.current
           ),
@@ -1417,28 +1498,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           error?: string;
         };
         if (!res.ok || !json.imported) {
-          const msg =
-            res.status === 401
-              ? UNAUTHORIZED_SYNC_ERROR
-              : json.error || `Sync push failed (HTTP ${res.status})`;
-          setSyncStatus(res.status === 503 ? 'offline' : 'error');
-          setLastSyncError(msg);
-          writeStorage('bunpro_pending_push_v1', 'true');
+          if (requestSeq === pushRequestSeqRef.current) {
+            const msg =
+              res.status === 401
+                ? UNAUTHORIZED_SYNC_ERROR
+                : json.error || `Sync push failed (HTTP ${res.status})`;
+            setSyncStatus(res.status === 503 ? 'offline' : 'error');
+            setLastSyncError(msg);
+            writeStorage(PENDING_PUSH_KEY, 'true');
+            if (shouldReplace) {
+              writeStorage(PENDING_REPLACE_PUSH_KEY, 'true');
+            }
+          }
           return false;
         }
+        if (requestSeq !== pushRequestSeqRef.current) {
+          return true;
+        }
+        const hasNewerLocalEdit = payloadSignatureRef.current !== sentSignature;
         const syncedTs = json.bootstrap?.updatedAt || new Date().toISOString();
+        writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
+        if (!shouldReplace && !hasNewerLocalEdit && json.bootstrap) {
+          applyBackupPayloadRef.current(json.bootstrap as unknown as Record<string, unknown>);
+        }
         setLastSyncedAt(syncedTs);
         setLastSyncError(null);
         setSyncStatus('synced');
         writeStorage('bunpro_last_synced_at_v1', syncedTs);
-        writeStorage('bunpro_pending_push_v1', 'false');
+        writeStorage(PENDING_PUSH_KEY, hasNewerLocalEdit ? 'true' : 'false');
         void fetchHealth();
         return true;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Network error during cloud push';
-        setSyncStatus('offline');
-        setLastSyncError(msg);
-        writeStorage('bunpro_pending_push_v1', 'true');
+        if (requestSeq === pushRequestSeqRef.current) {
+          const msg = err instanceof Error ? err.message : 'Network error during cloud push';
+          setSyncStatus('offline');
+          setLastSyncError(msg);
+          writeStorage(PENDING_PUSH_KEY, 'true');
+          if (shouldReplace) {
+            writeStorage(PENDING_REPLACE_PUSH_KEY, 'true');
+          }
+        }
         return false;
       }
     },
@@ -1476,7 +1575,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLastSyncError(null);
       setSyncStatus('synced');
       writeStorage('bunpro_last_synced_at_v1', syncedTs);
-      writeStorage('bunpro_pending_push_v1', 'false');
+      writeStorage(PENDING_PUSH_KEY, 'false');
+      writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Network error during cloud pull';
@@ -1493,7 +1593,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLastSyncError(health?.error || 'MongoDB is disconnected or unreachable.');
       return false;
     }
-    return pushPayloadToCloud(buildPayloadRef.current());
+    const localPayload = buildPayloadRef.current();
+    const pendingReplace = hasPendingReplacePush();
+    if (
+      !hasLocalPayloadData(localPayload) &&
+      !pendingReplace &&
+      !readOptionalStringStorage('bunpro_last_synced_at_v1')
+    ) {
+      setSyncStatus('error');
+      setLastSyncError('No local progress to push yet — pull from cloud first or complete an activity.');
+      return false;
+    }
+    return pushPayloadToCloud(localPayload, pendingReplace ? { replace: true } : undefined);
   }, [fetchHealth, pushPayloadToCloud]);
 
   const syncNow = useCallback(async (): Promise<boolean> => {
@@ -1506,7 +1617,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
 
-    const pendingPush = readStringStorage('bunpro_pending_push_v1', 'false') === 'true';
     try {
       const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
         headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
@@ -1526,17 +1636,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const localPayload = buildPayloadRef.current();
       const localHasData = hasLocalPayloadData(localPayload);
-      const remoteIsFreshEmpty = isServerPayloadFreshEmpty(serverPayload);
+      const remoteHasData = !isServerPayloadFreshEmpty(serverPayload);
+      const pendingPush = readStringStorage(PENDING_PUSH_KEY, 'false') === 'true';
+      const pendingReplace = hasPendingReplacePush();
       const direction = decideSyncDirection({
         localHasData,
-        remoteHasData: !remoteIsFreshEmpty,
-        remoteIsFreshEmpty,
+        remoteHasData,
         hasPendingLocalChanges: pendingPush,
+        hasPendingReplacePush: pendingReplace,
         localLastSyncedAt: readOptionalStringStorage('bunpro_last_synced_at_v1'),
       });
 
       if (direction === 'push') {
-        return pushPayloadToCloud(localPayload);
+        return pushPayloadToCloud(localPayload, pendingReplace ? { replace: true } : undefined);
       }
 
       applyBackupPayload(serverPayload as unknown as Record<string, unknown>);
@@ -1566,14 +1678,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
 
       if (!health || health.db !== 'mongodb') {
-        lastAppliedSignatureRef.current = payloadSignature;
+        lastAppliedSignatureRef.current = payloadSignatureRef.current;
         hasBootstrappedRef.current = true;
         setSyncStatus('offline');
         setLastSyncError(health?.error || 'MongoDB disconnected — running on offline cache');
         return;
       }
 
-      const pendingPush = readStringStorage('bunpro_pending_push_v1', 'false') === 'true';
       try {
         const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
           headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
@@ -1583,7 +1694,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           error?: string;
         };
         if (!res.ok) {
-          lastAppliedSignatureRef.current = payloadSignature;
+          lastAppliedSignatureRef.current = payloadSignatureRef.current;
           hasBootstrappedRef.current = true;
           setSyncStatus(res.status === 503 ? 'offline' : 'error');
           setLastSyncError(
@@ -1596,19 +1707,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         const localPayload = buildPayloadRef.current();
         const localHasData = hasLocalPayloadData(localPayload);
-        const remoteIsFreshEmpty = isServerPayloadFreshEmpty(serverPayload);
+        const remoteHasData = !isServerPayloadFreshEmpty(serverPayload);
+        const pendingPush = readStringStorage(PENDING_PUSH_KEY, 'false') === 'true';
+        const pendingReplace = hasPendingReplacePush();
         const direction = decideSyncDirection({
           localHasData,
-          remoteHasData: !remoteIsFreshEmpty,
-          remoteIsFreshEmpty,
+          remoteHasData,
           hasPendingLocalChanges: pendingPush,
+          hasPendingReplacePush: pendingReplace,
           localLastSyncedAt: readOptionalStringStorage('bunpro_last_synced_at_v1'),
         });
 
         if (direction === 'push') {
-          lastAppliedSignatureRef.current = payloadSignature;
+          lastAppliedSignatureRef.current = payloadSignatureRef.current;
           hasBootstrappedRef.current = true;
-          await pushPayloadToCloud(localPayload);
+          await pushPayloadToCloud(localPayload, pendingReplace ? { replace: true } : undefined);
           return;
         }
 
@@ -1622,7 +1735,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         hasBootstrappedRef.current = true;
       } catch (err) {
         if (cancelled) return;
-        lastAppliedSignatureRef.current = payloadSignature;
+        lastAppliedSignatureRef.current = payloadSignatureRef.current;
         hasBootstrappedRef.current = true;
         setSyncStatus('offline');
         setLastSyncError(err instanceof Error ? err.message : 'Unable to reach cloud sync server');
@@ -1643,14 +1756,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (lastAppliedSignatureRef.current === payloadSignature) return;
 
     lastAppliedSignatureRef.current = payloadSignature;
-    writeStorage('bunpro_pending_push_v1', 'true');
+    const localPayload = buildPayloadRef.current();
+    const pendingReplace = hasPendingReplacePush();
+    if (
+      !hasLocalPayloadData(localPayload) &&
+      !pendingReplace &&
+      !readOptionalStringStorage('bunpro_last_synced_at_v1')
+    ) {
+      writeStorage(PENDING_PUSH_KEY, 'false');
+      return;
+    }
+
+    writeStorage(PENDING_PUSH_KEY, 'true');
 
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
     }
     debounceTimerRef.current = window.setTimeout(() => {
       debounceTimerRef.current = null;
-      void pushPayloadToCloud(buildPayloadRef.current());
+      const latestPayload = buildPayloadRef.current();
+      const shouldReplace = hasPendingReplacePush();
+      if (
+        !hasLocalPayloadData(latestPayload) &&
+        !shouldReplace &&
+        !readOptionalStringStorage('bunpro_last_synced_at_v1')
+      ) {
+        writeStorage(PENDING_PUSH_KEY, 'false');
+        return;
+      }
+      void pushPayloadToCloud(latestPayload, shouldReplace ? { replace: true } : undefined);
     }, 1200);
 
     return () => {
@@ -1935,6 +2069,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ): StageCompletionOutcome => {
       const prevRecord = completedStagesRef.current[stage.id];
       const isFirstClear = !(prevRecord && prevRecord.stars >= 1);
+      const effectiveReward: StageRewardResult =
+        reward.passed && reward.firstClearBonus > 0 && !isFirstClear
+          ? {
+              ...reward,
+              firstClearBonus: 0,
+              totalXp: Math.max(0, reward.totalXp - reward.firstClearBonus),
+            }
+          : reward;
       const nowIso = new Date().toISOString();
 
       // 1. Update grammarProgress for practiced grammar points
@@ -1946,7 +2088,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           else cur.wrong += 1;
           summaryByGrammar.set(item.grammarId, cur);
         }
-      } else if (reward.passed) {
+      } else if (effectiveReward.passed) {
         for (const gid of stage.grammarIds) {
           summaryByGrammar.set(gid, { correct: 1, wrong: 0 });
         }
@@ -1967,7 +2109,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               : base;
           const merged = mergeGrammarWithProgress(effectiveBase, existing);
           let rating: SrsRating = 'Good';
-          if (counts.wrong === 0 && reward.stars === 3) {
+          if (counts.wrong === 0 && effectiveReward.stars === 3) {
             rating = 'Easy';
           } else if (counts.correct >= counts.wrong) {
             rating = 'Good';
@@ -1988,15 +2130,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // 2. Save best stars & accuracy in completedStages
       let stageRecord: StageCompletionRecord | null = prevRecord ?? null;
-      if (reward.passed) {
+      if (effectiveReward.passed) {
         stageRecord = {
           stageId: stage.id,
           track: stage.track,
           level: normalizeTrackLevel(stage.track, stage.level),
-          stars: Math.max(prevRecord?.stars ?? 0, reward.stars),
-          bestAccuracy: Math.max(prevRecord?.bestAccuracy ?? 0, reward.accuracyPct),
+          stars: Math.max(prevRecord?.stars ?? 0, effectiveReward.stars),
+          bestAccuracy: Math.max(prevRecord?.bestAccuracy ?? 0, effectiveReward.accuracyPct),
           attempts: (prevRecord?.attempts ?? 0) + 1,
-          xpEarned: (prevRecord?.xpEarned ?? 0) + reward.totalXp,
+          xpEarned: (prevRecord?.xpEarned ?? 0) + effectiveReward.totalXp,
           completedAt: nowIso,
         };
         const nextCompleted = {
@@ -2010,13 +2152,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // 3. Apply XP, calendar streak, daily check-ins, and review counts
       const practicedCount = Math.max(1, exercisesSummary?.length ?? stage.grammarIds.length);
-      const streakUpdate = recordDailyXpActivity(
-        reward.totalXp,
-        stage.isBoss ? 5 : 3,
-        practicedCount
-      );
+      const streakUpdate = effectiveReward.passed
+        ? recordDailyXpActivity(
+            effectiveReward.totalXp,
+            stage.isBoss ? 5 : 3,
+            practicedCount
+          )
+        : recordDailyXpActivity(0, 0, 0);
 
-      if (reward.passed) {
+      if (effectiveReward.passed) {
         addReviewsCompletedToday(practicedCount);
 
         addStudyHistory({
@@ -2024,9 +2168,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           track: stage.track,
           title: stage.title,
           subtitle: stage.isBoss
-            ? `Boss Cleared · ${'★'.repeat(reward.stars)} (${reward.accuracyPct}%)`
-            : `Stage ${stage.order} · ${'★'.repeat(reward.stars)} (${reward.accuracyPct}%)`,
-          xp: reward.totalXp,
+            ? `Boss Cleared · ${'★'.repeat(effectiveReward.stars)} (${effectiveReward.accuracyPct}%)`
+            : `Stage ${stage.order} · ${'★'.repeat(effectiveReward.stars)} (${effectiveReward.accuracyPct}%)`,
+          xp: effectiveReward.totalXp,
           kind: stage.isBoss ? 'test' : 'srs',
         });
       }
@@ -2035,7 +2179,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let promotedLevel: string | null = null;
       if (
         stage.isBoss &&
-        reward.passed &&
+        effectiveReward.passed &&
         normalizeTrackLevel(stage.track, stage.level) ===
           normalizeTrackLevel(stage.track, currentLevelByTrack[stage.track])
       ) {
@@ -2043,7 +2187,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       return {
-        reward,
+        reward: effectiveReward,
         streakUpdate,
         promotedLevel,
         isFirstClear,
@@ -2480,7 +2624,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       longestStreak: 0,
       streakFreezes: DEFAULT_STREAK_FREEZES,
     };
-    lastAppliedSignatureRef.current = computeSyncSignature(resetUnsigned);
+    const resetSignature = computeSyncSignature(resetUnsigned);
+    lastAppliedSignatureRef.current = resetSignature;
+    payloadSignatureRef.current = resetSignature;
 
     writeStorage('bunpro_fresh_start_v1', 'true');
     writeStorage('bunpro_current_levels_v1', defaultLevels);

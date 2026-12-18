@@ -126,7 +126,7 @@ public enum GamificationEngine {
     private static let jpParticles: Set<Character> = Set(["は", "が", "を", "に", "で", "へ", "と", "も", "の"])
     private static let jpCompoundPairs: Set<String> = Set([
         "には", "では", "ので", "のに", "とは", "にも", "でも", "のは",
-        "から", "まで", "への", "との", "での", "です", "でき",
+        "への", "との", "での", "です", "でき",
     ])
 
     private static let zhMarkers: [[Character]] = [
@@ -695,7 +695,7 @@ public enum GamificationEngine {
     }
 
     private static func splitQuizPromptBlank(_ prompt: String) -> [String] {
-        let pattern = "（[\\s\\u{3000}]+）|_{3,}"
+        let pattern = "（[\\s\u{3000}]+）|_{3,}"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
             return [prompt]
         }
@@ -871,6 +871,13 @@ public enum GamificationEngine {
         )
     }
 
+    private static func quizMatchesGrammar(_ quiz: QuizQuestion, _ grammar: GrammarPointItem) -> Bool {
+        guard quiz.answer >= 0 && quiz.answer < quiz.options.count else { return false }
+        let ans = quiz.options[quiz.answer].trimmingCharacters(in: .whitespacesAndNewlines)
+        let core = extractCorePattern(grammar.title).trimmingCharacters(in: .whitespacesAndNewlines)
+        return !ans.isEmpty && !core.isEmpty && (ans.contains(core) || core.contains(ans))
+    }
+
     private static func buildFillBlankExercise(
         id: String,
         grammar: GrammarPointItem,
@@ -916,42 +923,43 @@ public enum GamificationEngine {
             )
         }
 
-        let core = extractCorePattern(grammar.title)
+        let grammarLevel = TrackRoadmap.normalizeTrackLevel(grammar.track, level: grammar.level)
         let matchedQuiz = trackQuizzes.first { q in
-            guard q.answer >= 0 && q.answer < q.options.count else { return false }
-            let ans = q.options[q.answer]
-            guard !ans.isEmpty else { return false }
-            return ans.contains(core) || core.contains(ans) || grammar.examples.contains { $0.contains(ans) }
+            guard let qLvl = q.level, !qLvl.isEmpty else { return false }
+            return TrackRoadmap.normalizeTrackLevel(grammar.track, level: qLvl) == grammarLevel
+                && quizMatchesGrammar(q, grammar)
         }
 
         if let quiz = matchedQuiz, quiz.answer >= 0, quiz.answer < quiz.options.count {
-            let correctAnswer = quiz.options[quiz.answer]
             let parts = splitQuizPromptBlank(quiz.prompt)
             let sentenceBefore = parts.count >= 2 ? parts[0] : ""
             let sentenceAfter = parts.count >= 2 ? parts.dropFirst().joined() : ""
-            let options = collectFourOptions(
-                correct: correctAnswer,
-                candidates: quiz.options,
-                fallbacks: fallbackDistractorsByTrack[grammar.track] ?? [],
-                seed: id
-            )
-            return StageExercise(
-                id: id,
-                kind: .fillBlank,
-                grammarId: grammar.id,
-                prompt: "Choose the best pattern to complete the sentence",
-                subtitle: quiz.en,
-                sentenceBefore: sentenceBefore,
-                sentenceAfter: sentenceAfter,
-                targetSpeech: parts.count >= 2
-                    ? "\(sentenceBefore)\(correctAnswer)\(sentenceAfter)"
-                    : (grammar.examples.first ?? quiz.prompt),
-                langCode: langCode,
-                options: options,
-                correctAnswer: correctAnswer,
-                explanation: buildGrammarExplanation(grammar),
-                hint: grammar.construction.isEmpty ? grammar.pos : grammar.construction
-            )
+            if parts.count >= 2
+                && (!sentenceBefore.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || !sentenceAfter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                let correctAnswer = quiz.options[quiz.answer]
+                let options = collectFourOptions(
+                    correct: correctAnswer,
+                    candidates: quiz.options,
+                    fallbacks: fallbackDistractorsByTrack[grammar.track] ?? [],
+                    seed: id
+                )
+                return StageExercise(
+                    id: id,
+                    kind: .fillBlank,
+                    grammarId: grammar.id,
+                    prompt: "Choose the best pattern to complete the sentence",
+                    subtitle: quiz.en,
+                    sentenceBefore: sentenceBefore,
+                    sentenceAfter: sentenceAfter,
+                    targetSpeech: "\(sentenceBefore)\(correctAnswer)\(sentenceAfter)",
+                    langCode: langCode,
+                    options: options,
+                    correctAnswer: correctAnswer,
+                    explanation: buildGrammarExplanation(grammar),
+                    hint: grammar.construction.isEmpty ? grammar.pos : grammar.construction
+                )
+            }
         }
 
         let synth = findSynthesizedBlank(grammar: grammar, preferSecondExample: false)
@@ -1185,8 +1193,13 @@ public enum GamificationEngine {
         guard !correctAnswer.isEmpty else { return nil }
 
         let parts = splitQuizPromptBlank(quiz.prompt)
-        let sentenceBefore = parts.count >= 2 ? parts[0] : ""
-        let sentenceAfter = parts.count >= 2 ? parts.dropFirst().joined() : ""
+        guard parts.count >= 2 else { return nil }
+        let sentenceBefore = parts[0]
+        let sentenceAfter = parts.dropFirst().joined()
+        guard !sentenceBefore.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !sentenceAfter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
         let options = collectFourOptions(
             correct: correctAnswer,
             candidates: quiz.options,
@@ -1198,11 +1211,11 @@ public enum GamificationEngine {
             id: id,
             kind: .fillBlank,
             grammarId: fallbackGrammar.id,
-            prompt: parts.count >= 2 ? "Boss Checkpoint: Complete the sentence" : quiz.prompt,
+            prompt: "Boss Checkpoint: Complete the sentence",
             subtitle: quiz.en,
             sentenceBefore: sentenceBefore,
             sentenceAfter: sentenceAfter,
-            targetSpeech: parts.count >= 2 ? "\(sentenceBefore)\(correctAnswer)\(sentenceAfter)" : quiz.prompt,
+            targetSpeech: "\(sentenceBefore)\(correctAnswer)\(sentenceAfter)",
             langCode: langCode,
             options: options,
             correctAnswer: correctAnswer,
@@ -1266,17 +1279,32 @@ public enum GamificationEngine {
             buildMeaningChoiceExercise(id: "\(stage.id)-ex-1", grammar: pickGrammar(0), trackGrammar: trackGrammar, langCode: langCode),
             buildFillBlankExercise(id: "\(stage.id)-ex-2", grammar: pickGrammar(1), trackGrammar: trackGrammar, trackSrs: trackSrs, trackQuizzes: trackQuizzes, langCode: langCode),
             buildListenMatchExercise(id: "\(stage.id)-ex-3", grammar: pickGrammar(2), trackGrammar: trackGrammar, trackSrs: trackSrs, trackFlashcards: trackFlashcards, langCode: langCode),
-            buildSentenceBuildExercise(id: "\(stage.id)-ex-4", grammar: pickGrammar(0), trackSrs: trackSrs, trackFlashcards: trackFlashcards, langCode: langCode),
+            buildSentenceBuildExercise(id: "\(stage.id)-ex-4", grammar: pickGrammar(3), trackSrs: trackSrs, trackFlashcards: trackFlashcards, langCode: langCode),
         ]
 
-        if let firstQuiz = levelQuizzes.first,
-           let bossQuiz = buildQuizFillBlankExercise(id: "\(stage.id)-ex-5", quiz: firstQuiz, fallbackGrammar: pickGrammar(1), langCode: langCode) {
-            exercises.append(bossQuiz)
-        } else {
-            exercises.append(
-                buildMeaningChoiceExercise(id: "\(stage.id)-ex-5", grammar: pickGrammar(1), trackGrammar: trackGrammar, langCode: langCode)
-            )
+        let ex5Id = "\(stage.id)-ex-5"
+        let ex5Target = pickGrammar(4)
+        var bossQuiz: StageExercise? = nil
+        for q in levelQuizzes {
+            guard quizMatchesGrammar(q, ex5Target) else { continue }
+            if let candidate = buildQuizFillBlankExercise(id: ex5Id, quiz: q, fallbackGrammar: ex5Target, langCode: langCode) {
+                bossQuiz = candidate
+                break
+            }
         }
+        if bossQuiz == nil {
+            for q in levelQuizzes {
+                guard let matchedGrammar = fallbackGrammar.first(where: { quizMatchesGrammar(q, $0) }) else { continue }
+                if let candidate = buildQuizFillBlankExercise(id: ex5Id, quiz: q, fallbackGrammar: matchedGrammar, langCode: langCode) {
+                    bossQuiz = candidate
+                    break
+                }
+            }
+        }
+
+        exercises.append(
+            bossQuiz ?? buildMeaningChoiceExercise(id: ex5Id, grammar: ex5Target, trackGrammar: trackGrammar, langCode: langCode)
+        )
 
         exercises.append(
             buildTypeAnswerExercise(
@@ -1293,16 +1321,11 @@ public enum GamificationEngine {
     // MARK: - Answer Checking & Reward Math
 
     private static func normalizeAnswerForCompare(_ raw: String, stripGrammarMarkers: Bool) -> String {
-        let nfkc = raw.precomposedStringWithCompatibilityMapping
-        var text = nfkc
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ")
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if stripGrammarMarkers {
-            let leadingSet = CharacterSet(charactersIn: "～~…・-")
-            let trailingSet = CharacterSet(charactersIn: "～~…・-。.?？!！")
+            let leadingSet = CharacterSet(charactersIn: "～〜~…・-")
+            let trailingSet = CharacterSet(charactersIn: "～〜~…・-。.?？!！")
             while let first = text.unicodeScalars.first, leadingSet.contains(first) {
                 text.unicodeScalars.removeFirst()
             }
@@ -1311,7 +1334,12 @@ public enum GamificationEngine {
             }
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return text
+
+        return text.precomposedStringWithCompatibilityMapping
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
     }
 
     public static func checkStageExerciseAnswer(
@@ -1593,13 +1621,19 @@ public enum GamificationEngine {
         }
 
         let nextLongestStreak = max(baseLongest, nextStreakDays)
+        let nextLastStreakDate: String = {
+            if let prev = lastStreakDate, diffCalendarDays(from: prev, to: todayIso) < 0 {
+                return prev
+            }
+            return todayIso
+        }()
 
         let nextState = StreakSnapshot(
             streakDays: nextStreakDays,
             longestStreak: nextLongestStreak,
             xpToday: nextXpToday,
             dailyXpGoal: dailyXpGoal,
-            lastStreakDate: todayIso,
+            lastStreakDate: nextLastStreakDate,
             streakFreezes: streakFreezes,
             completedToday: true,
             streakExtendedToday: streakExtendedToday,

@@ -6,6 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp, type CreateAppOptions } from '../server.ts';
+import {
+  createDefaultBackupPayload,
+  mergeProfileBackups,
+  normalizeBackupPayload,
+  resolveUpsertProfileBackup,
+} from './mongo.ts';
 
 const ENV_KEYS = [
   'API_AUTH_TOKEN',
@@ -191,4 +197,273 @@ test('production SPA fallback serves index.html for /roadmap and keeps /api/* as
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('isProduction allows unauthenticated API when ALLOW_UNAUTHENTICATED_API=true', async () => {
+  await withServer({ ALLOW_UNAUTHENTICATED_API: 'true' }, { isProduction: true }, async (baseUrl) => {
+    const health = await fetch(`${baseUrl}/api/health`);
+    assert.equal(health.status, 200);
+    assert.equal(((await health.json()) as { authRequired: boolean }).authRequired, false);
+
+    const curriculum = await fetch(`${baseUrl}/api/curriculum`);
+    assert.equal(curriculum.status, 200);
+  });
+});
+
+test('TRUST_PROXY=true ignores spoofed CF-Connecting-IP and leftmost X-Forwarded-For; cloudflare trusts CF-Connecting-IP', async () => {
+  await withServer(
+    { TRUST_PROXY: 'true', AI_RATE_LIMIT_PER_MIN: '1' },
+    { isProduction: false },
+    async (baseUrl) => {
+      const first = await fetch(`${baseUrl}/api/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '1.1.1.1',
+          'X-Forwarded-For': '9.9.9.1, 203.0.113.10',
+        },
+        body: JSON.stringify({ message: '' }),
+      });
+      assert.equal(first.status, 400);
+
+      const spoofed = await fetch(`${baseUrl}/api/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '2.2.2.2',
+          'X-Forwarded-For': '8.8.8.8, 203.0.113.10',
+        },
+        body: JSON.stringify({ message: '' }),
+      });
+      assert.equal(spoofed.status, 429);
+
+      const other = await fetch(`${baseUrl}/api/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '203.0.113.11',
+        },
+        body: JSON.stringify({ message: '' }),
+      });
+      assert.equal(other.status, 400);
+    }
+  );
+
+  await withServer(
+    { TRUST_PROXY: 'cloudflare', AI_RATE_LIMIT_PER_MIN: '1' },
+    { isProduction: false },
+    async (baseUrl) => {
+      const a = await fetch(`${baseUrl}/api/ai/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.1' },
+        body: JSON.stringify({ message: '' }),
+      });
+      assert.equal(a.status, 400);
+
+      const b = await fetch(`${baseUrl}/api/ai/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.2' },
+        body: JSON.stringify({ message: '' }),
+      });
+      assert.equal(b.status, 400);
+
+      const repeatA = await fetch(`${baseUrl}/api/ai/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.1' },
+        body: JSON.stringify({ message: '' }),
+      });
+      assert.equal(repeatA.status, 429);
+    }
+  );
+});
+
+test('mergeProfileBackups preserves higher levels, newer streak, lists, check-ins, and ignores null/reserved entries', () => {
+  const base = createDefaultBackupPayload('default', '2026-12-01T00:00:00.000Z');
+  const existing = normalizeBackupPayload(
+    'default',
+    {
+      isFreshStart: false,
+      currentLevelByTrack: { jlpt: 'JLPT N4', toeic: 'TOEIC 450', hsk: 'HSK 2', topik: 'TOPIK I (1-2)' },
+      xpEarned: 300,
+      streakDays: 7,
+      xpToday: 60,
+      lastStreakDate: '2026-12-17',
+      longestStreak: 7,
+      streakFreezes: 1,
+      savedGrammarIds: ['jlpt-n5-wa', 'jlpt-n4-teiru'],
+      customFlashcards: [
+        { id: 'fc-1', track: 'jlpt', lang: 'ja-JP', stage: 'N5', pattern: 'A', pos: 'n', meaning: 'a', nuance: '', jp: '', en: '', isCustom: true },
+      ],
+      studyHistory: [
+        { id: 'h-1', track: 'jlpt', title: 'S1', subtitle: 'ok', dateLabel: 'Dec 17', xp: 30, kind: 'srs' },
+      ],
+      dailyCheckins: [
+        { dateIso: '2026-12-17', completedMinutes: 10, reviewsCount: 5 },
+      ],
+      grammarProgress: {
+        g1: {
+          srsStageNum: 4,
+          srsStage: 'SRS Stage 4',
+          score: 85,
+          status: 'pending',
+          reviewsCount: 4,
+          correctCount: 4,
+          lastReviewedAt: '2026-12-17T08:00:00.000Z',
+          nextDueLabel: '2d',
+        },
+      },
+    },
+    base,
+    '2026-12-17T08:00:00.000Z'
+  );
+
+  const incoming = normalizeBackupPayload(
+    'default',
+    {
+      isFreshStart: true,
+      currentLevelByTrack: { jlpt: 'JLPT N5', toeic: 'TOEIC 600', hsk: 'HSK 1', topik: 'TOPIK I (1-2)' },
+      xpEarned: 120,
+      streakDays: 1,
+      xpToday: 20,
+      lastStreakDate: '2026-12-10',
+      longestStreak: 1,
+      streakFreezes: 2,
+      savedGrammarIds: ['jlpt-n5-wa', 'toeic-1'],
+      customFlashcards: [
+        { id: 'fc-2', track: 'toeic', lang: 'en-US', stage: '450', pattern: 'B', pos: 'n', meaning: 'b', nuance: '', jp: '', en: '', isCustom: true },
+      ],
+      studyHistory: [
+        { id: 'h-2', track: 'toeic', title: 'S2', subtitle: 'ok', dateLabel: 'Dec 10', xp: 20, kind: 'srs' },
+        { id: 'h-1', track: 'jlpt', title: 'S1-upd', subtitle: 'ok', dateLabel: 'Dec 17', xp: 30, kind: 'srs' },
+      ],
+      dailyCheckins: [
+        { dateIso: '2026-12-17', completedMinutes: 4, reviewsCount: 9 },
+        { dateIso: '2026-12-10', completedMinutes: 5, reviewsCount: 2 },
+      ],
+      completedStages: {
+        constructor: { stageId: 'constructor', track: 'jlpt', level: 'JLPT N5', stars: 3, bestAccuracy: 100, attempts: 1, xpEarned: 50, completedAt: '2026-12-17T09:00:00.000Z' },
+      },
+      grammarProgress: { g1: null },
+    },
+    base,
+    '2026-12-17T09:00:00.000Z'
+  );
+
+  const merged = mergeProfileBackups(existing, incoming);
+  assert.equal(merged.isFreshStart, false);
+  assert.equal(merged.profile.isFreshStart, false);
+  assert.equal(merged.currentLevelByTrack.jlpt, 'JLPT N4');
+  assert.equal(merged.currentLevelByTrack.toeic, 'TOEIC 600');
+  assert.equal(merged.currentLevelByTrack.hsk, 'HSK 2');
+  assert.equal(merged.profile.currentLevelByTrack.jlpt, 'JLPT N4');
+  assert.equal(merged.streakDays, 7);
+  assert.equal(merged.xpToday, 60);
+  assert.equal(merged.lastStreakDate, '2026-12-17');
+  assert.equal(merged.streakFreezes, 1);
+  assert.deepEqual(merged.savedGrammarIds, ['jlpt-n5-wa', 'jlpt-n4-teiru', 'toeic-1']);
+  assert.deepEqual(merged.customFlashcards.map((c) => c.id), ['fc-2', 'fc-1']);
+  assert.deepEqual(merged.studyHistory.map((h) => h.id), ['h-2', 'h-1']);
+  assert.equal(merged.studyHistory.find((h) => h.id === 'h-1')?.title, 'S1-upd');
+  assert.deepEqual(merged.dailyCheckins, [
+    { dateIso: '2026-12-17', completedMinutes: 10, reviewsCount: 9 },
+    { dateIso: '2026-12-10', completedMinutes: 5, reviewsCount: 2 },
+  ]);
+  assert.equal(merged.grammarProgress.g1.srsStageNum, 4);
+  assert.equal(Object.hasOwn(merged.completedStages, 'constructor'), false);
+
+  // Fresh push without replace keeps existing data, lists, and settings; replace: true clears omitted fields but keeps createdAt
+  const freshPush = resolveUpsertProfileBackup(
+    'default',
+    {
+      isFreshStart: true,
+      learnerName: 'Other',
+      xpEarned: 0,
+      completedStages: {},
+      grammarProgress: {},
+      savedGrammarIds: [],
+      customFlashcards: [],
+      studyHistory: [],
+      dailyCheckins: [],
+    },
+    existing,
+    undefined,
+    '2026-12-17T10:00:00.000Z'
+  );
+  assert.equal(freshPush.xpEarned, 300);
+  assert.equal(freshPush.isFreshStart, false);
+  assert.equal(freshPush.learnerName, existing.learnerName);
+  assert.deepEqual(freshPush.savedGrammarIds, existing.savedGrammarIds);
+  assert.equal(freshPush.customFlashcards.length, 1);
+
+  const replaced = resolveUpsertProfileBackup(
+    'default',
+    { isFreshStart: true, xpEarned: 0 },
+    existing,
+    { replace: true },
+    '2026-12-17T11:00:00.000Z'
+  );
+  assert.equal(replaced.isFreshStart, true);
+  assert.equal(replaced.xpEarned, 0);
+  assert.equal(replaced.streakDays, 0);
+  assert.equal(replaced.longestStreak, 0);
+  assert.equal(replaced.profile.createdAt, existing.profile.createdAt);
+  assert.notEqual(replaced.profile.createdAt, replaced.profile.updatedAt);
+  assert.deepEqual(replaced.savedGrammarIds, []);
+  assert.deepEqual(replaced.customFlashcards, []);
+  assert.deepEqual(replaced.dailyCheckins, []);
+
+  // Zero-XP fresh-start profile with streakDays > 0 still merges; impossible calendar dates are rejected
+  const zeroXpStreak = normalizeBackupPayload(
+    'default',
+    { isFreshStart: true, xpEarned: 0, streakDays: 3, lastStreakDate: '2026-12-16' },
+    null,
+    '2026-12-16T00:00:00.000Z'
+  );
+  const keptStreak = resolveUpsertProfileBackup(
+    'default',
+    { isFreshStart: true, xpEarned: 0, streakDays: 0, lastStreakDate: null },
+    zeroXpStreak
+  );
+  assert.equal(keptStreak.streakDays, 3);
+  assert.equal(keptStreak.lastStreakDate, '2026-12-16');
+
+  const invalidDate = normalizeBackupPayload(
+    'default',
+    { lastStreakDate: '2026-13-01' },
+    zeroXpStreak
+  );
+  assert.equal(invalidDate.lastStreakDate, '2026-12-16');
+  const invalidLeap = normalizeBackupPayload('default', { lastStreakDate: '2026-02-29' }, null);
+  assert.equal(invalidLeap.lastStreakDate, null);
+});
+
+test('auth and CORS run before express.json parsing', async () => {
+  await withServer(
+    { API_AUTH_TOKEN: 'secret', CORS_ORIGIN: 'https://app.example.com' },
+    { isProduction: false },
+    async (baseUrl) => {
+      const unauthBadJson = await fetch(`${baseUrl}/api/import`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://app.example.com',
+        },
+        body: '{invalid-json',
+      });
+      assert.equal(unauthBadJson.status, 401);
+      assert.equal(unauthBadJson.headers.get('access-control-allow-origin'), 'https://app.example.com');
+
+      const authBadJson = await fetch(`${baseUrl}/api/import`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer secret',
+          Origin: 'https://app.example.com',
+        },
+        body: '{invalid-json',
+      });
+      assert.equal(authBadJson.status, 400);
+      assert.equal(authBadJson.headers.get('access-control-allow-origin'), 'https://app.example.com');
+    }
+  );
 });

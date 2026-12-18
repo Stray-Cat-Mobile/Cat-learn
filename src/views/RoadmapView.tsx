@@ -355,7 +355,7 @@ export function RoadmapView() {
               const maxStarsInLevel = levelStages.length * 3;
               const bossStage = levelStages.find((s) => s.isBoss);
               const bossCleared = Boolean(bossStage && (completedStages[bossStage.id]?.stars ?? 0) >= 1);
-              const levelCompleted = isLevelClearedByProgress || bossCleared;
+              const levelCompleted = !isLocked && (isLevelClearedByProgress || bossCleared);
 
               const nextPlayableInLevel = !isLocked
                 ? findNextPlayableStage(levelStages, completedStages, currentTrackLevel)
@@ -523,9 +523,11 @@ export function RoadmapView() {
                                 ? 'w-20 h-20'
                                 : 'w-[70px] h-[70px]';
 
-                              let nodeStyleClass =
-                                'bg-surface-2 border-2 border-b-4 border-line text-ink-2 opacity-80';
-                              if (isCompleted) {
+                              let nodeStyleClass: string;
+                              if (!unlocked) {
+                                nodeStyleClass =
+                                  'bg-surface-2 border-2 border-b-4 border-line text-ink-2 opacity-80';
+                              } else if (isCompleted) {
                                 nodeStyleClass =
                                   stage.isBoss || stars === 3
                                     ? 'bg-amber-400 border-2 border-amber-500 border-b-[5px] border-b-amber-600 text-amber-950 shadow-md'
@@ -534,7 +536,7 @@ export function RoadmapView() {
                                 nodeStyleClass = stage.isBoss
                                   ? 'bg-gradient-to-br from-amber-400 to-primary border-2 border-amber-500 border-b-[5px] border-b-inverse text-on-primary shadow-[0_0_26px_color-mix(in_srgb,var(--bp-primary)_48%,transparent)]'
                                   : 'bg-primary border-2 border-primary border-b-[5px] border-b-inverse text-on-primary shadow-[0_0_24px_color-mix(in_srgb,var(--bp-primary)_45%,transparent)]';
-                              } else if (unlocked) {
+                              } else {
                                 nodeStyleClass =
                                   'bg-primary-soft border-2 border-primary/50 border-b-[5px] border-b-primary/70 text-primary shadow-sm';
                               }

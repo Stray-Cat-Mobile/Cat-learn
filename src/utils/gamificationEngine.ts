@@ -103,8 +103,6 @@ const JP_COMPOUND_PAIRS = new Set([
   'にも',
   'でも',
   'のは',
-  'から',
-  'まで',
   'への',
   'との',
   'での',
@@ -769,6 +767,13 @@ function buildMeaningChoiceExercise(
   };
 }
 
+function quizMatchesGrammar(quiz: QuizQuestion, grammar: GrammarPointItem): boolean {
+  const ans = quiz.options[quiz.answer]?.trim();
+  if (!ans) return false;
+  const core = extractCorePattern(grammar.title).trim();
+  return core.length > 0 && (ans.includes(core) || core.includes(ans));
+}
+
 function buildFillBlankExercise(
   id: string,
   grammar: GrammarPointItem,
@@ -814,43 +819,43 @@ function buildFillBlankExercise(
     };
   }
 
-  // Try matching a curated quiz question whose prompt shares text with this grammar's examples
-  const core = extractCorePattern(grammar.title);
-  const matchedQuiz = trackQuizzes.find((q) => {
-    const ans = q.options[q.answer];
-    if (!ans) return false;
-    return ans.includes(core) || core.includes(ans) || grammar.examples.some((ex) => ex.includes(ans));
-  });
+  // Try matching a curated same-level quiz question whose answer matches this grammar's core pattern
+  const grammarLevel = normalizeTrackLevel(grammar.track, grammar.level);
+  const matchedQuiz = trackQuizzes.find(
+    (q) =>
+      q.level &&
+      normalizeTrackLevel(grammar.track, q.level) === grammarLevel &&
+      quizMatchesGrammar(q, grammar)
+  );
 
   if (matchedQuiz && matchedQuiz.options[matchedQuiz.answer]) {
-    const correctAnswer = matchedQuiz.options[matchedQuiz.answer];
     const parts = matchedQuiz.prompt.split(/（[\s　]+）|_{3,}/);
     const sentenceBefore = parts.length >= 2 ? parts[0] : '';
     const sentenceAfter = parts.length >= 2 ? parts.slice(1).join('') : '';
-    const options = collectFourOptions(
-      correctAnswer,
-      matchedQuiz.options,
-      FALLBACK_DISTRACTORS_BY_TRACK[grammar.track],
-      id
-    );
-    return {
-      id,
-      kind: 'fill-blank',
-      grammarId: grammar.id,
-      prompt: 'Choose the best pattern to complete the sentence',
-      subtitle: matchedQuiz.en,
-      sentenceBefore,
-      sentenceAfter,
-      targetSpeech:
-        parts.length >= 2
-          ? `${sentenceBefore}${correctAnswer}${sentenceAfter}`
-          : grammar.examples[0] || matchedQuiz.prompt,
-      langCode,
-      options,
-      correctAnswer,
-      explanation: buildGrammarExplanation(grammar),
-      hint: grammar.construction || grammar.pos,
-    };
+    if (parts.length >= 2 && (sentenceBefore.trim().length > 0 || sentenceAfter.trim().length > 0)) {
+      const correctAnswer = matchedQuiz.options[matchedQuiz.answer];
+      const options = collectFourOptions(
+        correctAnswer,
+        matchedQuiz.options,
+        FALLBACK_DISTRACTORS_BY_TRACK[grammar.track],
+        id
+      );
+      return {
+        id,
+        kind: 'fill-blank',
+        grammarId: grammar.id,
+        prompt: 'Choose the best pattern to complete the sentence',
+        subtitle: matchedQuiz.en,
+        sentenceBefore,
+        sentenceAfter,
+        targetSpeech: `${sentenceBefore}${correctAnswer}${sentenceAfter}`,
+        langCode,
+        options,
+        correctAnswer,
+        explanation: buildGrammarExplanation(grammar),
+        hint: grammar.construction || grammar.pos,
+      };
+    }
   }
 
   const synth = findSynthesizedBlank(grammar, false);
@@ -1063,8 +1068,11 @@ function buildQuizFillBlankExercise(
   if (!correctAnswer) return null;
 
   const parts = quiz.prompt.split(/（[\s　]+）|_{3,}/);
-  const sentenceBefore = parts.length >= 2 ? parts[0] : '';
-  const sentenceAfter = parts.length >= 2 ? parts.slice(1).join('') : '';
+  if (parts.length < 2) return null;
+  const sentenceBefore = parts[0];
+  const sentenceAfter = parts.slice(1).join('');
+  if (sentenceBefore.trim().length === 0 && sentenceAfter.trim().length === 0) return null;
+
   const options = collectFourOptions(
     correctAnswer,
     quiz.options,
@@ -1076,12 +1084,11 @@ function buildQuizFillBlankExercise(
     id,
     kind: 'fill-blank',
     grammarId: fallbackGrammar.id,
-    prompt: parts.length >= 2 ? 'Boss Checkpoint: Complete the sentence' : quiz.prompt,
+    prompt: 'Boss Checkpoint: Complete the sentence',
     subtitle: quiz.en,
     sentenceBefore,
     sentenceAfter,
-    targetSpeech:
-      parts.length >= 2 ? `${sentenceBefore}${correctAnswer}${sentenceAfter}` : quiz.prompt,
+    targetSpeech: `${sentenceBefore}${correctAnswer}${sentenceAfter}`,
     langCode,
     options,
     correctAnswer,
@@ -1177,24 +1184,39 @@ export function buildExercisesForStage(
     ),
     buildSentenceBuildExercise(
       `${stage.id}-ex-4`,
-      pickGrammar(0),
+      pickGrammar(3),
       trackSrs,
       trackFlashcards,
       langCode
     ),
   ];
 
-  const bossQuiz = levelQuizzes[0]
-    ? buildQuizFillBlankExercise(`${stage.id}-ex-5`, levelQuizzes[0], pickGrammar(1), langCode)
-    : null;
-
-  if (bossQuiz) {
-    exercises.push(bossQuiz);
-  } else {
-    exercises.push(
-      buildMeaningChoiceExercise(`${stage.id}-ex-5`, pickGrammar(1), trackGrammar, langCode)
-    );
+  const ex5Id = `${stage.id}-ex-5`;
+  const ex5Target = pickGrammar(4);
+  let bossQuiz: StageExercise | null = null;
+  for (const q of levelQuizzes) {
+    if (!quizMatchesGrammar(q, ex5Target)) continue;
+    const candidate = buildQuizFillBlankExercise(ex5Id, q, ex5Target, langCode);
+    if (candidate) {
+      bossQuiz = candidate;
+      break;
+    }
   }
+  if (!bossQuiz) {
+    for (const q of levelQuizzes) {
+      const matchedGrammar = fallbackGrammar.find((g) => quizMatchesGrammar(q, g));
+      if (!matchedGrammar) continue;
+      const candidate = buildQuizFillBlankExercise(ex5Id, q, matchedGrammar, langCode);
+      if (candidate) {
+        bossQuiz = candidate;
+        break;
+      }
+    }
+  }
+
+  exercises.push(
+    bossQuiz ?? buildMeaningChoiceExercise(ex5Id, ex5Target, trackGrammar, langCode)
+  );
 
   exercises.push(
     buildTypeAnswerExercise(
@@ -1209,14 +1231,14 @@ export function buildExercisesForStage(
 }
 
 function normalizeAnswerForCompare(raw: string, stripGrammarMarkers: boolean): string {
-  let text = raw.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+  let text = raw.trim();
   if (stripGrammarMarkers) {
     text = text
-      .replace(/^[～~…・\-]+/, '')
-      .replace(/[～~…・\-。.?？!！]+$/, '')
+      .replace(/^[～〜~…・\-]+/, '')
+      .replace(/[～〜~…・\-。.?？!！]+$/, '')
       .trim();
   }
-  return text;
+  return text.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 export function checkStageExerciseAnswer(
@@ -1476,13 +1498,15 @@ export function applyDailyActivity(
   }
 
   const nextLongestStreak = Math.max(baseLongest, nextStreakDays);
+  const nextLastStreakDate =
+    lastStreakDate && diffCalendarDays(lastStreakDate, todayIso) < 0 ? lastStreakDate : todayIso;
 
   const nextState: StreakSnapshot = {
     streakDays: nextStreakDays,
     longestStreak: nextLongestStreak,
     xpToday: nextXpToday,
     dailyXpGoal,
-    lastStreakDate: todayIso,
+    lastStreakDate: nextLastStreakDate,
     streakFreezes,
     completedToday: true,
     streakExtendedToday,

@@ -9,7 +9,7 @@ const DEFAULT_ELEVENLABS_VOICES: Record<VoicePreset, string> = {
 let activeAudioEl: HTMLAudioElement | null = null;
 const audioUrlCache = new Map<string, string>();
 
-function stopActiveAudio(): void {
+export function stopActiveAudio(): void {
   if (activeAudioEl) {
     try {
       activeAudioEl.pause();

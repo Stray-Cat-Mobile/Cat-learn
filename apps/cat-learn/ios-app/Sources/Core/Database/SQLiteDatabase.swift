@@ -1072,6 +1072,7 @@ public final class SQLiteDatabase {
         xpDelta: Int,
         reviewsDelta: Int = 0,
         minutesDelta: Int = 1,
+        countsAsActivity: Bool = false,
         now: Date = Date()
     ) throws -> (profile: ProfileRecord, streakUpdate: StreakUpdateResult) {
         let nowIso = SRSEngine.formatISO8601(now)
@@ -1091,7 +1092,7 @@ public final class SQLiteDatabase {
             gainedXp: max(0, xpDelta),
             todayIso: todayIso,
             vacationMode: profile.vacationMode,
-            countsAsActivity: xpDelta > 0 || reviewsDelta > 0
+            countsAsActivity: countsAsActivity || xpDelta > 0 || reviewsDelta > 0
         )
 
         var nextReviewsToday = profile.lastActiveDate == todayIso ? profile.reviewsCompletedToday : 0
@@ -1934,10 +1935,14 @@ public final class SQLiteDatabase {
                     "INSERT INTO daily_checkins (profile_id, date_iso, completed_minutes, reviews_count) VALUES (?, ?, ?, ?)",
                     params: [.text(profileId), .text(targetDate), .int(profile.dailyGoalMinutes), .int(profile.reviewsCompletedToday)]
                 )
-                if profile.streakDays == 0 {
-                    try runUpdate(
-                        "UPDATE profiles SET streak_days = 1, last_active_date = ?, updated_at = ? WHERE id = ?",
-                        params: [.text(todayIso), .text(SRSEngine.formatISO8601(now)), .text(profileId)]
+                if targetDate == todayIso {
+                    _ = try recordStudyActivityTx(
+                        profileId: profileId,
+                        xpDelta: 0,
+                        reviewsDelta: 0,
+                        minutesDelta: 0,
+                        countsAsActivity: true,
+                        now: now
                     )
                 }
                 return true
@@ -1956,7 +1961,7 @@ public final class SQLiteDatabase {
         now: Date = Date()
     ) throws {
         try inTransaction {
-            let profile = try requireProfile(profileId)
+            _ = try requireProfile(profileId)
             _ = try insertStudyHistoryTx(
                 profileId: profileId,
                 grammarId: grammarId,
@@ -1977,12 +1982,14 @@ public final class SQLiteDatabase {
                 """,
                 params: [.text(profileId), .text(todayIso)]
             )
-            if profile.streakDays == 0 {
-                try runUpdate(
-                    "UPDATE profiles SET streak_days = 1, last_active_date = ?, updated_at = ? WHERE id = ?",
-                    params: [.text(todayIso), .text(SRSEngine.formatISO8601(now)), .text(profileId)]
-                )
-            }
+            _ = try recordStudyActivityTx(
+                profileId: profileId,
+                xpDelta: 0,
+                reviewsDelta: 0,
+                minutesDelta: 0,
+                countsAsActivity: true,
+                now: now
+            )
         }
     }
 
