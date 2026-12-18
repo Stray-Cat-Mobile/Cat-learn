@@ -639,7 +639,7 @@ test('merge preserves chatMessages, notifications, weeklyCheckins, isFreshStart:
       lastStreakDate: '2026-12-18', // Friday (week of Mon 2026-12-14)
       streakDays: 3,
       weeklyCheckins: [true, false, false, false, true, false, false],
-      notifications: [{ id: 'n-1', title: 'Milestone', body: 'Nice', time: '1m', read: false, icon: 'star' }],
+      notifications: [{ id: 'n-1', title: 'Milestone', body: 'Nice', time: '1m', unread: false, icon: 'star' }],
       chatMessages: [
         { id: 'welcome', sender: 'ai', text: 'Welcome' },
         { id: 'u-1', sender: 'user', text: 'Explain は' },
@@ -715,7 +715,7 @@ test('merge preserves chatMessages, notifications, weeklyCheckins, isFreshStart:
       dailyXpGoal: 50,
       savedGrammarIds: ['g-new'],
       chatMessages: [{ id: 'welcome', sender: 'ai', text: 'Welcome' }],
-      notifications: [{ id: 'n-default', title: 'Default', body: '', time: 'now', read: false, icon: 'bell' }],
+      notifications: [{ id: 'n-default', title: 'Default', body: '', time: 'now', unread: true, icon: 'bell' }],
     },
     newLearner,
     undefined,
@@ -735,15 +735,18 @@ test('merge preserves chatMessages, notifications, weeklyCheckins, isFreshStart:
       isFreshStart: true,
       xpEarned: 0,
       savedGrammarIds: ['g-new'],
-      chatMessages: [{ id: 'welcome', sender: 'ai', text: 'Welcome' }],
+      chatMessages: [
+        { id: 'welcome', sender: 'ai', text: 'Welcome' },
+        { id: 'u-9', sender: 'user', text: 'Question' },
+      ],
     },
     iosLikeLearner,
     undefined,
     '2026-12-18T12:06:00.000Z'
   );
-  assert.deepEqual(iosBookmarkPush.chatMessages.map((m) => m.id), ['m1']);
+  assert.deepEqual(iosBookmarkPush.chatMessages.map((m) => m.id), ['m1', 'u-9']);
 
-  // Same-week conflict ORs weeklyCheckins, keeps chatMessages oldest-first, merges notifications & flashcard SRS & duplicate-key entries
+  // Same-week conflict ORs weeklyCheckins, keeps chatMessages oldest-first, keeps read alerts read, merges flashcard SRS & duplicate-key entries
   const sameWeekConflict = resolveUpsertProfileBackup(
     'default',
     {
@@ -751,7 +754,10 @@ test('merge preserves chatMessages, notifications, weeklyCheckins, isFreshStart:
       xpEarned: 200,
       lastStreakDate: '2026-12-17', // Thursday, same week
       weeklyCheckins: [false, true, false, false, false, false, false],
-      notifications: [{ id: 'n-2', title: 'Other', body: 'Hi', time: '2m', read: false, icon: 'bell' }],
+      notifications: [
+        { id: 'n-1', title: 'Milestone', body: 'Nice', time: '1m', unread: true, icon: 'star' },
+        { id: 'n-2', title: 'Other', body: 'Hi', time: '2m', unread: true, icon: 'bell' },
+      ],
       chatMessages: [
         { id: 'welcome', sender: 'ai', text: 'Welcome' },
         { id: 'u-2', sender: 'user', text: 'Offline question' },
@@ -776,7 +782,9 @@ test('merge preserves chatMessages, notifications, weeklyCheckins, isFreshStart:
   );
   assert.deepEqual(sameWeekConflict.weeklyCheckins, [true, true, false, false, true, false, false]);
   assert.deepEqual(sameWeekConflict.chatMessages.map((m) => m.id), ['welcome', 'u-1', 'a-1', 'u-2']);
-  assert.deepEqual(sameWeekConflict.notifications.map((n) => n.id), ['n-2', 'n-1']);
+  assert.deepEqual(sameWeekConflict.notifications.map((n) => n.id), ['n-1', 'n-2']);
+  assert.equal(sameWeekConflict.notifications.find((n) => n.id === 'n-1')?.unread, false);
+  assert.equal(sameWeekConflict.notifications.find((n) => n.id === 'n-2')?.unread, true);
   assert.equal(sameWeekConflict.customFlashcards.find((c) => c.id === 'fc-1')?.srsStageNum, 4);
   assert.equal(sameWeekConflict.customFlashcards.find((c) => c.id === 'fc-tie')?.meaning, 'edited');
   assert.deepEqual(sameWeekConflict.customQuizzes.jlpt?.map((q) => q.prompt), ['Q1', 'Q2']);
@@ -786,18 +794,67 @@ test('merge preserves chatMessages, notifications, weeklyCheckins, isFreshStart:
   assert.equal(sameWeekConflict.practicedCharDetails[0].strokeCount, 5);
   assert.equal(sameWeekConflict.practicedCharDetails[0].practicedAt, '2026-12-18T12:00:00.000Z');
 
-  // Different-week conflict keeps newer week's weeklyCheckins
+  // Different-week conflict keeps newer week's weeklyCheckins and lastActiveDate
   const olderWeekConflict = resolveUpsertProfileBackup(
     'default',
     {
       isFreshStart: true,
       xpEarned: 100,
       lastStreakDate: '2026-12-10', // Previous week (Mon 2026-12-07)
+      profile: { lastActiveDate: '2026-12-10' },
       weeklyCheckins: [false, false, true, true, false, false, false],
     },
-    newLearner,
+    { ...newLearner, reviewsCompletedToday: 12, profile: { ...newLearner.profile, reviewsCompletedToday: 12, lastActiveDate: '2026-12-18' } },
     { baseUpdatedAt: '2026-12-10T00:00:00.000Z' },
     '2026-12-18T12:15:00.000Z'
   );
   assert.deepEqual(olderWeekConflict.weeklyCheckins, [true, false, false, false, true, false, false]);
+  assert.equal(olderWeekConflict.reviewsCompletedToday, 12);
+  assert.equal(olderWeekConflict.profile.lastActiveDate, '2026-12-18');
+
+  // Active fresh device (isFreshStart: true, xpEarned: 400) merging into legacy (isFreshStart: false, xpEarned: 240)
+  // keeps legacy scalar prefs, preserves new alerts/chat without mid-thread welcome, advances lastActiveDate, and keeps iOS back-filled dailyCheckins
+  const legacyProfile = normalizeBackupPayload(
+    'default',
+    {
+      isFreshStart: false,
+      learnerName: 'Legacy',
+      xpEarned: 240,
+      lastStreakDate: '2026-12-10',
+      profile: { lastActiveDate: '2026-12-10' },
+      notifications: [{ id: 'n-1', title: 'Old', body: '', time: '2d', unread: false, icon: 'star' }],
+      chatMessages: [{ id: 'm-1', sender: 'user', text: 'Earlier' }],
+      dailyCheckins: [{ dateIso: '2026-12-14', completedMinutes: 10, reviewsCount: 1 }],
+      weeklyCheckins: [true, false, false, false, false, false, false],
+    },
+    null,
+    '2026-12-10T10:00:00.000Z'
+  );
+  const freshIntoLegacy = resolveUpsertProfileBackup(
+    'default',
+    {
+      isFreshStart: true,
+      learnerName: 'Fresh',
+      xpEarned: 400,
+      reviewsCompletedToday: 5,
+      lastStreakDate: '2026-12-16',
+      profile: { lastActiveDate: '2026-12-16' },
+      notifications: [{ id: 'n-2', title: 'Unlocked JLPT N4!', body: '', time: 'now', unread: true, icon: 'flame' }],
+      chatMessages: [
+        { id: 'welcome', sender: 'ai', text: 'Welcome' },
+        { id: 'u-2', sender: 'user', text: 'New question' },
+      ],
+      dailyCheckins: [{ dateIso: '2026-12-16', completedMinutes: 8, reviewsCount: 5 }],
+      weeklyCheckins: [false, false, true, false, false, false, false],
+    },
+    legacyProfile,
+    { baseUpdatedAt: '2026-12-09T00:00:00.000Z' },
+    '2026-12-16T12:00:00.000Z'
+  );
+  assert.equal(freshIntoLegacy.learnerName, 'Legacy');
+  assert.equal(freshIntoLegacy.xpEarned, 400);
+  assert.equal(freshIntoLegacy.profile.lastActiveDate, '2026-12-16');
+  assert.deepEqual(freshIntoLegacy.notifications.map((n) => n.id), ['n-2', 'n-1']);
+  assert.deepEqual(freshIntoLegacy.chatMessages.map((m) => m.id), ['m-1', 'u-2']);
+  assert.deepEqual(freshIntoLegacy.weeklyCheckins, [true, false, true, false, false, false, false]);
 });

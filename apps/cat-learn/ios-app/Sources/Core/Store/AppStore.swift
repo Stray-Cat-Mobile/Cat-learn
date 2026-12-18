@@ -1679,6 +1679,7 @@ public final class AppStore: ObservableObject {
         }
         let sameProfile = activeProfileId == targetProfileId
         if res.ok {
+            bumpPushSeq(for: targetProfileId)
             let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
             let mutationUnchanged = mutationVersion(for: targetProfileId) == versionBeforePush
             let replaceUnchanged = replaceVersion(for: targetProfileId) == replaceVersionBeforePush
@@ -1748,9 +1749,10 @@ public final class AppStore: ObservableObject {
             return false
         }
         let targetProfileId = activeProfileId
+        let seqBeforePull = pushSeq(for: targetProfileId)
         syncStatus = .syncing
         let res = await SyncService.pullBootstrap(serverURL: trimmed, profileId: targetProfileId, authToken: apiAuthToken)
-        guard activeProfileId == targetProfileId else {
+        guard activeProfileId == targetProfileId, pushSeq(for: targetProfileId) == seqBeforePull else {
             return false
         }
         if res.ok, let payload = res.payload,
@@ -1811,8 +1813,9 @@ public final class AppStore: ObservableObject {
             return false
         }
 
+        let seqBeforePull = pushSeq(for: targetProfileId)
         let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: targetProfileId, authToken: apiAuthToken)
-        guard activeProfileId == targetProfileId else {
+        guard activeProfileId == targetProfileId, pushSeq(for: targetProfileId) == seqBeforePull else {
             return false
         }
         guard pullRes.ok, let remote = pullRes.payload else {

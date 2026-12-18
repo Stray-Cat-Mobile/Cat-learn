@@ -1517,10 +1517,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (requestSeq !== pushRequestSeqRef.current) {
           return true;
         }
+        pushRequestSeqRef.current += 1;
         const hasNewerLocalEdit = payloadSignatureRef.current !== sentSignature;
         writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
-        if (!hasNewerLocalEdit) {
-          if (!shouldReplace && json.bootstrap) {
+        if (!hasNewerLocalEdit || shouldReplace) {
+          if (!hasNewerLocalEdit && !shouldReplace && json.bootstrap) {
             applyBackupPayloadRef.current(json.bootstrap as unknown as Record<string, unknown>);
           }
           const syncedTs = json.bootstrap?.updatedAt || new Date().toISOString();
@@ -1557,6 +1558,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLastSyncError(health?.error || 'MongoDB is disconnected or unreachable.');
       return false;
     }
+    const seqBeforePull = pushRequestSeqRef.current;
     try {
       const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
         headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
@@ -1564,6 +1566,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const json = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
         error?: string;
       };
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        return false;
+      }
       if (!res.ok) {
         const msg =
           res.status === 401
@@ -1583,6 +1588,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
       return true;
     } catch (err) {
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        return false;
+      }
       const msg = err instanceof Error ? err.message : 'Network error during cloud pull';
       setSyncStatus('offline');
       setLastSyncError(msg);
@@ -1621,6 +1629,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
 
+    const seqBeforePull = pushRequestSeqRef.current;
     try {
       const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
         headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
@@ -1628,6 +1637,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
         error?: string;
       };
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        return false;
+      }
       if (!res.ok) {
         setSyncStatus(res.status === 503 ? 'offline' : 'error');
         setLastSyncError(
@@ -1667,6 +1679,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage('bunpro_last_synced_at_v1', syncedTs);
       return true;
     } catch (err) {
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        return false;
+      }
       const msg = err instanceof Error ? err.message : 'Network error during sync';
       setSyncStatus('offline');
       setLastSyncError(msg);
@@ -1693,6 +1708,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      const seqBeforePull = pushRequestSeqRef.current;
       try {
         const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
           headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
@@ -1701,6 +1717,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
           error?: string;
         };
+        if (cancelled) return;
+        if (pushRequestSeqRef.current !== seqBeforePull) {
+          lastAppliedSignatureRef.current = payloadSignatureRef.current;
+          hasBootstrappedRef.current = true;
+          return;
+        }
         if (!res.ok) {
           lastAppliedSignatureRef.current = payloadSignatureRef.current;
           hasBootstrappedRef.current = true;
@@ -1749,6 +1771,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         lastAppliedSignatureRef.current = payloadSignatureRef.current;
         hasBootstrappedRef.current = true;
+        if (pushRequestSeqRef.current !== seqBeforePull) {
+          return;
+        }
         setSyncStatus('offline');
         setLastSyncError(err instanceof Error ? err.message : 'Unable to reach cloud sync server');
       }
