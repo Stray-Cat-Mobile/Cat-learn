@@ -1033,9 +1033,37 @@ function pickNewerIso(a: string, b: string): string {
   return b >= a ? b : a;
 }
 
+function getWeekMondayIso(dateIso: string): string {
+  if (!dateIso) return '';
+  const ms = Date.parse(`${dateIso}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  const offset = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - offset);
+  return d.toISOString().slice(0, 10);
+}
+
+function isIncomingNewerReview(
+  prev: { lastReviewedAt?: unknown; reviewsCount?: unknown },
+  inc: { lastReviewedAt?: unknown; reviewsCount?: unknown }
+): boolean {
+  const prevMs = Date.parse(typeof prev.lastReviewedAt === 'string' ? prev.lastReviewedAt : '');
+  const incMs = Date.parse(typeof inc.lastReviewedAt === 'string' ? inc.lastReviewedAt : '');
+  const prevValid = Number.isFinite(prevMs);
+  const incValid = Number.isFinite(incMs);
+  if (prevValid && incValid && prevMs !== incMs) {
+    return incMs > prevMs;
+  }
+  if (prevValid !== incValid) {
+    return incValid;
+  }
+  return asNonNegativeInt(inc.reviewsCount, 0) >= asNonNegativeInt(prev.reviewsCount, 0);
+}
+
 export function mergeProfileBackups(
   existing: ProgressBackupPayload,
-  incoming: ProgressBackupPayload
+  incoming: ProgressBackupPayload,
+  keepExistingPrefs: boolean = false
 ): ProgressBackupPayload {
   const completedStages: Record<string, StageCompletionRecord> = {};
   for (const [stageId, entry] of Object.entries(existing.completedStages || {})) {
@@ -1070,19 +1098,9 @@ export function mergeProfileBackups(
       grammarProgress[grammarId] = inc as GrammarProgressEntry;
       continue;
     }
-    const prevMs = Date.parse(typeof prev.lastReviewedAt === 'string' ? prev.lastReviewedAt : '');
-    const incMs = Date.parse(typeof inc.lastReviewedAt === 'string' ? inc.lastReviewedAt : '');
-    const prevValid = Number.isFinite(prevMs);
-    const incValid = Number.isFinite(incMs);
-    let pickIncoming: boolean;
-    if (prevValid && incValid && prevMs !== incMs) {
-      pickIncoming = incMs > prevMs;
-    } else if (prevValid !== incValid) {
-      pickIncoming = incValid;
-    } else {
-      pickIncoming = (inc.reviewsCount ?? 0) >= (prev.reviewsCount ?? 0);
-    }
-    grammarProgress[grammarId] = pickIncoming ? (inc as GrammarProgressEntry) : prev;
+    grammarProgress[grammarId] = isIncomingNewerReview(prev, inc)
+      ? (inc as GrammarProgressEntry)
+      : prev;
   }
 
   const isFreshStart = Boolean(existing.isFreshStart && incoming.isFreshStart);
@@ -1134,7 +1152,27 @@ export function mergeProfileBackups(
   const savedGrammarIds = unionStrings(existing.savedGrammarIds, incoming.savedGrammarIds);
   const readNewsIds = unionStrings(existing.readNewsIds, incoming.readNewsIds);
   const practicedChars = unionStrings(existing.practicedChars, incoming.practicedChars);
-  const customFlashcards = mergeById(existing.customFlashcards, incoming.customFlashcards);
+  const existingCards = new Map<string, FlashcardItem>();
+  for (const item of existing.customFlashcards || []) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || !item.id.trim()) continue;
+    existingCards.set(item.id, item as FlashcardItem);
+  }
+  const customFlashcards: FlashcardItem[] = [];
+  const seenCardIds = new Set<string>();
+  for (const item of incoming.customFlashcards || []) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || !item.id.trim()) continue;
+    if (seenCardIds.has(item.id)) continue;
+    seenCardIds.add(item.id);
+    const prev = existingCards.get(item.id);
+    customFlashcards.push(
+      prev && !isIncomingNewerReview(prev, item as FlashcardItem) ? prev : (item as FlashcardItem)
+    );
+  }
+  for (const item of existingCards.values()) {
+    if (!seenCardIds.has(item.id)) {
+      customFlashcards.push(item);
+    }
+  }
   const customNews = mergeById(existing.customNews, incoming.customNews);
   const customQuizSets = mergeById(existing.customQuizSets, incoming.customQuizSets);
   const quizAttempts = mergeById(existing.quizAttempts, incoming.quizAttempts);
@@ -1246,12 +1284,35 @@ export function mergeProfileBackups(
     b.dateIso.localeCompare(a.dateIso)
   );
 
+  const notifications = mergeById(existing.notifications, incoming.notifications);
+  const chatMessages = mergeById(incoming.chatMessages, existing.chatMessages);
+
+  const existingWeek = getWeekMondayIso(existingDate);
+  const incomingWeek = getWeekMondayIso(incomingDate);
+  const existingWeekly = asWeeklyCheckins(existing.weeklyCheckins);
+  const incomingWeekly = asWeeklyCheckins(incoming.weeklyCheckins);
+  let weeklyCheckins: boolean[];
+  if (existingWeek && incomingWeek && existingWeek !== incomingWeek) {
+    weeklyCheckins = existingWeek > incomingWeek ? existingWeekly : incomingWeekly;
+  } else if (existingWeek && !incomingWeek) {
+    weeklyCheckins = existingWeekly;
+  } else if (!existingWeek && incomingWeek) {
+    weeklyCheckins = incomingWeekly;
+  } else {
+    weeklyCheckins = existingWeekly.map((v, i) => Boolean(v || incomingWeekly[i]));
+  }
+
   const xpEarned = Math.max(existing.xpEarned, incoming.xpEarned);
   const longestStreak = Math.max(existing.longestStreak, incoming.longestStreak, streakDays);
 
   // When a fresh-start device merges minor offline items (e.g. a bookmark) into an established profile,
   // keep the established profile's settings/notifications/chat instead of overwriting with defaults.
-  const prefs = incoming.isFreshStart && !existing.isFreshStart ? existing : incoming;
+  const prefs =
+    keepExistingPrefs ||
+    (incoming.isFreshStart && !existing.isFreshStart) ||
+    (!hasCoreProgress(incoming) && hasCoreProgress(existing))
+      ? existing
+      : incoming;
   const createdAt = existing.profile?.createdAt || incoming.profile?.createdAt || incoming.updatedAt;
 
   return {
@@ -1272,6 +1333,9 @@ export function mergeProfileBackups(
     practicedCharDetails,
     studyHistory,
     dailyCheckins,
+    weeklyCheckins,
+    notifications,
+    chatMessages,
     completedStages,
     grammarProgress,
     xpEarned,
@@ -1384,29 +1448,24 @@ export function resolveUpsertProfileBackup(
   }
   if (hasProfileData(existing)) {
     const incomingOnly = normalizeBackupPayload(profileId, body, null, saved.updatedAt);
+    const existingHasCore = hasCoreProgress(existing);
     const matchesBase = Boolean(
       options?.baseUpdatedAt && existing.updatedAt && options.baseUpdatedAt === existing.updatedAt
     );
     if (!hasProfileData(incomingOnly)) {
       // Allow a synced client to delete its last bookmark/custom item when the profile has no core progress;
       // otherwise block an empty fresh-start push from wiping existing progress without replace: true.
-      if (matchesBase && !hasCoreProgress(existing)) {
+      if (matchesBase && !existingHasCore) {
         return saved;
       }
-      return {
-        ...existing,
-        updatedAt: saved.updatedAt,
-        ...(existing.profile
-          ? { profile: { ...existing.profile, updatedAt: saved.updatedAt } }
-          : {}),
-      };
+      return existing;
     }
     // Client is pushing directly on top of the latest server snapshot (no concurrent edit):
     // let intentional unsaves, flashcard deletes, level downgrades, and check-in unchecks stick.
     if (matchesBase) {
       return saved;
     }
-    return mergeProfileBackups(existing, saved);
+    return mergeProfileBackups(existing, saved, !hasCoreProgress(incomingOnly) && existingHasCore);
   }
   return saved;
 }
@@ -1450,6 +1509,9 @@ export async function upsertProfileBackup(
     const saved = resolveUpsertProfileBackup(profileId, body, existing, options, nowIso);
 
     if (existingDoc) {
+      if (saved === existing) {
+        return saved;
+      }
       const result = await col.updateOne(
         { _id: profileId, updatedAt: existingDoc.updatedAt },
         {

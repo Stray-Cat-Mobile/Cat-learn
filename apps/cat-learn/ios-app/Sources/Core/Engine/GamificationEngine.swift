@@ -768,6 +768,54 @@ public enum GamificationEngine {
         return ("", core, "", fallbackSentence, [core, grammar.title])
     }
 
+    private static let subtitleTrailingPunct = CharacterSet(charactersIn: ".?!。？！")
+
+    private static func normalizeSubtitleCheck(_ raw: String) -> String {
+        let collapsed = raw.precomposedStringWithCompatibilityMapping
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        return collapsed
+            .trimmingCharacters(in: subtitleTrailingPunct)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func safeSrsSubtitle(
+        _ en: String,
+        fullSentence: String,
+        speech: String?,
+        track: TrackKey,
+        blank: String?,
+        fallback: String
+    ) -> String {
+        let trimmed = en.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return fallback }
+        let normEn = normalizeSubtitleCheck(trimmed)
+        guard !normEn.isEmpty else { return fallback }
+        if normEn == normalizeSubtitleCheck(fullSentence) {
+            return fallback
+        }
+        if let speech = speech, !speech.isEmpty, normEn == normalizeSubtitleCheck(speech) {
+            return fallback
+        }
+        if track == .toeic, let blank = blank, !blank.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let range = NSRange(normEn.startIndex..<normEn.endIndex, in: normEn)
+            for part in blank.split(separator: "/") {
+                let normPart = normalizeSubtitleCheck(String(part))
+                guard !normPart.isEmpty else { continue }
+                let pattern = "(?<![a-z0-9])\(NSRegularExpression.escapedPattern(for: normPart))(?![a-z0-9])"
+                if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                   regex.firstMatch(in: normEn, options: [], range: range) != nil {
+                    return fallback
+                }
+            }
+        }
+        return trimmed
+    }
+
     private static func selectSentenceForWordBank(
         grammar: GrammarPointItem,
         matchingSrs: [SRSPromptItem],
@@ -795,18 +843,22 @@ public enum GamificationEngine {
         let defaultCue = "\(grammar.title) — \(extractCleanMeaning(grammar))"
 
         for srs in matchingSrs {
-            let speech = srs.speech.isEmpty ? "\(srs.before)\(srs.blank)\(srs.after)" : srs.speech
-            pushCandidate(speech, cue: srs.en.isEmpty ? defaultCue : srs.en)
+            let full = "\(srs.before)\(srs.blank)\(srs.after)"
+            let speech = srs.speech.isEmpty ? full : srs.speech
+            let cue = safeSrsSubtitle(srs.en, fullSentence: full, speech: srs.speech, track: grammar.track, blank: nil, fallback: defaultCue)
+            pushCandidate(speech, cue: cue)
         }
         for fc in matchingFlashcards {
-            pushCandidate(fc.jp, cue: fc.en.isEmpty ? defaultCue : fc.en)
+            let cue = safeSrsSubtitle(fc.en, fullSentence: fc.jp, speech: fc.jp, track: grammar.track, blank: nil, fallback: defaultCue)
+            pushCandidate(fc.jp, cue: cue)
         }
         for ex in grammar.examples {
             let exTrim = ex.trimmingCharacters(in: .whitespacesAndNewlines)
             let matchedSrs = matchingSrs.first { $0.speech.trimmingCharacters(in: .whitespacesAndNewlines) == exTrim }
             let matchedFc = matchingFlashcards.first { $0.jp.trimmingCharacters(in: .whitespacesAndNewlines) == exTrim }
-            let cue = matchedSrs?.en ?? matchedFc?.en ?? defaultCue
-            pushCandidate(ex, cue: cue.isEmpty ? defaultCue : cue)
+            let rawCue = matchedSrs?.en ?? matchedFc?.en ?? ""
+            let cue = safeSrsSubtitle(rawCue, fullSentence: ex, speech: matchedSrs?.speech, track: grammar.track, blank: nil, fallback: defaultCue)
+            pushCandidate(ex, cue: cue)
         }
 
         guard let firstCandidate = candidates.first else {
@@ -905,13 +957,21 @@ public enum GamificationEngine {
                 fallbacks: fallbackDistractorsByTrack[grammar.track] ?? [],
                 seed: id
             )
-            let speech = srs.speech.isEmpty ? "\(srs.before)\(srs.blank)\(srs.after)" : srs.speech
+            let full = "\(srs.before)\(srs.blank)\(srs.after)"
+            let speech = srs.speech.isEmpty ? full : srs.speech
             return StageExercise(
                 id: id,
                 kind: .fillBlank,
                 grammarId: grammar.id,
                 prompt: "Choose the best pattern to complete the sentence",
-                subtitle: srs.en,
+                subtitle: safeSrsSubtitle(
+                    srs.en,
+                    fullSentence: full,
+                    speech: srs.speech,
+                    track: grammar.track,
+                    blank: srs.blank,
+                    fallback: extractCleanMeaning(grammar)
+                ),
                 sentenceBefore: srs.before,
                 sentenceAfter: srs.after,
                 targetSpeech: speech,
@@ -1138,13 +1198,21 @@ public enum GamificationEngine {
                     accepted.append(t)
                 }
             }
-            let speech = srs.speech.isEmpty ? "\(srs.before)\(srs.blank)\(srs.after)" : srs.speech
+            let full = "\(srs.before)\(srs.blank)\(srs.after)"
+            let speech = srs.speech.isEmpty ? full : srs.speech
             return StageExercise(
                 id: id,
                 kind: .typeAnswer,
                 grammarId: grammar.id,
                 prompt: "Type the missing grammar pattern",
-                subtitle: srs.en,
+                subtitle: safeSrsSubtitle(
+                    srs.en,
+                    fullSentence: full,
+                    speech: srs.speech,
+                    track: grammar.track,
+                    blank: srs.blank,
+                    fallback: extractCleanMeaning(grammar)
+                ),
                 sentenceBefore: srs.before,
                 sentenceAfter: srs.after,
                 targetSpeech: speech,

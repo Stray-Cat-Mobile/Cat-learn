@@ -1643,11 +1643,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const remoteHasData = !isServerPayloadFreshEmpty(serverPayload);
       const pendingPush = readStringStorage(PENDING_PUSH_KEY, 'false') === 'true';
       const pendingReplace = hasPendingReplacePush();
+      const lastSynced = readOptionalStringStorage('bunpro_last_synced_at_v1');
+      const hasMatchingBase = Boolean(
+        lastSynced && serverPayload.updatedAt && lastSynced === serverPayload.updatedAt
+      );
       const direction = decideSyncDirection({
         localHasData,
         remoteHasData,
         hasPendingLocalChanges: pendingPush,
         hasPendingReplacePush: pendingReplace,
+        hasMatchingBase,
       });
 
       if (direction === 'push') {
@@ -1713,11 +1718,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const remoteHasData = !isServerPayloadFreshEmpty(serverPayload);
         const pendingPush = readStringStorage(PENDING_PUSH_KEY, 'false') === 'true';
         const pendingReplace = hasPendingReplacePush();
+        const lastSynced = readOptionalStringStorage('bunpro_last_synced_at_v1');
+        const hasMatchingBase = Boolean(
+          lastSynced && serverPayload.updatedAt && lastSynced === serverPayload.updatedAt
+        );
         const direction = decideSyncDirection({
           localHasData,
           remoteHasData,
           hasPendingLocalChanges: pendingPush,
           hasPendingReplacePush: pendingReplace,
+          hasMatchingBase,
         });
 
         if (direction === 'push') {

@@ -669,6 +669,52 @@ function findSynthesizedBlank(
   };
 }
 
+function normalizeSubtitleCheck(raw: string): string {
+  return raw
+    .normalize('NFKC')
+    .replace(/[’‘]/g, "'")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[.?!。？！]+$/, '')
+    .trim();
+}
+
+function escapeRegex(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function safeSrsSubtitle(
+  en: string | undefined,
+  fullSentence: string,
+  speech: string | undefined,
+  track: TrackKey,
+  blank: string | undefined,
+  fallback: string
+): string {
+  const trimmed = (en || '').trim();
+  if (!trimmed) return fallback;
+  const normEn = normalizeSubtitleCheck(trimmed);
+  if (!normEn) return fallback;
+  if (
+    normEn === normalizeSubtitleCheck(fullSentence) ||
+    (speech && normEn === normalizeSubtitleCheck(speech))
+  ) {
+    return fallback;
+  }
+  if (track === 'toeic' && blank && blank.trim()) {
+    for (const part of blank.split('/')) {
+      const normPart = normalizeSubtitleCheck(part);
+      if (!normPart) continue;
+      const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(normPart)}(?![a-z0-9])`, 'i');
+      if (pattern.test(normEn)) {
+        return fallback;
+      }
+    }
+  }
+  return trimmed;
+}
+
 function selectSentenceForWordBank(
   grammar: GrammarPointItem,
   matchingSrs: readonly SrsPromptItem[],
@@ -691,15 +737,18 @@ function selectSentenceForWordBank(
   const defaultCue = `${grammar.title} — ${extractCleanMeaning(grammar)}`;
 
   for (const srs of matchingSrs) {
-    pushCandidate(srs.speech || `${srs.before}${srs.blank}${srs.after}`, srs.en || defaultCue);
+    const full = `${srs.before}${srs.blank}${srs.after}`;
+    const target = srs.speech || full;
+    pushCandidate(target, safeSrsSubtitle(srs.en, full, srs.speech, grammar.track, undefined, defaultCue));
   }
   for (const fc of matchingFlashcards) {
-    pushCandidate(fc.jp, fc.en || defaultCue);
+    pushCandidate(fc.jp, safeSrsSubtitle(fc.en, fc.jp, fc.jp, grammar.track, undefined, defaultCue));
   }
   for (const ex of grammar.examples) {
     const matchedSrs = matchingSrs.find((s) => s.speech.trim() === ex.trim());
     const matchedFc = matchingFlashcards.find((f) => f.jp.trim() === ex.trim());
-    pushCandidate(ex, matchedSrs?.en || matchedFc?.en || defaultCue);
+    const rawCue = matchedSrs?.en || matchedFc?.en;
+    pushCandidate(ex, safeSrsSubtitle(rawCue, ex, matchedSrs?.speech, grammar.track, undefined, defaultCue));
   }
 
   if (candidates.length === 0) {
@@ -802,15 +851,24 @@ function buildFillBlankExercise(
       FALLBACK_DISTRACTORS_BY_TRACK[grammar.track],
       id
     );
+    const fullSentence = `${matchedSrs.before}${matchedSrs.blank}${matchedSrs.after}`;
+    const targetSpeech = matchedSrs.speech || fullSentence;
     return {
       id,
       kind: 'fill-blank',
       grammarId: grammar.id,
       prompt: 'Choose the best pattern to complete the sentence',
-      subtitle: matchedSrs.en,
+      subtitle: safeSrsSubtitle(
+        matchedSrs.en,
+        fullSentence,
+        matchedSrs.speech,
+        grammar.track,
+        matchedSrs.blank,
+        extractCleanMeaning(grammar)
+      ),
       sentenceBefore: matchedSrs.before,
       sentenceAfter: matchedSrs.after,
-      targetSpeech: matchedSrs.speech || `${matchedSrs.before}${matchedSrs.blank}${matchedSrs.after}`,
+      targetSpeech,
       langCode,
       options,
       correctAnswer: matchedSrs.blank,
@@ -1023,15 +1081,24 @@ function buildTypeAnswerExercise(
       if (t) accepted.add(t);
     }
 
+    const fullSentence = `${matchedSrs.before}${matchedSrs.blank}${matchedSrs.after}`;
+    const targetSpeech = matchedSrs.speech || fullSentence;
     return {
       id,
       kind: 'type-answer',
       grammarId: grammar.id,
       prompt: 'Type the missing grammar pattern',
-      subtitle: matchedSrs.en,
+      subtitle: safeSrsSubtitle(
+        matchedSrs.en,
+        fullSentence,
+        matchedSrs.speech,
+        grammar.track,
+        matchedSrs.blank,
+        extractCleanMeaning(grammar)
+      ),
       sentenceBefore: matchedSrs.before,
       sentenceAfter: matchedSrs.after,
-      targetSpeech: matchedSrs.speech || `${matchedSrs.before}${matchedSrs.blank}${matchedSrs.after}`,
+      targetSpeech,
       langCode,
       correctAnswer: matchedSrs.blank.trim(),
       acceptedAnswers: Array.from(accepted),

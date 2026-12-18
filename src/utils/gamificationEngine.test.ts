@@ -179,6 +179,41 @@ test('stage generation covers all 4 tracks, all levels, and valid exercises', ()
     }
   }
 
+  const normCue = (s: string) =>
+    s
+      .normalize('NFKC')
+      .replace(/[’‘]/g, "'")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .replace(/[.?!。？！]+$/, '')
+      .trim();
+  for (const track of ['jlpt', 'toeic', 'hsk', 'topik'] as const) {
+    const stages = buildAllStagesForTrack(track, GRAMMAR_POINTS).flatMap((g) => g.stages);
+    for (const st of stages) {
+      for (const ex of buildExercisesForStage(st, TEST_CURRICULUM)) {
+        if (!ex.subtitle) continue;
+        if (ex.kind === 'fill-blank' || ex.kind === 'type-answer') {
+          const completed = `${ex.sentenceBefore || ''}${ex.correctAnswer}${ex.sentenceAfter || ''}`;
+          assert.notEqual(
+            normCue(ex.subtitle),
+            normCue(completed),
+            `${ex.id} subtitle must not equal completed sentence`
+          );
+          if (ex.id === 'stage-toeic-900-inversion-ex-2' || ex.id === 'stage-toeic-900-inversion-ex-5') {
+            assert.equal(/\bshould\b/i.test(ex.subtitle), false, `${ex.id} subtitle must not leak "should"`);
+          }
+        } else if (ex.kind === 'sentence-build') {
+          assert.notEqual(
+            normCue(ex.subtitle),
+            normCue(ex.correctAnswer),
+            `${ex.id} sentence-build subtitle must not equal target sentence`
+          );
+        }
+      }
+    }
+  }
+
   const foundBoss = findStageById('stage-boss-jlpt-n5', GRAMMAR_POINTS);
   assert.ok(foundBoss && foundBoss.isBoss && foundBoss.level === 'JLPT N5');
   const n5BossEx5 = buildExercisesForStage(foundBoss, TEST_CURRICULUM).find(

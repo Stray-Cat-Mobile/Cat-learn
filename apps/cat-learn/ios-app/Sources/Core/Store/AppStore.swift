@@ -75,7 +75,8 @@ public final class AppStore: ObservableObject {
     private let database: SQLiteDatabase
     private var toastWorkItem: DispatchWorkItem?
     private var isHydrating = false
-    private var localMutationVersion: Int = 0
+    private var mutationVersionByProfile: [String: Int] = [:]
+    private var replaceVersionByProfile: [String: Int] = [:]
     private var hasPendingLocalChanges: Bool = false
     private var pendingReplacePush: Bool = false
     private var autoPushTask: Task<Void, Never>?
@@ -1346,6 +1347,9 @@ public final class AppStore: ObservableObject {
             StorageKey.elevenLabsVoiceId,
             StorageKey.elevenLabsModel,
             StorageKey.autoSyncEnabled,
+            StorageKey.lastSyncedAt,
+            StorageKey.hasPendingLocalChanges,
+            StorageKey.pendingReplacePush,
         ]
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("bunpro_") && !preservedKeys.contains(key) {
             defaults.removeObject(forKey: key)
@@ -1457,10 +1461,27 @@ public final class AppStore: ObservableObject {
         lastSyncedAt = storedLastSyncedAt(for: profileId)
     }
 
+    private func mutationVersion(for profileId: String) -> Int {
+        mutationVersionByProfile[StorageKey.normalizedSyncProfileId(profileId)] ?? 0
+    }
+
+    private func bumpMutationVersion(for profileId: String) {
+        let key = StorageKey.normalizedSyncProfileId(profileId)
+        mutationVersionByProfile[key] = (mutationVersionByProfile[key] ?? 0) &+ 1
+    }
+
+    private func replaceVersion(for profileId: String) -> Int {
+        replaceVersionByProfile[StorageKey.normalizedSyncProfileId(profileId)] ?? 0
+    }
+
+    private func bumpReplaceVersion(for profileId: String) {
+        let key = StorageKey.normalizedSyncProfileId(profileId)
+        replaceVersionByProfile[key] = (replaceVersionByProfile[key] ?? 0) &+ 1
+    }
+
     private func activateProfileSyncState(for profileId: String) {
         autoPushTask?.cancel()
         autoPushTask = nil
-        localMutationVersion &+= 1
         activeProfileId = profileId
         defaults.set(profileId, forKey: StorageKey.activeProfileId)
         loadSyncFlags(for: profileId)
@@ -1484,9 +1505,10 @@ public final class AppStore: ObservableObject {
     private func markLocalMutationAndScheduleAutoPush(replace: Bool = false) {
         guard !isHydrating else { return }
         let targetProfileId = activeProfileId
-        localMutationVersion &+= 1
+        bumpMutationVersion(for: targetProfileId)
         setPendingLocalChanges(true, for: targetProfileId)
         if replace {
+            bumpReplaceVersion(for: targetProfileId)
             setPendingReplacePush(true, for: targetProfileId)
         }
         let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1495,6 +1517,7 @@ public final class AppStore: ObservableObject {
         autoPushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             guard !Task.isCancelled, let self = self, self.activeProfileId == targetProfileId else { return }
+            guard self.hasPendingLocalChanges || self.pendingReplacePush else { return }
             guard self.pendingReplacePush
                 || !self.isEffectivelyEmptyLocalState()
                 || self.storedLastSyncedAt(for: targetProfileId) != nil else {
@@ -1626,7 +1649,8 @@ public final class AppStore: ObservableObject {
             syncStatus = .offline
             return false
         }
-        let versionBeforePush = localMutationVersion
+        let versionBeforePush = mutationVersion(for: targetProfileId)
+        let replaceVersionBeforePush = replaceVersion(for: targetProfileId)
         syncStatus = .syncing
         let res = await SyncService.pushBackup(
             serverURL: trimmed,
@@ -1638,20 +1662,34 @@ public final class AppStore: ObservableObject {
         )
         let sameProfile = activeProfileId == targetProfileId
         if res.ok {
-            let noNewerLocalMutation = sameProfile && localMutationVersion == versionBeforePush
-            if noNewerLocalMutation {
+            let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
+            let mutationUnchanged = mutationVersion(for: targetProfileId) == versionBeforePush
+            let replaceUnchanged = replaceVersion(for: targetProfileId) == replaceVersionBeforePush
+            let hasServer = !aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if shouldReplace {
+                if replaceUnchanged {
+                    setPendingReplacePush(false, for: targetProfileId)
+                    setLastSyncedAt(stamp, for: targetProfileId)
+                }
+                setPendingLocalChanges(!mutationUnchanged, for: targetProfileId)
+                if sameProfile {
+                    syncStatus = (mutationUnchanged || (hasServer && lastSyncedAt != nil)) ? .synced : .offline
+                    lastSyncError = nil
+                }
+                return true
+            }
+            if sameProfile && mutationUnchanged {
                 var didApplyServerSnapshot = true
-                if !shouldReplace, let bootstrap = res.importedBootstrap {
+                if let bootstrap = res.importedBootstrap {
                     if let snap = try? database.importBackup(profileId: targetProfileId, payload: bootstrap) {
                         applySnapshot(snap)
                     } else {
                         didApplyServerSnapshot = false
                     }
                 }
-                if shouldReplace || didApplyServerSnapshot {
+                if didApplyServerSnapshot {
                     setPendingLocalChanges(false, for: targetProfileId)
                     setPendingReplacePush(false, for: targetProfileId)
-                    let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
                     setLastSyncedAt(stamp, for: targetProfileId)
                     syncStatus = .synced
                     lastSyncError = nil
@@ -1661,12 +1699,13 @@ public final class AppStore: ObservableObject {
                     lastSyncError = "Failed to save synced backup locally."
                     return false
                 }
-            } else if sameProfile {
+            } else {
                 // Keep prior lastSyncedAt so the next push does not send a base timestamp from an unapplied server merge.
                 setPendingLocalChanges(true, for: targetProfileId)
-                let hasServer = !aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                syncStatus = (hasServer && lastSyncedAt != nil) ? .synced : .offline
-                lastSyncError = nil
+                if sameProfile {
+                    syncStatus = (hasServer && lastSyncedAt != nil) ? .synced : .offline
+                    lastSyncError = nil
+                }
             }
             return true
         } else {
@@ -1699,6 +1738,10 @@ public final class AppStore: ObservableObject {
         }
         if res.ok, let payload = res.payload,
            let snap = try? database.importBackup(profileId: targetProfileId, payload: payload) {
+            autoPushTask?.cancel()
+            autoPushTask = nil
+            bumpMutationVersion(for: targetProfileId)
+            bumpReplaceVersion(for: targetProfileId)
             applySnapshot(snap)
             setPendingLocalChanges(false, for: targetProfileId)
             setPendingReplacePush(false, for: targetProfileId)
@@ -1760,8 +1803,17 @@ public final class AppStore: ObservableObject {
             return false
         }
 
+        let trimmedRemoteUpdated = remote.updatedAt?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasMatchingBase: Bool
+        if let localSynced = lastSyncedAt, let remoteUpd = trimmedRemoteUpdated, !remoteUpd.isEmpty {
+            hasMatchingBase = localSynced == remoteUpd
+        } else {
+            hasMatchingBase = false
+        }
+        let allowEmptyBaseDelete = hasPendingLocalChanges && hasMatchingBase
+
         let shouldPullRemote: Bool
-        if !pendingReplacePush && isEffectivelyEmptyLocalState() && hasRemoteProgressData(remote) {
+        if !pendingReplacePush && isEffectivelyEmptyLocalState() && !allowEmptyBaseDelete && hasRemoteProgressData(remote) {
             shouldPullRemote = true
         } else if lastSyncedAt == nil && !hasPendingLocalChanges && hasRemoteProgressData(remote) {
             shouldPullRemote = true
@@ -1780,6 +1832,10 @@ public final class AppStore: ObservableObject {
                 lastSyncError = "Failed to save remote backup locally."
                 return false
             }
+            autoPushTask?.cancel()
+            autoPushTask = nil
+            bumpMutationVersion(for: targetProfileId)
+            bumpReplaceVersion(for: targetProfileId)
             applySnapshot(snap)
             setPendingLocalChanges(false, for: targetProfileId)
             setPendingReplacePush(false, for: targetProfileId)
@@ -1790,8 +1846,8 @@ public final class AppStore: ObservableObject {
             return true
         }
 
-        if !pendingReplacePush && (isEffectivelyEmptyLocalState() || (!hasPendingLocalChanges && lastSyncedAt != nil)) {
-            if let remoteUpdated = remote.updatedAt?.trimmingCharacters(in: .whitespacesAndNewlines), !remoteUpdated.isEmpty {
+        if !pendingReplacePush && ((isEffectivelyEmptyLocalState() && !allowEmptyBaseDelete) || (!hasPendingLocalChanges && lastSyncedAt != nil)) {
+            if let remoteUpdated = trimmedRemoteUpdated, !remoteUpdated.isEmpty {
                 setLastSyncedAt(remoteUpdated, for: targetProfileId)
             }
             syncStatus = .synced

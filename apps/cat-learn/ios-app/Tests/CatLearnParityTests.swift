@@ -1958,6 +1958,19 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertFalse(reloaded.activeSyncFlagsForTesting.hasPendingLocalChanges)
         XCTAssertFalse(reloaded.activeSyncFlagsForTesting.pendingReplacePush)
         XCTAssertTrue(reloaded.syncFlagsForTesting(profileId: "default").pendingReplacePush)
+
+        // Resetting a secondary profile preserves legacy bunpro_* sync keys used as fallback by unmigrated default
+        env.defaults.removeObject(forKey: AppStore.StorageKey.pendingPushKey(for: "default"))
+        env.defaults.removeObject(forKey: AppStore.StorageKey.pendingReplaceKey(for: "default"))
+        env.defaults.removeObject(forKey: AppStore.StorageKey.lastSyncedAtKey(for: "default"))
+        env.defaults.set(true, forKey: AppStore.StorageKey.hasPendingLocalChanges)
+        env.defaults.set(true, forKey: AppStore.StorageKey.pendingReplacePush)
+        env.defaults.set("2026-12-09T00:00:00.000Z", forKey: AppStore.StorageKey.lastSyncedAt)
+        reloaded.resetAllProgress()
+        let legacyDefault = reloaded.syncFlagsForTesting(profileId: "default")
+        XCTAssertTrue(legacyDefault.hasPendingLocalChanges)
+        XCTAssertTrue(legacyDefault.pendingReplacePush)
+        XCTAssertEqual(legacyDefault.lastSyncedAt, "2026-12-09T00:00:00.000Z")
     }
 
     func testApplyDailyActivityCountsAsActivityAndLegacyStreakPreservation() {
@@ -2093,6 +2106,33 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(kuseniFill.kind, .fillBlank)
         XCTAssertEqual(kuseniFill.correctAnswer, "くせに")
         XCTAssertEqual(kuseniFill.subtitle, "Although, despite the fact that (criticism)")
+
+        // No fill-blank, type-answer, or sentence-build subtitle may equal its completed sentence
+        let normCue: (String) -> String = { raw in
+            raw.precomposedStringWithCompatibilityMapping
+                .replacingOccurrences(of: "\u{2019}", with: "'")
+                .replacingOccurrences(of: "\u{2018}", with: "'")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: ".?!。？！"))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        for track in TrackKey.allCases {
+            let stages = GamificationEngine.buildAllStagesForTrack(track: track, grammarPoints: TracksData.grammarPoints).flatMap { $0.stages }
+            for stage in stages {
+                for ex in GamificationEngine.buildExercisesForStage(stage: stage, curriculum: fullCurriculum) {
+                    guard let sub = ex.subtitle, !sub.isEmpty else { continue }
+                    if ex.kind == .fillBlank || ex.kind == .typeAnswer {
+                        let completed = "\(ex.sentenceBefore ?? "")\(ex.correctAnswer)\(ex.sentenceAfter ?? "")"
+                        XCTAssertNotEqual(normCue(sub), normCue(completed), "\(ex.id) subtitle must not equal completed sentence")
+                    } else if ex.kind == .sentenceBuild {
+                        XCTAssertNotEqual(normCue(sub), normCue(ex.correctAnswer), "\(ex.id) sentence-build subtitle must not equal target sentence")
+                    }
+                }
+            }
+        }
         XCTAssertFalse((kuseniFill.subtitle ?? "").contains(kuseniFill.correctAnswer))
 
         // Boss ex-5 must match its tagged grammar point and include non-empty split context

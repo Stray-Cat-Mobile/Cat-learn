@@ -26,10 +26,21 @@ test('decideSyncDirection pulls when remote has data and local is empty, even wi
     decideSyncDirection({
       hasPendingLocalChanges: true,
       hasPendingReplacePush: false,
+      hasMatchingBase: false,
       localHasData: false,
       remoteHasData: true,
     }),
     'pull'
+  );
+  assert.equal(
+    decideSyncDirection({
+      hasPendingLocalChanges: true,
+      hasPendingReplacePush: false,
+      hasMatchingBase: true,
+      localHasData: false,
+      remoteHasData: true,
+    }),
+    'push'
   );
 });
 
