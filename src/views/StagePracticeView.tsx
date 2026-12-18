@@ -823,6 +823,53 @@ export function StagePracticeView() {
   const kindMeta = currentExercise ? KIND_META[currentExercise.kind] : KIND_META['meaning-choice'];
   const wordBank = currentExercise?.wordBank ?? [];
 
+  const renderChoiceOptions = (gridClass: string, textClass: string) => {
+    if (!currentExercise) return null;
+    const isAnswered = feedback.status !== 'idle';
+    const normalizedAnswer = currentExercise.correctAnswer.trim().toLowerCase();
+    return (
+      <div className={`grid ${gridClass} gap-3`}>
+        {(currentExercise.options ?? []).map((option, idx) => {
+          const isSelected = selectedOption === option;
+          const isRightOption = isAnswered && option.trim().toLowerCase() === normalizedAnswer;
+          const isWrongSelected = isAnswered && isSelected && feedback.status === 'wrong';
+
+          return (
+            <button
+              key={`${option}-${idx}`}
+              type="button"
+              disabled={isAnswered}
+              onClick={() => {
+                haptic('selection');
+                setSelectedOption(option);
+              }}
+              className={`text-left rounded-2xl p-4 border-2 border-b-4 flex items-center gap-3 transition-all cursor-pointer active:translate-y-0.5 active:border-b-2 disabled:cursor-default ${
+                isRightOption
+                  ? 'bg-emerald-500/15 border-success text-ink'
+                  : isWrongSelected
+                    ? 'bg-rose-500/15 border-danger text-ink'
+                    : isSelected
+                      ? 'bg-primary-soft border-primary text-ink shadow-sm'
+                      : 'bg-surface border-line hover:border-primary/60 text-ink'
+              }`}
+            >
+              <span
+                className={`w-7 h-7 rounded-xl font-label text-label-sm flex items-center justify-center shrink-0 border ${
+                  isSelected
+                    ? 'bg-primary text-on-primary border-primary'
+                    : 'bg-surface-2 text-ink-2 border-line'
+                }`}
+              >
+                {idx + 1}
+              </span>
+              <span className={`font-title ${textClass} text-pretty flex-1`}>{option}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col min-h-[100dvh] bg-background">
       {/* Top Bar: Exit X, Progress Bar, Live Combo Streak, 5 Hearts */}
@@ -966,52 +1013,7 @@ export function StagePracticeView() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {(currentExercise.options ?? []).map((option, idx) => {
-                      const isSelected = selectedOption === option;
-                      const isAnswered = feedback.status !== 'idle';
-                      const isRightOption =
-                        isAnswered &&
-                        option.trim().toLowerCase() ===
-                          currentExercise.correctAnswer.trim().toLowerCase();
-                      const isWrongSelected =
-                        isAnswered && isSelected && feedback.status === 'wrong';
-
-                      return (
-                        <button
-                          key={`${option}-${idx}`}
-                          type="button"
-                          disabled={isAnswered}
-                          onClick={() => {
-                            haptic('selection');
-                            setSelectedOption(option);
-                          }}
-                          className={`text-left rounded-2xl p-4 border-2 border-b-4 flex items-center gap-3 transition-all cursor-pointer active:translate-y-0.5 active:border-b-2 disabled:cursor-default ${
-                            isRightOption
-                              ? 'bg-emerald-500/15 border-success text-ink'
-                              : isWrongSelected
-                                ? 'bg-rose-500/15 border-danger text-ink'
-                                : isSelected
-                                  ? 'bg-primary-soft border-primary text-ink shadow-sm'
-                                  : 'bg-surface border-line hover:border-primary/60 text-ink'
-                          }`}
-                        >
-                          <span
-                            className={`w-7 h-7 rounded-xl font-label text-label-sm flex items-center justify-center shrink-0 border ${
-                              isSelected
-                                ? 'bg-primary text-on-primary border-primary'
-                                : 'bg-surface-2 text-ink-2 border-line'
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <span className="font-title text-title-md text-pretty flex-1">
-                            {option}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {renderChoiceOptions('grid-cols-1 sm:grid-cols-2', 'text-title-md')}
                 </div>
               )}
 
@@ -1043,52 +1045,7 @@ export function StagePracticeView() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {(currentExercise.options ?? []).map((option, idx) => {
-                      const isSelected = selectedOption === option;
-                      const isAnswered = feedback.status !== 'idle';
-                      const isRightOption =
-                        isAnswered &&
-                        option.trim().toLowerCase() ===
-                          currentExercise.correctAnswer.trim().toLowerCase();
-                      const isWrongSelected =
-                        isAnswered && isSelected && feedback.status === 'wrong';
-
-                      return (
-                        <button
-                          key={`${option}-${idx}`}
-                          type="button"
-                          disabled={isAnswered}
-                          onClick={() => {
-                            haptic('selection');
-                            setSelectedOption(option);
-                          }}
-                          className={`text-left rounded-2xl p-4 border-2 border-b-4 flex items-center gap-3 transition-all cursor-pointer active:translate-y-0.5 active:border-b-2 disabled:cursor-default ${
-                            isRightOption
-                              ? 'bg-emerald-500/15 border-success text-ink'
-                              : isWrongSelected
-                                ? 'bg-rose-500/15 border-danger text-ink'
-                                : isSelected
-                                  ? 'bg-primary-soft border-primary text-ink shadow-sm'
-                                  : 'bg-surface border-line hover:border-primary/60 text-ink'
-                          }`}
-                        >
-                          <span
-                            className={`w-7 h-7 rounded-xl font-label text-label-sm flex items-center justify-center shrink-0 border ${
-                              isSelected
-                                ? 'bg-primary text-on-primary border-primary'
-                                : 'bg-surface-2 text-ink-2 border-line'
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <span className="font-title text-title-lg text-pretty flex-1">
-                            {option}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {renderChoiceOptions('grid-cols-1 sm:grid-cols-2', 'text-title-lg')}
                 </div>
               )}
 
@@ -1135,52 +1092,7 @@ export function StagePracticeView() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3">
-                    {(currentExercise.options ?? []).map((option, idx) => {
-                      const isSelected = selectedOption === option;
-                      const isAnswered = feedback.status !== 'idle';
-                      const isRightOption =
-                        isAnswered &&
-                        option.trim().toLowerCase() ===
-                          currentExercise.correctAnswer.trim().toLowerCase();
-                      const isWrongSelected =
-                        isAnswered && isSelected && feedback.status === 'wrong';
-
-                      return (
-                        <button
-                          key={`${option}-${idx}`}
-                          type="button"
-                          disabled={isAnswered}
-                          onClick={() => {
-                            haptic('selection');
-                            setSelectedOption(option);
-                          }}
-                          className={`text-left rounded-2xl p-4 border-2 border-b-4 flex items-center gap-3 transition-all cursor-pointer active:translate-y-0.5 active:border-b-2 disabled:cursor-default ${
-                            isRightOption
-                              ? 'bg-emerald-500/15 border-success text-ink'
-                              : isWrongSelected
-                                ? 'bg-rose-500/15 border-danger text-ink'
-                                : isSelected
-                                  ? 'bg-primary-soft border-primary text-ink shadow-sm'
-                                  : 'bg-surface border-line hover:border-primary/60 text-ink'
-                          }`}
-                        >
-                          <span
-                            className={`w-7 h-7 rounded-xl font-label text-label-sm flex items-center justify-center shrink-0 border ${
-                              isSelected
-                                ? 'bg-primary text-on-primary border-primary'
-                                : 'bg-surface-2 text-ink-2 border-line'
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <span className="font-title text-title-md text-pretty flex-1">
-                            {option}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {renderChoiceOptions('grid-cols-1', 'text-title-md')}
                 </div>
               )}
 

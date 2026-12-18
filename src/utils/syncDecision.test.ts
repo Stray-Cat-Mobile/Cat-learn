@@ -5,7 +5,6 @@ import { decideSyncDirection } from './syncDecision';
 test('decideSyncDirection pulls on fresh install when remote has data and no pending local changes', () => {
   assert.equal(
     decideSyncDirection({
-      localLastSyncedAt: null,
       hasPendingLocalChanges: false,
       localHasData: true,
       remoteHasData: true,
@@ -17,7 +16,6 @@ test('decideSyncDirection pulls on fresh install when remote has data and no pen
 test('decideSyncDirection pulls when remote has data and local is empty, even with pending local setting changes', () => {
   assert.equal(
     decideSyncDirection({
-      localLastSyncedAt: '2026-12-10T00:00:00.000Z',
       hasPendingLocalChanges: false,
       localHasData: false,
       remoteHasData: true,
@@ -26,7 +24,6 @@ test('decideSyncDirection pulls when remote has data and local is empty, even wi
   );
   assert.equal(
     decideSyncDirection({
-      localLastSyncedAt: null,
       hasPendingLocalChanges: true,
       hasPendingReplacePush: false,
       localHasData: false,
@@ -39,7 +36,6 @@ test('decideSyncDirection pulls when remote has data and local is empty, even wi
 test('decideSyncDirection pushes when hasPendingReplacePush is set even if local is empty', () => {
   assert.equal(
     decideSyncDirection({
-      localLastSyncedAt: '2026-12-10T00:00:00.000Z',
       hasPendingLocalChanges: true,
       hasPendingReplacePush: true,
       localHasData: false,
@@ -52,7 +48,6 @@ test('decideSyncDirection pushes when hasPendingReplacePush is set even if local
 test('decideSyncDirection pushes when remote is fresh empty and local has data', () => {
   assert.equal(
     decideSyncDirection({
-      localLastSyncedAt: '2026-12-10T00:00:00.000Z',
       hasPendingLocalChanges: false,
       localHasData: true,
       remoteHasData: false,
@@ -64,7 +59,6 @@ test('decideSyncDirection pushes when remote is fresh empty and local has data',
 test('decideSyncDirection pushes when there are pending local changes and local has data', () => {
   assert.equal(
     decideSyncDirection({
-      localLastSyncedAt: '2026-12-10T00:00:00.000Z',
       hasPendingLocalChanges: true,
       localHasData: true,
       remoteHasData: true,
@@ -76,7 +70,6 @@ test('decideSyncDirection pushes when there are pending local changes and local 
 test('decideSyncDirection defaults to pull when synced with no pending changes', () => {
   assert.equal(
     decideSyncDirection({
-      localLastSyncedAt: '2026-12-10T00:00:00.000Z',
       hasPendingLocalChanges: false,
       localHasData: true,
       remoteHasData: true,

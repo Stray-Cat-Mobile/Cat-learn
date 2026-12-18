@@ -1885,11 +1885,79 @@ final class CatLearnParityTests: XCTestCase {
 
         store.resetAllProgress()
         XCTAssertEqual(store.apiAuthToken, "secret-tok-123")
-        XCTAssertTrue(env.defaults.bool(forKey: AppStore.StorageKey.hasPendingLocalChanges))
+        XCTAssertTrue(env.defaults.bool(forKey: AppStore.StorageKey.pendingPushKey(for: "default")))
 
         let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
         let reloaded = AppStore(defaults: env.defaults, database: db2)
         XCTAssertEqual(reloaded.apiAuthToken, "secret-tok-123")
+    }
+
+    func testMultiProfileResetAndSwitchIsolatesSyncFlagsAndLastSyncedAt() throws {
+        let env = makeTempDBEnvironment(prefix: "multi-profile-sync-flags")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+
+        env.defaults.set("2026-12-10T00:00:00.000Z", forKey: AppStore.StorageKey.lastSyncedAtKey(for: "default"))
+
+        let profileB = try XCTUnwrap(
+            store.createProfile(learnerName: "Mika", activeTrack: .jlpt, freshStart: true)
+        )
+        env.defaults.set("2026-12-12T12:00:00.000Z", forKey: AppStore.StorageKey.lastSyncedAtKey(for: profileB.id))
+        store.switchProfile(profileB.id)
+        XCTAssertEqual(store.lastSyncedAt, "2026-12-12T12:00:00.000Z")
+        _ = store.toggleSavedGrammar("jlpt-n5-wa")
+        XCTAssertTrue(store.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertFalse(store.activeSyncFlagsForTesting.pendingReplacePush)
+
+        store.switchProfile("default")
+        XCTAssertEqual(store.activeProfileId, "default")
+        XCTAssertEqual(store.lastSyncedAt, "2026-12-10T00:00:00.000Z")
+        XCTAssertFalse(store.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertFalse(store.activeSyncFlagsForTesting.pendingReplacePush)
+
+        store.resetAllProgress()
+        XCTAssertNil(store.lastSyncedAt)
+        XCTAssertTrue(store.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertTrue(store.activeSyncFlagsForTesting.pendingReplacePush)
+
+        let defaultFlags = store.syncFlagsForTesting(profileId: "default")
+        XCTAssertTrue(defaultFlags.hasPendingLocalChanges)
+        XCTAssertTrue(defaultFlags.pendingReplacePush)
+        XCTAssertNil(defaultFlags.lastSyncedAt)
+
+        // Resetting default must not clear or set replace on profile B
+        let profileBFlags = store.syncFlagsForTesting(profileId: profileB.id)
+        XCTAssertTrue(profileBFlags.hasPendingLocalChanges)
+        XCTAssertFalse(profileBFlags.pendingReplacePush)
+        XCTAssertEqual(profileBFlags.lastSyncedAt, "2026-12-12T12:00:00.000Z")
+
+        store.switchProfile(profileB.id)
+        XCTAssertEqual(store.activeProfileId, profileB.id)
+        XCTAssertEqual(store.lastSyncedAt, "2026-12-12T12:00:00.000Z")
+        XCTAssertTrue(store.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertFalse(store.activeSyncFlagsForTesting.pendingReplacePush)
+
+        // Reloading from disk preserves isolation across profiles
+        let db2 = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reloaded = AppStore(defaults: env.defaults, database: db2)
+        XCTAssertEqual(reloaded.activeProfileId, profileB.id)
+        XCTAssertEqual(reloaded.lastSyncedAt, "2026-12-12T12:00:00.000Z")
+        XCTAssertFalse(reloaded.activeSyncFlagsForTesting.pendingReplacePush)
+
+        reloaded.switchProfile("default")
+        XCTAssertNil(reloaded.lastSyncedAt)
+        XCTAssertTrue(reloaded.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertTrue(reloaded.activeSyncFlagsForTesting.pendingReplacePush)
+
+        // Creating a new profile while pendingReplacePush is set does not inherit it
+        let profileC = try XCTUnwrap(reloaded.createProfile(learnerName: "Sora"))
+        XCTAssertEqual(reloaded.activeProfileId, profileC.id)
+        XCTAssertNil(reloaded.lastSyncedAt)
+        XCTAssertFalse(reloaded.activeSyncFlagsForTesting.hasPendingLocalChanges)
+        XCTAssertFalse(reloaded.activeSyncFlagsForTesting.pendingReplacePush)
+        XCTAssertTrue(reloaded.syncFlagsForTesting(profileId: "default").pendingReplacePush)
     }
 
     func testApplyDailyActivityCountsAsActivityAndLegacyStreakPreservation() {
@@ -2015,6 +2083,17 @@ final class CatLearnParityTests: XCTestCase {
                 .first(where: { $0.kind == .fillBlank })
         )
         XCTAssertNotEqual(kakatteFill.correctAnswer, "は")
+
+        // Synthesized fill-blank fallback must not leak the answer pattern in the subtitle
+        let kuseniStage = try XCTUnwrap(GamificationEngine.findStageById("stage-jlpt-kuseni", grammarPoints: TracksData.grammarPoints))
+        let kuseniFill = try XCTUnwrap(
+            GamificationEngine.buildExercisesForStage(stage: kuseniStage, curriculum: quizOnlyCurriculum)
+                .first(where: { $0.id == "stage-jlpt-kuseni-ex-2" })
+        )
+        XCTAssertEqual(kuseniFill.kind, .fillBlank)
+        XCTAssertEqual(kuseniFill.correctAnswer, "くせに")
+        XCTAssertEqual(kuseniFill.subtitle, "Although, despite the fact that (criticism)")
+        XCTAssertFalse((kuseniFill.subtitle ?? "").contains(kuseniFill.correctAnswer))
 
         // Boss ex-5 must match its tagged grammar point and include non-empty split context
         let n5Boss = try XCTUnwrap(GamificationEngine.findStageById("stage-boss-jlpt-n5", grammarPoints: TracksData.grammarPoints))

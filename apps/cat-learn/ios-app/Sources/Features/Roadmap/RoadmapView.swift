@@ -661,7 +661,7 @@ public struct RoadmapView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
 
-                if let rec = record, rec.stars >= 1 {
+                if unlocked, let rec = record, rec.stars >= 1 {
                     Text("\(rec.bestAccuracy)% · +\(rec.xpEarned) XP")
                         .font(.system(size: 10, weight: .semibold))
                         .monospacedDigit()

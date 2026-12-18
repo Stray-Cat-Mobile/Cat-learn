@@ -975,7 +975,7 @@ public enum GamificationEngine {
             kind: .fillBlank,
             grammarId: grammar.id,
             prompt: "Choose the best pattern to complete the sentence",
-            subtitle: "\(grammar.title) — \(extractCleanMeaning(grammar))",
+            subtitle: extractCleanMeaning(grammar),
             sentenceBefore: synth.before,
             sentenceAfter: synth.after,
             targetSpeech: synth.fullSentence,

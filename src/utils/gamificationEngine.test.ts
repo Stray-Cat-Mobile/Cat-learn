@@ -170,6 +170,13 @@ test('stage generation covers all 4 tracks, all levels, and valid exercises', ()
     );
     assert.ok(fillBlank, `${stageId} must have a fill-blank exercise`);
     assert.notEqual(fillBlank.correctAnswer.trim(), 'は', `${stageId} must not get the N5 は quiz`);
+    if (stageId === 'stage-jlpt-kuseni') {
+      assert.equal(
+        (fillBlank.subtitle || '').includes(fillBlank.correctAnswer.trim()),
+        false,
+        'stage-jlpt-kuseni subtitle must not leak the answer'
+      );
+    }
   }
 
   const foundBoss = findStageById('stage-boss-jlpt-n5', GRAMMAR_POINTS);

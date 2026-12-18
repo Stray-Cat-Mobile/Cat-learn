@@ -636,7 +636,7 @@ export function RoadmapView() {
                                         {!stage.isBoss && (
                                           <span
                                             className={`absolute -top-1 -right-1 w-6 h-6 rounded-full font-label text-[11px] font-bold flex items-center justify-center border-2 border-surface tabular-nums ${
-                                              isCompleted
+                                              unlocked && isCompleted
                                                 ? 'bg-amber-400 text-amber-950'
                                                 : isActiveNext
                                                   ? 'bg-inverse text-on-inverse'
@@ -650,7 +650,7 @@ export function RoadmapView() {
                                     </div>
 
                                     {/* Stars Row (1-3 ★) */}
-                                    {isCompleted && (
+                                    {unlocked && isCompleted && (
                                       <div
                                         className="flex items-center justify-center gap-0.5 mt-1.5"
                                         aria-label={`${stars} of 3 stars`}
@@ -674,7 +674,7 @@ export function RoadmapView() {
                                         <>
                                           <span
                                             className={`px-2.5 py-0.5 rounded-full font-label text-[11px] font-bold ${
-                                              isCompleted
+                                              unlocked && isCompleted
                                                 ? 'bg-amber-400/25 text-amber-800 dark:text-amber-200'
                                                 : unlocked
                                                   ? 'bg-primary-soft text-primary'

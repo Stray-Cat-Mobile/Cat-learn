@@ -45,6 +45,23 @@ public final class AppStore: ObservableObject {
         public static let currentLevels = "bunpro_current_levels_v1"
         fileprivate static let cachedCurriculum = "catlearn_cached_curriculum_v1"
         fileprivate static let testSQLitePath = "catlearn_test_sqlite_path"
+
+        static func normalizedSyncProfileId(_ profileId: String) -> String {
+            let trimmed = profileId.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "default" : trimmed
+        }
+
+        static func pendingPushKey(for profileId: String) -> String {
+            "catlearn_sync_pending_\(normalizedSyncProfileId(profileId))"
+        }
+
+        static func pendingReplaceKey(for profileId: String) -> String {
+            "catlearn_sync_pending_replace_\(normalizedSyncProfileId(profileId))"
+        }
+
+        static func lastSyncedAtKey(for profileId: String) -> String {
+            "catlearn_sync_last_synced_\(normalizedSyncProfileId(profileId))"
+        }
     }
 
     private static let welcomeChatMessage = ChatMessage(
@@ -59,12 +76,8 @@ public final class AppStore: ObservableObject {
     private var toastWorkItem: DispatchWorkItem?
     private var isHydrating = false
     private var localMutationVersion: Int = 0
-    private var hasPendingLocalChanges: Bool {
-        didSet { defaults.set(hasPendingLocalChanges, forKey: StorageKey.hasPendingLocalChanges) }
-    }
-    private var pendingReplacePush: Bool {
-        didSet { defaults.set(pendingReplacePush, forKey: StorageKey.pendingReplacePush) }
-    }
+    private var hasPendingLocalChanges: Bool = false
+    private var pendingReplacePush: Bool = false
     private var autoPushTask: Task<Void, Never>?
     private var didRunLaunchSync = false
 
@@ -173,6 +186,7 @@ public final class AppStore: ObservableObject {
             defaults.set(aiServerURL, forKey: StorageKey.aiServerURL)
             if aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 autoPushTask?.cancel()
+                autoPushTask = nil
                 syncStatus = .offline
             }
         }
@@ -239,9 +253,6 @@ public final class AppStore: ObservableObject {
         let savedElevenModel = defaults.string(forKey: StorageKey.elevenLabsModel) ?? "eleven_multilingual_v2"
         self.elevenLabsModel = savedElevenModel.isEmpty ? "eleven_multilingual_v2" : savedElevenModel
         self.autoSyncEnabled = defaults.object(forKey: StorageKey.autoSyncEnabled) as? Bool ?? true
-        self.lastSyncedAt = defaults.string(forKey: StorageKey.lastSyncedAt)
-        self.hasPendingLocalChanges = defaults.bool(forKey: StorageKey.hasPendingLocalChanges)
-        self.pendingReplacePush = defaults.bool(forKey: StorageKey.pendingReplacePush)
 
         if let cachedData = defaults.data(forKey: StorageKey.cachedCurriculum),
            let cached = try? JSONDecoder().decode(CurriculumBundle.self, from: cachedData) {
@@ -252,6 +263,7 @@ public final class AppStore: ObservableObject {
 
         reconcileStreakOnLaunch()
         reloadFromDB()
+        loadSyncFlags(for: activeProfileId)
         syncElevenLabsConfig()
     }
 
@@ -279,8 +291,7 @@ public final class AppStore: ObservableObject {
             targetId = activeProfileId
         } else {
             targetId = "default"
-            activeProfileId = "default"
-            defaults.set("default", forKey: StorageKey.activeProfileId)
+            activateProfileSyncState(for: "default")
         }
         guard let snap = try? database.getBootstrap(profileId: targetId) else { return }
         applySnapshot(snap)
@@ -734,8 +745,7 @@ public final class AppStore: ObservableObject {
         let cleanId = profileId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanId.isEmpty else { return }
         guard (try? database.getProfile(cleanId)) != nil else { return }
-        activeProfileId = cleanId
-        defaults.set(cleanId, forKey: StorageKey.activeProfileId)
+        activateProfileSyncState(for: cleanId)
         reconcileStreakOnLaunch()
         reloadFromDB()
     }
@@ -758,8 +768,7 @@ public final class AppStore: ObservableObject {
         ) else {
             return nil
         }
-        activeProfileId = created.id
-        defaults.set(created.id, forKey: StorageKey.activeProfileId)
+        activateProfileSyncState(for: created.id)
         reloadFromDB()
         return created.summary
     }
@@ -1347,9 +1356,13 @@ public final class AppStore: ObservableObject {
         activeStageId = nil
         selectedGrammarId = defaultGrammarId(for: activeTrack)
         flashcardSourceMode = .deck
+        autoPushTask?.cancel()
+        autoPushTask = nil
         syncStatus = .offline
         lastSyncError = nil
-        lastSyncedAt = nil
+        setPendingLocalChanges(false, for: activeProfileId)
+        setPendingReplacePush(false, for: activeProfileId)
+        setLastSyncedAt(nil, for: activeProfileId)
         markLocalMutationAndScheduleAutoPush(replace: true)
     }
 
@@ -1371,20 +1384,122 @@ public final class AppStore: ObservableObject {
 
     // MARK: - Optional Server Sync (SyncService)
 
+    private func storedPendingLocalChanges(for profileId: String) -> Bool {
+        let normalized = StorageKey.normalizedSyncProfileId(profileId)
+        let key = StorageKey.pendingPushKey(for: normalized)
+        if defaults.object(forKey: key) != nil {
+            return defaults.bool(forKey: key)
+        }
+        return normalized == "default" ? defaults.bool(forKey: StorageKey.hasPendingLocalChanges) : false
+    }
+
+    private func storedPendingReplacePush(for profileId: String) -> Bool {
+        let normalized = StorageKey.normalizedSyncProfileId(profileId)
+        let key = StorageKey.pendingReplaceKey(for: normalized)
+        if defaults.object(forKey: key) != nil {
+            return defaults.bool(forKey: key)
+        }
+        return normalized == "default" ? defaults.bool(forKey: StorageKey.pendingReplacePush) : false
+    }
+
+    private func storedLastSyncedAt(for profileId: String) -> String? {
+        let normalized = StorageKey.normalizedSyncProfileId(profileId)
+        let key = StorageKey.lastSyncedAtKey(for: normalized)
+        let raw: String?
+        if defaults.object(forKey: key) != nil {
+            raw = defaults.string(forKey: key)
+        } else {
+            raw = normalized == "default" ? defaults.string(forKey: StorageKey.lastSyncedAt) : nil
+        }
+        guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
+            return nil
+        }
+        return value
+    }
+
+    private func setPendingLocalChanges(_ value: Bool, for profileId: String) {
+        let normalized = StorageKey.normalizedSyncProfileId(profileId)
+        defaults.set(value, forKey: StorageKey.pendingPushKey(for: normalized))
+        if StorageKey.normalizedSyncProfileId(activeProfileId) == normalized {
+            hasPendingLocalChanges = value
+        }
+    }
+
+    private func setPendingReplacePush(_ value: Bool, for profileId: String) {
+        let normalized = StorageKey.normalizedSyncProfileId(profileId)
+        defaults.set(value, forKey: StorageKey.pendingReplaceKey(for: normalized))
+        if StorageKey.normalizedSyncProfileId(activeProfileId) == normalized {
+            pendingReplacePush = value
+        }
+    }
+
+    private func setLastSyncedAt(_ value: String?, for profileId: String) {
+        let normalized = StorageKey.normalizedSyncProfileId(profileId)
+        let key = StorageKey.lastSyncedAtKey(for: normalized)
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = (trimmed?.isEmpty == false) ? trimmed : nil
+        if let clean = clean {
+            defaults.set(clean, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+            if normalized == "default" {
+                defaults.removeObject(forKey: StorageKey.lastSyncedAt)
+            }
+        }
+        if StorageKey.normalizedSyncProfileId(activeProfileId) == normalized {
+            lastSyncedAt = clean
+        }
+    }
+
+    private func loadSyncFlags(for profileId: String) {
+        hasPendingLocalChanges = storedPendingLocalChanges(for: profileId)
+        pendingReplacePush = storedPendingReplacePush(for: profileId)
+        lastSyncedAt = storedLastSyncedAt(for: profileId)
+    }
+
+    private func activateProfileSyncState(for profileId: String) {
+        autoPushTask?.cancel()
+        autoPushTask = nil
+        localMutationVersion &+= 1
+        activeProfileId = profileId
+        defaults.set(profileId, forKey: StorageKey.activeProfileId)
+        loadSyncFlags(for: profileId)
+        lastSyncError = nil
+        let hasServer = !aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        syncStatus = (hasServer && lastSyncedAt != nil) ? .synced : .offline
+    }
+
+    func syncFlagsForTesting(profileId: String) -> (hasPendingLocalChanges: Bool, pendingReplacePush: Bool, lastSyncedAt: String?) {
+        (
+            hasPendingLocalChanges: storedPendingLocalChanges(for: profileId),
+            pendingReplacePush: storedPendingReplacePush(for: profileId),
+            lastSyncedAt: storedLastSyncedAt(for: profileId)
+        )
+    }
+
+    var activeSyncFlagsForTesting: (hasPendingLocalChanges: Bool, pendingReplacePush: Bool) {
+        (hasPendingLocalChanges: hasPendingLocalChanges, pendingReplacePush: pendingReplacePush)
+    }
+
     private func markLocalMutationAndScheduleAutoPush(replace: Bool = false) {
         guard !isHydrating else { return }
+        let targetProfileId = activeProfileId
         localMutationVersion &+= 1
-        hasPendingLocalChanges = true
+        setPendingLocalChanges(true, for: targetProfileId)
         if replace {
-            pendingReplacePush = true
+            setPendingReplacePush(true, for: targetProfileId)
         }
         let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, autoSyncEnabled else { return }
         autoPushTask?.cancel()
         autoPushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_200_000_000)
-            guard !Task.isCancelled, let self = self else { return }
-            guard self.pendingReplacePush || !self.isEffectivelyEmptyLocalState() else { return }
+            guard !Task.isCancelled, let self = self, self.activeProfileId == targetProfileId else { return }
+            guard self.pendingReplacePush
+                || !self.isEffectivelyEmptyLocalState()
+                || self.storedLastSyncedAt(for: targetProfileId) != nil else {
+                return
+            }
             _ = await self.pushToServer(replace: self.pendingReplacePush)
         }
     }
@@ -1407,7 +1522,8 @@ public final class AppStore: ObservableObject {
     }
 
     private func isEffectivelyEmptyLocalState() -> Bool {
-        isFreshStart
+        let hasCustomQuizzes = customQuizzes.values.contains(where: { !$0.isEmpty })
+        return isFreshStart
             && xpEarned == 0
             && reviewsCompletedToday == 0
             && streakDays == 0
@@ -1416,16 +1532,20 @@ public final class AppStore: ObservableObject {
             && completedStages.isEmpty
             && customFlashcards.isEmpty
             && customNews.isEmpty
+            && !hasCustomQuizzes
             && customQuizSets.isEmpty
+            && readNewsIds.isEmpty
             && quizAttempts.isEmpty
             && practicedChars.isEmpty
+            && practicedCharDetails.isEmpty
             && listeningProgress.isEmpty
             && studyHistory.isEmpty
             && dailyCheckins.isEmpty
     }
 
     private func hasRemoteProgressData(_ remote: ProgressBackupPayload) -> Bool {
-        !(remote.isFreshStart ?? true)
+        let hasCustomQuizzes = remote.customQuizzes.values.contains(where: { !$0.isEmpty })
+        return !(remote.isFreshStart ?? true)
             || remote.xpEarned > 0
             || remote.reviewsCompletedToday > 0
             || remote.streakDays > 0
@@ -1434,9 +1554,12 @@ public final class AppStore: ObservableObject {
             || !(remote.completedStages ?? [:]).isEmpty
             || !remote.customFlashcards.isEmpty
             || !remote.customNews.isEmpty
+            || hasCustomQuizzes
             || !(remote.customQuizSets ?? []).isEmpty
+            || !remote.readNewsIds.isEmpty
             || !remote.quizAttempts.isEmpty
             || !remote.practicedChars.isEmpty
+            || !remote.practicedCharDetails.isEmpty
             || !remote.listeningProgress.isEmpty
             || !remote.studyHistory.isEmpty
             || !remote.dailyCheckins.isEmpty
@@ -1492,9 +1615,10 @@ public final class AppStore: ObservableObject {
             return false
         }
         let targetProfileId = activeProfileId
-        let shouldReplace = replace || pendingReplacePush
-        if !shouldReplace && isEffectivelyEmptyLocalState() {
-            syncStatus = lastSyncedAt == nil ? .offline : .synced
+        let shouldReplace = replace || storedPendingReplacePush(for: targetProfileId)
+        let baseUpdatedAt = shouldReplace ? nil : storedLastSyncedAt(for: targetProfileId)
+        if !shouldReplace && isEffectivelyEmptyLocalState() && baseUpdatedAt == nil {
+            syncStatus = .offline
             lastSyncError = "Local profile is empty. Sync or pull from server first."
             return false
         }
@@ -1509,35 +1633,51 @@ public final class AppStore: ObservableObject {
             profileId: targetProfileId,
             payload: payload,
             authToken: apiAuthToken,
-            replace: shouldReplace
+            replace: shouldReplace,
+            baseUpdatedAt: baseUpdatedAt
         )
+        let sameProfile = activeProfileId == targetProfileId
         if res.ok {
-            let sameProfile = activeProfileId == targetProfileId
             let noNewerLocalMutation = sameProfile && localMutationVersion == versionBeforePush
             if noNewerLocalMutation {
-                hasPendingLocalChanges = false
-                pendingReplacePush = false
-                if !shouldReplace,
-                   let bootstrap = res.importedBootstrap,
-                   let snap = try? database.importBackup(profileId: targetProfileId, payload: bootstrap) {
-                    applySnapshot(snap)
+                var didApplyServerSnapshot = true
+                if !shouldReplace, let bootstrap = res.importedBootstrap {
+                    if let snap = try? database.importBackup(profileId: targetProfileId, payload: bootstrap) {
+                        applySnapshot(snap)
+                    } else {
+                        didApplyServerSnapshot = false
+                    }
+                }
+                if shouldReplace || didApplyServerSnapshot {
+                    setPendingLocalChanges(false, for: targetProfileId)
+                    setPendingReplacePush(false, for: targetProfileId)
+                    let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
+                    setLastSyncedAt(stamp, for: targetProfileId)
+                    syncStatus = .synced
+                    lastSyncError = nil
+                } else {
+                    setPendingLocalChanges(true, for: targetProfileId)
+                    syncStatus = .offline
+                    lastSyncError = "Failed to save synced backup locally."
+                    return false
                 }
             } else if sameProfile {
-                hasPendingLocalChanges = true
-            }
-            if sameProfile {
-                let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
-                lastSyncedAt = stamp
-                defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
-                syncStatus = .synced
+                // Keep prior lastSyncedAt so the next push does not send a base timestamp from an unapplied server merge.
+                setPendingLocalChanges(true, for: targetProfileId)
+                let hasServer = !aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                syncStatus = (hasServer && lastSyncedAt != nil) ? .synced : .offline
                 lastSyncError = nil
-            } else {
-                syncStatus = lastSyncedAt == nil ? .offline : .synced
             }
             return true
         } else {
-            syncStatus = .offline
-            lastSyncError = res.errorMessage
+            if shouldReplace {
+                setPendingReplacePush(true, for: targetProfileId)
+            }
+            setPendingLocalChanges(true, for: targetProfileId)
+            if sameProfile {
+                syncStatus = .offline
+                lastSyncError = res.errorMessage
+            }
             return false
         }
     }
@@ -1551,16 +1691,19 @@ public final class AppStore: ObservableObject {
             lastSyncError = "Server URL not configured."
             return false
         }
+        let targetProfileId = activeProfileId
         syncStatus = .syncing
-        let res = await SyncService.pullBootstrap(serverURL: trimmed, profileId: activeProfileId, authToken: apiAuthToken)
+        let res = await SyncService.pullBootstrap(serverURL: trimmed, profileId: targetProfileId, authToken: apiAuthToken)
+        guard activeProfileId == targetProfileId else {
+            return false
+        }
         if res.ok, let payload = res.payload,
-           let snap = try? database.importBackup(profileId: activeProfileId, payload: payload) {
+           let snap = try? database.importBackup(profileId: targetProfileId, payload: payload) {
             applySnapshot(snap)
-            hasPendingLocalChanges = false
-            pendingReplacePush = false
+            setPendingLocalChanges(false, for: targetProfileId)
+            setPendingReplacePush(false, for: targetProfileId)
             let stamp = payload.updatedAt ?? SRSEngine.formatISO8601(Date())
-            lastSyncedAt = stamp
-            defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
+            setLastSyncedAt(stamp, for: targetProfileId)
             syncStatus = .synced
             lastSyncError = nil
             return true
@@ -1580,13 +1723,20 @@ public final class AppStore: ObservableObject {
             lastSyncError = "Server URL not configured."
             return false
         }
+        let targetProfileId = activeProfileId
         syncStatus = .syncing
 
         let health = await SyncService.checkHealth(serverURL: trimmed)
         lastHealthResult = health
+        guard activeProfileId == targetProfileId else {
+            return false
+        }
 
         if health.ok {
             _ = await fetchCurriculumFromServer()
+            guard activeProfileId == targetProfileId else {
+                return false
+            }
         }
 
         guard health.ok else {
@@ -1600,7 +1750,10 @@ public final class AppStore: ObservableObject {
             return false
         }
 
-        let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: activeProfileId, authToken: apiAuthToken)
+        let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: targetProfileId, authToken: apiAuthToken)
+        guard activeProfileId == targetProfileId else {
+            return false
+        }
         guard pullRes.ok, let remote = pullRes.payload else {
             syncStatus = .offline
             lastSyncError = pullRes.errorMessage
@@ -1622,26 +1775,25 @@ public final class AppStore: ObservableObject {
         }
 
         if shouldPullRemote {
-            guard let snap = try? database.importBackup(profileId: activeProfileId, payload: remote) else {
+            guard let snap = try? database.importBackup(profileId: targetProfileId, payload: remote) else {
                 syncStatus = .offline
                 lastSyncError = "Failed to save remote backup locally."
                 return false
             }
             applySnapshot(snap)
-            hasPendingLocalChanges = false
-            pendingReplacePush = false
+            setPendingLocalChanges(false, for: targetProfileId)
+            setPendingReplacePush(false, for: targetProfileId)
             let stamp = remote.updatedAt ?? SRSEngine.formatISO8601(Date())
-            lastSyncedAt = stamp
-            defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
+            setLastSyncedAt(stamp, for: targetProfileId)
             syncStatus = .synced
             lastSyncError = nil
             return true
         }
 
-        if !pendingReplacePush && isEffectivelyEmptyLocalState() {
-            let stamp = remote.updatedAt ?? SRSEngine.formatISO8601(Date())
-            lastSyncedAt = stamp
-            defaults.set(stamp, forKey: StorageKey.lastSyncedAt)
+        if !pendingReplacePush && (isEffectivelyEmptyLocalState() || (!hasPendingLocalChanges && lastSyncedAt != nil)) {
+            if let remoteUpdated = remote.updatedAt?.trimmingCharacters(in: .whitespacesAndNewlines), !remoteUpdated.isEmpty {
+                setLastSyncedAt(remoteUpdated, for: targetProfileId)
+            }
             syncStatus = .synced
             lastSyncError = nil
             return true

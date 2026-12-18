@@ -464,6 +464,165 @@ test('auth and CORS run before express.json parsing', async () => {
       });
       assert.equal(authBadJson.status, 400);
       assert.equal(authBadJson.headers.get('access-control-allow-origin'), 'https://app.example.com');
+      assert.match(authBadJson.headers.get('access-control-allow-headers') || '', /X-Base-Updated-At/);
+
+      const postRoot = await fetch(`${baseUrl}/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{invalid-json',
+      });
+      assert.equal(postRoot.status, 404);
+
+      const getHealthStatus = await new Promise<number>((resolve, reject) => {
+        const payload = '{invalid-json';
+        const req = http.request(
+          `${baseUrl}/api/health`,
+          {
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Length': Buffer.byteLength(payload),
+            },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          }
+        );
+        req.on('error', reject);
+        req.end(payload);
+      });
+      assert.equal(getHealthStatus, 200);
     }
   );
+});
+
+test('baseUpdatedAt allows synced deletes/downgrades, fresh-device items merge, studyHistory caps at 100, and all collections survive conflict merge', () => {
+  const existing = normalizeBackupPayload(
+    'default',
+    {
+      isFreshStart: false,
+      learnerName: 'Sakura',
+      xpEarned: 300,
+      reviewsCompletedToday: 12,
+      lastStreakDate: '2026-12-18',
+      streakDays: 4,
+      currentLevelByTrack: { jlpt: 'JLPT N4', toeic: 'TOEIC 450', hsk: 'HSK 1', topik: 'TOPIK I (1-2)' },
+      savedGrammarIds: ['g-old'],
+      customFlashcards: [
+        { id: 'fc-old', track: 'jlpt', lang: 'ja-JP', stage: 'N5', pattern: 'A', pos: 'n', meaning: 'a', nuance: '', jp: '', en: '', isCustom: true },
+      ],
+      dailyCheckins: [{ dateIso: '2026-12-18', completedMinutes: 10, reviewsCount: 5 }],
+      readNewsIds: ['news-1'],
+      practicedChars: ['あ'],
+      practicedCharDetails: [{ track: 'jlpt', charKey: 'あ', strokeCount: 3, practicedAt: '2026-12-18T00:00:00.000Z' }],
+      customNews: [{ id: 'cn-1', track: 'jlpt', title: 'T1', body: 'B1', level: 'N5', date: 'Dec 18', summary: '', image: '', readTime: '1m' }],
+      customQuizzes: { jlpt: [{ cat: 'N5', prompt: 'Q1', en: 'e1', options: ['a', 'b', 'c', 'd'], answer: 0 }] },
+      customQuizSets: [{ id: 'qs-1', track: 'jlpt', title: 'QS1', questions: [], createdAt: '2026-12-18T00:00:00.000Z' }],
+      quizAttempts: [{ id: 'qa-1', track: 'jlpt', quizKey: 'daily', title: 'D1', score: 3, total: 3, pct: 100, durationSec: 30, completedAt: '2026-12-18T00:00:00.000Z' }],
+      listeningProgress: [{ track: 'jlpt', episodeId: 'ep-1', comprehensionPassed: true, selectedAnswer: 1, bestShadowScore: 80, attemptsCount: 2, updatedAt: '2026-12-18T00:00:00.000Z' }],
+      studyHistory: Array.from({ length: 80 }, (_, i) => ({
+        id: `old-${i}`,
+        track: 'jlpt' as const,
+        title: `Old ${i}`,
+        subtitle: '',
+        dateLabel: 'Dec 17',
+        xp: 10,
+        kind: 'srs' as const,
+      })),
+    },
+    null,
+    '2026-12-18T00:00:00.000Z'
+  );
+
+  // (a) Matching baseUpdatedAt persists level downgrade and bookmark/flashcard/check-in removal
+  const deleted = resolveUpsertProfileBackup(
+    'default',
+    {
+      isFreshStart: false,
+      xpEarned: 300,
+      currentLevelByTrack: { jlpt: 'JLPT N5', toeic: 'TOEIC 450', hsk: 'HSK 1', topik: 'TOPIK I (1-2)' },
+      savedGrammarIds: [],
+      customFlashcards: [],
+      dailyCheckins: [],
+    },
+    existing,
+    { baseUpdatedAt: '2026-12-18T00:00:00.000Z' },
+    '2026-12-18T00:01:00.000Z'
+  );
+  assert.equal(deleted.currentLevelByTrack.jlpt, 'JLPT N5');
+  assert.deepEqual(deleted.savedGrammarIds, []);
+  assert.deepEqual(deleted.customFlashcards, []);
+  assert.deepEqual(deleted.dailyCheckins, []);
+  assert.equal(deleted.customQuizSets.length, 1);
+
+  // (b) Fresh device adding a bookmark/flashcard merges without wiping existing collections or learnerName
+  const freshAdd = resolveUpsertProfileBackup(
+    'default',
+    {
+      isFreshStart: true,
+      learnerName: 'Kenji',
+      xpEarned: 0,
+      reviewsCompletedToday: 0,
+      savedGrammarIds: ['g-new'],
+      customFlashcards: [
+        { id: 'fc-new', track: 'jlpt', lang: 'ja-JP', stage: 'N5', pattern: 'B', pos: 'n', meaning: 'b', nuance: '', jp: '', en: '', isCustom: true },
+      ],
+      readNewsIds: [],
+      practicedChars: [],
+      quizAttempts: [],
+      customNews: [],
+      customQuizzes: {},
+      listeningProgress: [],
+    },
+    existing,
+    undefined,
+    '2026-12-18T00:02:00.000Z'
+  );
+  assert.equal(freshAdd.learnerName, 'Sakura');
+  assert.deepEqual(freshAdd.savedGrammarIds, ['g-old', 'g-new']);
+  assert.deepEqual(freshAdd.customFlashcards.map((c) => c.id), ['fc-new', 'fc-old']);
+  assert.equal(freshAdd.reviewsCompletedToday, 12);
+
+  // (c) Stale conflict merge preserves reviewsCompletedToday, all collections, and caps studyHistory at 100
+  const conflict = resolveUpsertProfileBackup(
+    'default',
+    {
+      isFreshStart: false,
+      xpEarned: 200,
+      reviewsCompletedToday: 2,
+      lastStreakDate: '2026-12-17',
+      readNewsIds: [],
+      practicedChars: [],
+      practicedCharDetails: [],
+      quizAttempts: [],
+      customNews: [],
+      customQuizzes: {},
+      customQuizSets: [],
+      listeningProgress: [],
+      studyHistory: Array.from({ length: 40 }, (_, i) => ({
+        id: `new-${i}`,
+        track: 'jlpt' as const,
+        title: `New ${i}`,
+        subtitle: '',
+        dateLabel: 'Dec 17',
+        xp: 10,
+        kind: 'srs' as const,
+      })),
+    },
+    existing,
+    { baseUpdatedAt: '2026-12-17T00:00:00.000Z' },
+    '2026-12-18T00:03:00.000Z'
+  );
+  assert.equal(conflict.reviewsCompletedToday, 12);
+  assert.equal(conflict.profile.reviewsCompletedToday, 12);
+  assert.deepEqual(conflict.readNewsIds, ['news-1']);
+  assert.deepEqual(conflict.practicedChars, ['あ']);
+  assert.equal(conflict.practicedCharDetails.length, 1);
+  assert.equal(conflict.quizAttempts.length, 1);
+  assert.equal(conflict.customNews.length, 1);
+  assert.equal(conflict.customQuizzes.jlpt?.length, 1);
+  assert.equal(conflict.customQuizSets.length, 1);
+  assert.equal(conflict.listeningProgress.length, 1);
+  assert.equal(conflict.studyHistory.length, 100);
 });

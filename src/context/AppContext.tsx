@@ -93,8 +93,6 @@ export interface StageCompletionOutcome {
   reward: StageRewardResult;
   streakUpdate: StreakUpdateResult;
   promotedLevel: string | null;
-  isFirstClear: boolean;
-  stageRecord: StageCompletionRecord | null;
 }
 
 export function getTodayWeekdayIndex(date: Date = new Date()): number {
@@ -399,7 +397,7 @@ function hasLocalPayloadData(p: ProgressBackupPayload): boolean {
     (p.dailyCheckins?.length ?? 0) > 0 ||
     p.customFlashcards.length > 0 ||
     p.customNews.length > 0 ||
-    Object.keys(p.customQuizzes || {}).length > 0 ||
+    Object.values(p.customQuizzes || {}).some((l) => Array.isArray(l) && l.length > 0) ||
     p.savedGrammarIds.length > 0 ||
     p.readNewsIds.length > 0 ||
     p.quizAttempts.length > 0 ||
@@ -1469,6 +1467,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       options?: { replace?: boolean }
     ): Promise<boolean> => {
       const shouldReplace = Boolean(options?.replace) || hasPendingReplacePush();
+      const baseUpdatedAt = !shouldReplace
+        ? readOptionalStringStorage('bunpro_last_synced_at_v1')
+        : null;
       const { exportedAt: _exportedAt, updatedAt: _updatedAt, profile: _profile, ...sentUnsigned } =
         payload;
       const sentSignature = computeSyncSignature(sentUnsigned);
@@ -1487,6 +1488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               'Content-Type': 'application/json',
               'X-Profile-Id': PROFILE_ID,
               ...(shouldReplace ? { 'X-Sync-Replace': 'true' } : {}),
+              ...(baseUpdatedAt ? { 'X-Base-Updated-At': baseUpdatedAt } : {}),
             },
             apiAuthTokenRef.current
           ),
@@ -1516,15 +1518,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return true;
         }
         const hasNewerLocalEdit = payloadSignatureRef.current !== sentSignature;
-        const syncedTs = json.bootstrap?.updatedAt || new Date().toISOString();
         writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
-        if (!shouldReplace && !hasNewerLocalEdit && json.bootstrap) {
-          applyBackupPayloadRef.current(json.bootstrap as unknown as Record<string, unknown>);
+        if (!hasNewerLocalEdit) {
+          if (!shouldReplace && json.bootstrap) {
+            applyBackupPayloadRef.current(json.bootstrap as unknown as Record<string, unknown>);
+          }
+          const syncedTs = json.bootstrap?.updatedAt || new Date().toISOString();
+          setLastSyncedAt(syncedTs);
+          writeStorage('bunpro_last_synced_at_v1', syncedTs);
         }
-        setLastSyncedAt(syncedTs);
         setLastSyncError(null);
         setSyncStatus('synced');
-        writeStorage('bunpro_last_synced_at_v1', syncedTs);
         writeStorage(PENDING_PUSH_KEY, hasNewerLocalEdit ? 'true' : 'false');
         void fetchHealth();
         return true;
@@ -1644,7 +1648,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         remoteHasData,
         hasPendingLocalChanges: pendingPush,
         hasPendingReplacePush: pendingReplace,
-        localLastSyncedAt: readOptionalStringStorage('bunpro_last_synced_at_v1'),
       });
 
       if (direction === 'push') {
@@ -1715,7 +1718,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           remoteHasData,
           hasPendingLocalChanges: pendingPush,
           hasPendingReplacePush: pendingReplace,
-          localLastSyncedAt: readOptionalStringStorage('bunpro_last_synced_at_v1'),
         });
 
         if (direction === 'push') {
@@ -1980,7 +1982,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         writeStorage('bunpro_streak_freezes_v1', nextState.streakFreezes);
       }
 
-      if (safeXp > 0 || reviewsDelta > 0) {
+      if (safeXp > 0 || reviewsDelta > 0 || countsAsActivity) {
         const todayIdx = getTodayWeekdayIndex();
         if (!weeklyCheckinsRef.current[todayIdx]) {
           const next = [...weeklyCheckinsRef.current];
@@ -2035,14 +2037,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         writeStorage('bunpro_study_history_v1', next);
         return next;
       });
-      const todayIdx = getTodayWeekdayIndex();
-      if (!weeklyCheckinsRef.current[todayIdx]) {
-        const next = [...weeklyCheckinsRef.current];
-        next[todayIdx] = true;
-        weeklyCheckinsRef.current = next;
-        setWeeklyCheckins(next);
-        writeStorage('bunpro_weekly_checkins', next);
-      }
       recordDailyXpActivity(0, 0, 0, true);
     },
     [recordDailyXpActivity]
@@ -2129,21 +2123,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       // 2. Save best stars & accuracy in completedStages
-      let stageRecord: StageCompletionRecord | null = prevRecord ?? null;
       if (effectiveReward.passed) {
-        stageRecord = {
-          stageId: stage.id,
-          track: stage.track,
-          level: normalizeTrackLevel(stage.track, stage.level),
-          stars: Math.max(prevRecord?.stars ?? 0, effectiveReward.stars),
-          bestAccuracy: Math.max(prevRecord?.bestAccuracy ?? 0, effectiveReward.accuracyPct),
-          attempts: (prevRecord?.attempts ?? 0) + 1,
-          xpEarned: (prevRecord?.xpEarned ?? 0) + effectiveReward.totalXp,
-          completedAt: nowIso,
-        };
-        const nextCompleted = {
+        const nextCompleted: Record<string, StageCompletionRecord> = {
           ...completedStagesRef.current,
-          [stage.id]: stageRecord,
+          [stage.id]: {
+            stageId: stage.id,
+            track: stage.track,
+            level: normalizeTrackLevel(stage.track, stage.level),
+            stars: Math.max(prevRecord?.stars ?? 0, effectiveReward.stars),
+            bestAccuracy: Math.max(prevRecord?.bestAccuracy ?? 0, effectiveReward.accuracyPct),
+            attempts: (prevRecord?.attempts ?? 0) + 1,
+            xpEarned: (prevRecord?.xpEarned ?? 0) + effectiveReward.totalXp,
+            completedAt: nowIso,
+          },
         };
         completedStagesRef.current = nextCompleted;
         setCompletedStages(nextCompleted);
@@ -2190,8 +2182,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reward: effectiveReward,
         streakUpdate,
         promotedLevel,
-        isFirstClear,
-        stageRecord,
       };
     },
     [
@@ -2467,6 +2457,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     writeStorage('bunpro_weekly_checkins', next);
     if (checkedOn) {
       recordDailyXpActivity(0, 0, 0, true);
+    } else {
+      const todayIso = getLocalDateIso();
+      setDailyCheckins((prev) => {
+        const nextDaily = prev.filter((c) => c.dateIso !== todayIso);
+        if (nextDaily.length === prev.length) return prev;
+        writeStorage('bunpro_daily_checkins_v1', nextDaily);
+        return nextDaily;
+      });
     }
   }, [haptic, recordDailyXpActivity]);
 

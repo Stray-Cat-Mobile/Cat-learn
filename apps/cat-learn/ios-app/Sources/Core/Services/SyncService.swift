@@ -202,7 +202,8 @@ public enum SyncService {
         profileId: String = "default",
         payload: ProgressBackupPayload,
         authToken: String = "",
-        replace: Bool = false
+        replace: Bool = false,
+        baseUpdatedAt: String? = nil
     ) async -> SyncPushResult {
         guard let url = makeEndpointURL(serverURL: serverURL, path: "/api/import") else {
             return SyncPushResult(ok: false, errorMessage: "Server URL is not configured or invalid.")
@@ -216,6 +217,9 @@ public enum SyncService {
         applyAuthHeader(&req, token: authToken)
         if replace {
             req.setValue("true", forHTTPHeaderField: "X-Sync-Replace")
+        }
+        if let base = baseUpdatedAt?.trimmingCharacters(in: .whitespacesAndNewlines), !base.isEmpty {
+            req.setValue(base, forHTTPHeaderField: "X-Base-Updated-At")
         }
 
         do {
