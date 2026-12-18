@@ -1,4 +1,5 @@
 export const BACKEND_URL_STORAGE_KEY = 'bunpro_ai_server_url';
+// shortcut: single-user SPA keeps the API auth token and optional client API keys in localStorage without server session cookies.
 export const API_AUTH_TOKEN_STORAGE_KEY = 'bunpro_api_auth_token';
 
 export function normalizeServerUrl(raw: string): string {
@@ -95,4 +96,30 @@ export function buildApiUrl(path: string, overrideBase?: string): string {
       ? normalizeServerUrl(overrideBase)
       : getStoredBackendUrl();
   return base ? `${base}${cleanPath}` : cleanPath;
+}
+
+export async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  timeoutMs = 15_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const outerSignal = init?.signal;
+  const onOuterAbort = () => controller.abort(outerSignal?.reason);
+  if (outerSignal) {
+    if (outerSignal.aborted) {
+      controller.abort(outerSignal.reason);
+    } else {
+      outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`));
+  }, timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
 }

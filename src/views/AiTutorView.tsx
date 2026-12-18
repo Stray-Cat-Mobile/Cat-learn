@@ -4,7 +4,7 @@ import { IosSheet } from '../components/IosSheet';
 import { TrackSwitcher } from '../components/TrackSwitcher';
 import { useApp } from '../context/AppContext';
 import type { NewsSegment, QuizQuestion, RouteId } from '../types';
-import { buildApiHeaders, buildApiUrl } from '../utils/apiBase';
+import { buildApiHeaders, buildApiUrl, fetchWithTimeout } from '../utils/apiBase';
 
 type AiTab = 'ask' | 'gen';
 type GenType = 'flashcards' | 'quiz' | 'news';
@@ -62,6 +62,15 @@ function buildSegmentsWithHighlights(
 
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'] as const;
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function shouldFallbackToDirectGemini(serverStatus: number | null, apiKey: string): boolean {
+  if (!apiKey.trim()) return false;
+  return serverStatus === null || serverStatus === 503 || serverStatus === 404;
+}
+
 async function callDirectGeminiApi(params: {
   apiKey: string;
   model: string;
@@ -70,7 +79,10 @@ async function callDirectGeminiApi(params: {
   responseSchema?: Record<string, unknown>;
 }): Promise<string> {
   const model = params.model.trim() || 'gemini-2.5-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(params.apiKey.trim())}`;
+  if (model.includes('/') || model.includes('?') || model.includes('#') || model.includes('..')) {
+    throw new Error('Invalid Gemini model.');
+  }
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const body: Record<string, unknown> = {
     systemInstruction: { parts: [{ text: params.systemInstruction }] },
     contents: [{ role: 'user', parts: [{ text: params.prompt }] }],
@@ -81,19 +93,37 @@ async function callDirectGeminiApi(params: {
       responseSchema: params.responseSchema,
     };
   }
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  const res = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': params.apiKey.trim(),
+      },
+      body: JSON.stringify(body),
+    },
+    30_000
+  );
   const json = (await res.json().catch(() => ({}))) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
     error?: { message?: string };
   };
   if (!res.ok) {
     throw new Error(json.error?.message || `Gemini HTTP ${res.status}`);
   }
-  const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+  const parts = json.candidates?.[0]?.content?.parts ?? [];
+  const primaryText = parts
+    .filter((p) => p && p.thought !== true && typeof p.text === 'string' && p.text.trim())
+    .map((p) => p.text!.trim())
+    .join('\n')
+    .trim();
+  const fallbackText = parts
+    .filter((p) => p && typeof p.text === 'string' && p.text.trim())
+    .map((p) => p.text!.trim())
+    .join('\n')
+    .trim();
+  const text = primaryText || fallbackText;
   if (!text) {
     throw new Error('Empty response from Gemini API.');
   }
@@ -171,29 +201,35 @@ export function AiTutorView() {
 
     try {
       let replyText = '';
+      let serverStatus: number | null = null;
       try {
-        const res = await fetch(buildApiUrl('/api/ai/chat', backendServerUrl), {
-          method: 'POST',
-          headers: buildApiHeaders({ 'Content-Type': 'application/json' }, apiAuthToken),
-          body: JSON.stringify({
-            track: activeTrack,
-            message: text,
-            translationLang,
-            apiKey: geminiApiKey.trim() || undefined,
-            model: geminiModel,
-            history: updatedHistory.slice(-6).map((m) => ({
-              sender: m.isUser ? 'user' : 'ai',
-              text: m.text,
-            })),
-          }),
-        });
-        const payload = (await res.json()) as { reply?: string; error?: string };
+        const res = await fetchWithTimeout(
+          buildApiUrl('/api/ai/chat', backendServerUrl),
+          {
+            method: 'POST',
+            headers: buildApiHeaders({ 'Content-Type': 'application/json' }, apiAuthToken),
+            body: JSON.stringify({
+              track: activeTrack,
+              message: text,
+              translationLang,
+              apiKey: geminiApiKey.trim() || undefined,
+              model: geminiModel,
+              history: updatedHistory.slice(-6).map((m) => ({
+                sender: m.isUser ? 'user' : 'ai',
+                text: m.text,
+              })),
+            }),
+          },
+          30_000
+        );
+        serverStatus = res.status;
+        const payload = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
         if (!res.ok) {
           throw new Error(payload.error || `Request failed (${res.status})`);
         }
         replyText = payload.reply || '';
       } catch (serverErr) {
-        if (!geminiApiKey.trim()) {
+        if (!shouldFallbackToDirectGemini(serverStatus, geminiApiKey)) {
           throw serverErr;
         }
         const recentHistory = updatedHistory
@@ -249,25 +285,31 @@ export function AiTutorView() {
 
     try {
       let generatedData: unknown;
+      let serverStatus: number | null = null;
       try {
-        const res = await fetch(buildApiUrl('/api/ai/generate', backendServerUrl), {
-          method: 'POST',
-          headers: buildApiHeaders({ 'Content-Type': 'application/json' }, apiAuthToken),
-          body: JSON.stringify({
-            track: activeTrack,
-            type: genType,
-            level: genLevel,
-            topic,
-            translationLang,
-            apiKey: geminiApiKey.trim() || undefined,
-            model: geminiModel,
-          }),
-        });
+        const res = await fetchWithTimeout(
+          buildApiUrl('/api/ai/generate', backendServerUrl),
+          {
+            method: 'POST',
+            headers: buildApiHeaders({ 'Content-Type': 'application/json' }, apiAuthToken),
+            body: JSON.stringify({
+              track: activeTrack,
+              type: genType,
+              level: genLevel,
+              topic,
+              translationLang,
+              apiKey: geminiApiKey.trim() || undefined,
+              model: geminiModel,
+            }),
+          },
+          30_000
+        );
+        serverStatus = res.status;
 
-        const payload = (await res.json()) as {
-          type: GenType;
-          level: string;
-          topic: string;
+        const payload = (await res.json().catch(() => ({}))) as {
+          type?: GenType;
+          level?: string;
+          topic?: string;
           data?: unknown;
           error?: string;
         };
@@ -277,7 +319,7 @@ export function AiTutorView() {
         }
         generatedData = payload.data;
       } catch (serverErr) {
-        if (!geminiApiKey.trim()) {
+        if (!shouldFallbackToDirectGemini(serverStatus, geminiApiKey)) {
           throw serverErr;
         }
         const sys =
@@ -364,11 +406,38 @@ export function AiTutorView() {
           prompt: promptText,
           responseSchema: schema,
         });
-        generatedData = JSON.parse(rawJson);
+        const cleanedJson = rawJson
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        generatedData = JSON.parse(cleanedJson);
       }
 
       if (genType === 'flashcards') {
-        const cards = ((generatedData as { cards?: GeneratedCardPayload[] })?.cards || []);
+        const rawCards = isPlainRecord(generatedData) && Array.isArray(generatedData.cards)
+          ? generatedData.cards
+          : [];
+        const cards: GeneratedCardPayload[] = rawCards
+          .filter(
+            (c): c is Record<string, unknown> =>
+              isPlainRecord(c) &&
+              typeof c.pattern === 'string' &&
+              Boolean(c.pattern.trim()) &&
+              typeof c.meaning === 'string' &&
+              Boolean(c.meaning.trim())
+          )
+          .map((c) => ({
+            pattern: (c.pattern as string).trim(),
+            pos: typeof c.pos === 'string' ? c.pos.trim() : '',
+            meaning: (c.meaning as string).trim(),
+            nuance: typeof c.nuance === 'string' ? c.nuance.trim() : '',
+            example: typeof c.example === 'string' ? c.example.trim() : '',
+            exampleTranslation:
+              typeof c.exampleTranslation === 'string' ? c.exampleTranslation.trim() : '',
+          }));
+        if (cards.length === 0) {
+          throw new Error('AI returned no valid flashcards. Try refining your topic.');
+        }
         cards
           .slice()
           .reverse()
@@ -402,14 +471,36 @@ export function AiTutorView() {
         addXp(25);
         showToast(`Added ${cards.length} AI flashcards!`);
       } else if (genType === 'quiz') {
-        const questions =
-          ((generatedData as { questions?: QuizQuestion[] })?.questions || []).map((q) => ({
-            ...q,
+        const rawQuestions =
+          isPlainRecord(generatedData) && Array.isArray(generatedData.questions)
+            ? generatedData.questions
+            : [];
+        const questions: QuizQuestion[] = rawQuestions
+          .filter(
+            (q): q is Record<string, unknown> =>
+              isPlainRecord(q) &&
+              typeof q.prompt === 'string' &&
+              Boolean(q.prompt.trim()) &&
+              Array.isArray(q.options) &&
+              q.options.length >= 2 &&
+              q.options.every((opt) => typeof opt === 'string') &&
+              typeof q.answer === 'number' &&
+              Number.isInteger(q.answer) &&
+              q.answer >= 0 &&
+              q.answer < q.options.length
+          )
+          .map((q) => ({
+            cat: typeof q.cat === 'string' && q.cat.trim() ? q.cat.trim() : genLevel,
+            prompt: (q.prompt as string).trim(),
+            en: typeof q.en === 'string' ? q.en.trim() : '',
+            options: (q.options as string[]).map((opt) => opt.trim()),
+            answer: q.answer as number,
             level: genLevel,
           }));
-        if (questions.length > 0) {
-          addCustomQuiz(activeTrack, questions);
+        if (questions.length === 0) {
+          throw new Error('AI returned no valid quiz questions. Try refining your topic.');
         }
+        addCustomQuiz(activeTrack, questions);
         const formatted = questions
           .map(
             (q, idx) =>
@@ -427,10 +518,37 @@ export function AiTutorView() {
         addXp(25);
         showToast(`Saved ${questions.length} AI quiz questions!`);
       } else {
-        const article = generatedData as GeneratedNewsPayload;
-        const title = article?.title || `${topic} (${genLevel})`;
-        const paras = article?.paragraphs || [];
-        const highlights = article?.highlights || [];
+        const rawArticle = isPlainRecord(generatedData) ? generatedData : {};
+        const paras = Array.isArray(rawArticle.paragraphs)
+          ? rawArticle.paragraphs
+              .filter((p): p is string => typeof p === 'string' && Boolean(p.trim()))
+              .map((p) => p.trim())
+          : [];
+        if (paras.length === 0) {
+          throw new Error('AI returned no valid news paragraphs. Try refining your topic.');
+        }
+        const highlights = Array.isArray(rawArticle.highlights)
+          ? rawArticle.highlights
+              .filter(
+                (h): h is Record<string, unknown> =>
+                  isPlainRecord(h) && typeof h.word === 'string' && Boolean(h.word.trim())
+              )
+              .map((h) => ({
+                word: (h.word as string).trim(),
+                reading: typeof h.reading === 'string' ? h.reading.trim() : '',
+                meaning: typeof h.meaning === 'string' ? h.meaning.trim() : '',
+              }))
+          : [];
+        const article: GeneratedNewsPayload = {
+          title:
+            typeof rawArticle.title === 'string' && rawArticle.title.trim()
+              ? rawArticle.title.trim()
+              : `${topic} (${genLevel})`,
+          paragraphs: paras,
+          translation: typeof rawArticle.translation === 'string' ? rawArticle.translation.trim() : '',
+          highlights,
+        };
+        const title = article.title;
         addCustomNews({
           track: activeTrack,
           lang: meta.langCode,
@@ -440,7 +558,7 @@ export function AiTutorView() {
           readTime: '2 min',
           titleSegments: [{ text: title }],
           paragraphs: paras.map((p) => buildSegmentsWithHighlights(p, highlights)),
-          translation: article?.translation || '',
+          translation: article.translation,
           speech: `${title}。${paras.join(' ')}`,
           grammarIds: [],
         });
@@ -448,7 +566,7 @@ export function AiTutorView() {
         setGenPreview({
           badge: `${genLevel} · Daily News Saved`,
           targetRoute: 'daily-news',
-          body: `${title}\n\n${paras.join('\n\n')}\n\n${article?.translation || ''}`,
+          body: `${title}\n\n${paras.join('\n\n')}\n\n${article.translation}`,
         });
         addXp(25);
         showToast('Saved AI article to Daily News!');

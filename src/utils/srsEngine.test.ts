@@ -37,7 +37,7 @@ test('getIntervalLabels scales Good and Easy intervals with multiplier', () => {
 
 test('applySrsReview advances stage to Master at stage 6 and drops stage on Again', () => {
   const promoted = applySrsReview(
-    { srsStageNum: 5, score: 80, reviewsCount: 10 },
+    { srsStageNum: 5, score: 80, reviewsCount: 10, correctCount: 7 },
     'Good',
     '1.0x',
     '2026-12-09T00:00:00.000Z'
@@ -47,9 +47,13 @@ test('applySrsReview advances stage to Master at stage 6 and drops stage on Agai
   assert.equal(promoted.srsStage, 'Master');
   assert.equal(promoted.score, 90);
   assert.equal(promoted.reviewsCount, 11);
+  assert.equal(promoted.correctCount, 8);
+  // stage 5 => stageFactor = 1.25 => Good = 48 * 1.25 = 60h = 2.5d
+  assert.equal(promoted.nextDueLabel, '2.5d');
+  assert.equal(promoted.dueAt, '2026-12-11T12:00:00.000Z');
 
   const missed = applySrsReview(
-    { srsStageNum: 4, score: 75, reviewsCount: 10 },
+    { srsStageNum: 4, score: 75, reviewsCount: 10, correctCount: 8 },
     'Again',
     '1.0x',
     '2026-12-09T00:00:00.000Z'
@@ -57,7 +61,19 @@ test('applySrsReview advances stage to Master at stage 6 and drops stage on Agai
   assert.equal(missed.srsStageNum, 3);
   assert.equal(missed.status, 'pending');
   assert.equal(missed.score, 60);
+  assert.equal(missed.correctCount, 8);
   assert.equal(missed.nextDueLabel, '10m');
+  assert.equal(missed.dueAt, '2026-12-09T00:10:00.000Z');
+
+  // Legacy callers without correctCount start accumulating from 0
+  const first = applySrsReview(
+    { srsStageNum: 1, score: 0, reviewsCount: 0 },
+    'Hard',
+    '1.0x',
+    '2026-12-09T00:00:00.000Z'
+  );
+  assert.equal(first.correctCount, 1);
+  assert.equal(first.dueAt, '2026-12-09T12:00:00.000Z');
 });
 
 test('calculateRetentionBreakdown aggregates mastered and learning items', () => {

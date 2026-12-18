@@ -642,7 +642,7 @@ final class CatLearnParityTests: XCTestCase {
 
         let updated = store.recordSRSReview(grammarId: "jlpt-zaru", rating: .good)
         XCTAssertEqual(updated?.srsStageNum, 2)
-        XCTAssertTrue(store.exportProgressJSON().contains("\"learnerName\""))
+        XCTAssertTrue(try XCTUnwrap(store.exportProgressJSON()).contains("\"learnerName\""))
 
         store.geminiAPIKey = "AIza-test-key"
         store.geminiModel = "gemini-2.5-pro"
@@ -1041,7 +1041,7 @@ final class CatLearnParityTests: XCTestCase {
             ChatMessage(id: "chat-1", sender: "You", text: "Explain -는 바람에", isUser: true, track: .topik)
         ]
 
-        let exportedJSON = source.exportProgressJSON()
+        let exportedJSON = try XCTUnwrap(source.exportProgressJSON())
         XCTAssertTrue(exportedJSON.contains("\"Sora\""))
         XCTAssertTrue(exportedJSON.contains("TOPIK II (5-6)"))
 
@@ -1829,7 +1829,7 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(store1.xpToday, 177)
 
         // Export & re-import JSON backup and verify all 6 gamification fields survive round-trip
-        let exportedJSON = store1.exportProgressJSON()
+        let exportedJSON = try XCTUnwrap(store1.exportProgressJSON())
         XCTAssertTrue(exportedJSON.contains("\"completedStages\""))
         XCTAssertTrue(exportedJSON.contains("\"xpToday\""))
         XCTAssertTrue(exportedJSON.contains("\"dailyXpGoal\""))
@@ -1881,7 +1881,7 @@ final class CatLearnParityTests: XCTestCase {
 
         store.apiAuthToken = "secret-tok-123"
         XCTAssertEqual(env.defaults.string(forKey: AppStore.StorageKey.apiAuthToken), "secret-tok-123")
-        XCTAssertFalse(store.exportProgressJSON().contains("secret-tok-123"))
+        XCTAssertFalse(try XCTUnwrap(store.exportProgressJSON()).contains("secret-tok-123"))
 
         store.resetAllProgress()
         XCTAssertEqual(store.apiAuthToken, "secret-tok-123")
@@ -2224,5 +2224,123 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(secondProgress.srsStageNum, 4)
         XCTAssertEqual(secondProgress.reviewsCount, 2)
         XCTAssertEqual(secondProgress.correctCount, 2)
+    }
+
+    func testBackupHardeningHistoryExportLevelsDueAtAndLossyDecoding() throws {
+        let env = makeTempDBEnvironment(prefix: "audit-pr2")
+        defer { cleanupTempDBEnvironment(tempDir: env.tempDir, suiteName: env.suiteName) }
+        let db = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let store = AppStore(defaults: env.defaults, database: db)
+
+        store.setLearnerName("Hana")
+        store.addCustomFlashcard(
+            track: .jlpt,
+            lang: "ja-JP",
+            level: "JLPT N4",
+            stage: "JLPT N4 · AI Generated",
+            pattern: "〜てしまう",
+            pos: "Verb",
+            meaning: "to finish completely / accidentally",
+            nuance: "",
+            jp: "食べてしまった。",
+            en: "I ate it all."
+        )
+        store.addCustomNews(NewsArticle(
+            id: "news-lvl-1",
+            track: .jlpt,
+            lang: "ja-JP",
+            level: "JLPT N3",
+            badge: "AI Read · JLPT N3",
+            date: "Today",
+            readTime: "2 min",
+            titleSegments: [NewsSegment(text: "見出し")],
+            paragraphs: [[NewsSegment(text: "本文")]],
+            translation: "Body",
+            speech: "本文",
+            grammarIds: [],
+            isCustom: true
+        ))
+
+        // Reject empty and unrecognized JSON objects without wiping existing profile
+        XCTAssertFalse(store.importProgressJSON("{}").ok)
+        XCTAssertFalse(store.importProgressJSON("{\"foo\":\"bar\"}").ok)
+        XCTAssertEqual(store.learnerName, "Hana")
+        XCTAssertNotNil(store.exportProgressJSON())
+
+        // Insert 55 study_history rows; default getBootstrap stays at 50 while exportBackup keeps all 55
+        let baseDate = Date(timeIntervalSince1970: 1_766_000_000)
+        for i in 0..<55 {
+            try db.addStudyHistory(
+                profileId: "default",
+                track: .jlpt,
+                title: "Item \(i)",
+                subtitle: "Sub",
+                xp: 10,
+                kind: .srs,
+                now: baseDate.addingTimeInterval(Double(i))
+            )
+        }
+        let defaultSnap = try db.getBootstrap(profileId: "default")
+        XCTAssertEqual(defaultSnap.studyHistory.count, 50)
+        let exported = try db.exportBackup(profileId: "default")
+        XCTAssertEqual(exported.studyHistory.count, 55)
+
+        // custom_flashcards and custom_news preserve level across SQLite reopen
+        let reopened = try SQLiteDatabase(path: env.dbPath, migrationDefaults: env.defaults)
+        let reopenedSnap = try reopened.getBootstrap(profileId: "default")
+        XCTAssertEqual(reopenedSnap.customFlashcards.first?.level, "JLPT N4")
+        XCTAssertEqual(reopenedSnap.customNews.first?.level, "JLPT N3")
+
+        // Web-origin grammarProgress without dueAt gets a future due_at on import,
+        // and lossy decoding skips single malformed entries without dropping valid siblings
+        let reviewedAt = "2026-12-09T00:00:00.000Z"
+        let mixedJSON = """
+        {
+          "version": 2,
+          "learnerName": "Mika",
+          "srsMultiplier": "1.0x",
+          "grammarProgress": {
+            "jlpt-n5-wa": {
+              "srsStageNum": 5,
+              "srsStage": "SRS Stage 5",
+              "score": 80,
+              "status": "pending",
+              "reviewsCount": 4,
+              "correctCount": 4,
+              "lastReviewedAt": "\(reviewedAt)",
+              "nextDueLabel": "2d"
+            },
+            "bad-entry": { "unexpected": true }
+          },
+          "customFlashcards": [
+            {
+              "id": "fc-ok",
+              "track": "jlpt",
+              "lang": "ja-JP",
+              "level": "JLPT N5",
+              "stage": "N5",
+              "pattern": "は",
+              "pos": "particle",
+              "meaning": "topic",
+              "nuance": "",
+              "jp": "私は猫です。",
+              "en": "I am a cat."
+            },
+            "not-an-object"
+          ]
+        }
+        """
+        let importRes = store.importProgressJSON(mixedJSON)
+        XCTAssertTrue(importRes.ok, importRes.error ?? "Expected mixed backup import to succeed")
+        let gp = try XCTUnwrap(store.grammarProgress["jlpt-n5-wa"])
+        XCTAssertNil(store.grammarProgress["bad-entry"])
+        let dueAt = try XCTUnwrap(gp.dueAt)
+        XCTAssertNotEqual(dueAt, reviewedAt)
+        let dueDate = try XCTUnwrap(SRSEngine.parseISO8601(dueAt))
+        let revDate = try XCTUnwrap(SRSEngine.parseISO8601(reviewedAt))
+        XCTAssertGreaterThan(dueDate, revDate)
+        XCTAssertEqual(store.customFlashcards.count, 1)
+        XCTAssertEqual(store.customFlashcards.first?.id, "fc-ok")
+        XCTAssertEqual(store.customFlashcards.first?.level, "JLPT N5")
     }
 }

@@ -425,6 +425,7 @@ public final class SQLiteDatabase {
             profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
             track TEXT NOT NULL,
             lang TEXT NOT NULL,
+            level TEXT,
             stage TEXT NOT NULL,
             pattern TEXT NOT NULL,
             pos TEXT NOT NULL,
@@ -589,6 +590,12 @@ public final class SQLiteDatabase {
         ]
         for (colName, sql) in migrations where !existingNames.contains(colName) {
             try execute(sql)
+        }
+
+        let fcCols = try queryRows("PRAGMA table_info(custom_flashcards);")
+        let fcNames = Set(fcCols.map { $0.string("name") })
+        if !fcNames.contains("level") {
+            try execute("ALTER TABLE custom_flashcards ADD COLUMN level TEXT;")
         }
     }
 
@@ -1407,6 +1414,7 @@ public final class SQLiteDatabase {
             id: row.string("id"),
             track: TrackKey(rawValue: row.string("track")) ?? .jlpt,
             lang: row.string("lang"),
+            level: row.optionalString("level").flatMap { $0.isEmpty ? nil : $0 },
             stage: row.string("stage"),
             pattern: row.string("pattern"),
             pos: row.string("pos"),
@@ -1424,17 +1432,18 @@ public final class SQLiteDatabase {
     }
 
     private func insertFlashcardTx(profileId: String, card: FlashcardItem, createdAt: String) throws {
+        let cleanLevel = card.level.flatMap { $0.isEmpty ? nil : $0 }
         try runUpdate(
             """
             INSERT OR IGNORE INTO custom_flashcards (
-                id, profile_id, track, lang, stage, pattern, pos, meaning, nuance,
+                id, profile_id, track, lang, level, stage, pattern, pos, meaning, nuance,
                 jp, en, srs_stage_num, reviews_count, correct_count, last_reviewed_at, due_at, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             params: [
                 .text(card.id), .text(profileId), .text(card.track.rawValue), .text(card.lang),
-                .text(card.stage), .text(card.pattern), .text(card.pos), .text(card.meaning),
-                .text(card.nuance), .text(card.jp), .text(card.en),
+                .optionalText(cleanLevel), .text(card.stage), .text(card.pattern), .text(card.pos),
+                .text(card.meaning), .text(card.nuance), .text(card.jp), .text(card.en),
                 .int(card.srsStageNum ?? 1), .int(card.reviewsCount ?? 0), .int(card.correctCount ?? 0),
                 .optionalText(card.lastReviewedAt), .text(card.dueAt ?? createdAt), .text(createdAt)
             ]
@@ -1600,7 +1609,7 @@ public final class SQLiteDatabase {
             params: [
                 .text(article.id), .text(profileId), .text(article.track.rawValue),
                 .text("AI Read"), .text(titleText.isEmpty ? "Custom Article" : titleText),
-                .text(article.date), .text(article.badge), .text(preview),
+                .text(article.date), .text(article.level ?? ""), .text(preview),
                 .text(Self.encodeJSON(article.paragraphs)), .text(article.translation),
                 .text(Self.encodeJSON(highlights)), .text(article.lang), .text(article.badge),
                 .text(article.readTime), .text(Self.encodeJSON(article.titleSegments)),
@@ -2288,7 +2297,11 @@ public final class SQLiteDatabase {
 
     // MARK: - Bootstrap Snapshot
 
-    public func getBootstrap(profileId: String = "default", now: Date = Date()) throws -> DatabaseSnapshot {
+    public func getBootstrap(
+        profileId: String = "default",
+        now: Date = Date(),
+        studyHistoryLimit: Int? = 50
+    ) throws -> DatabaseSnapshot {
         return try withLock {
             var profile = try requireProfile(profileId)
             let todayIso = GamificationEngine.getLocalDateIso(now)
@@ -2362,6 +2375,7 @@ public final class SQLiteDatabase {
                     id: r.string("id"),
                     track: track,
                     lang: r.string("lang", fallback: TracksData.trackMeta[track]?.langCode ?? "ja-JP"),
+                    level: r.optionalString("level").flatMap { $0.isEmpty ? nil : $0 },
                     badge: r.string("badge", fallback: "AI Read"),
                     date: r.string("date_label", fallback: "Just now"),
                     readTime: r.string("read_time", fallback: "2 min"),
@@ -2466,10 +2480,10 @@ public final class SQLiteDatabase {
                 )
             }
 
-            let histRows = try queryRows(
-                "SELECT * FROM study_history WHERE profile_id = ? ORDER BY timestamp DESC LIMIT 50",
-                params: [.text(profileId)]
-            )
+            let histSQL = studyHistoryLimit.map {
+                "SELECT * FROM study_history WHERE profile_id = ? ORDER BY timestamp DESC LIMIT \(max(0, $0))"
+            } ?? "SELECT * FROM study_history WHERE profile_id = ? ORDER BY timestamp DESC"
+            let histRows = try queryRows(histSQL, params: [.text(profileId)])
             let studyHistory: [StudyHistoryEntry] = histRows.map { r in
                 let ts = r.string("timestamp")
                 let label = ts.prefix(10) == todayIso ? "Today" : r.string("date_label", fallback: "Today")
@@ -2567,7 +2581,7 @@ public final class SQLiteDatabase {
     // MARK: - Export, Import & Reset
 
     public func exportBackup(profileId: String = "default") throws -> ProgressBackupPayload {
-        let snap = try getBootstrap(profileId: profileId)
+        let snap = try getBootstrap(profileId: profileId, studyHistoryLimit: nil)
         let p = snap.profile
         return ProgressBackupPayload(
             version: 2,
@@ -2698,6 +2712,14 @@ public final class SQLiteDatabase {
             )
 
             for (gid, gp) in payload.grammarProgress {
+                let trimmedDue = gp.dueAt?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let resolvedDue = (trimmedDue?.isEmpty == false)
+                    ? trimmedDue!
+                    : SRSEngine.estimateDueAtIso(
+                        lastReviewedAt: gp.lastReviewedAt,
+                        stageNum: gp.srsStageNum,
+                        multiplier: payload.srsMultiplier
+                    )
                 try runUpdate(
                     """
                     INSERT OR IGNORE INTO grammar_progress (
@@ -2709,7 +2731,7 @@ public final class SQLiteDatabase {
                         .text(profileId), .text(gid), .int(gp.srsStageNum), .text(gp.srsStage),
                         .int(gp.score), .text(gp.status.rawValue), .int(gp.reviewsCount),
                         .int(gp.correctCount), .text(gp.lastReviewedAt),
-                        .text(gp.dueAt ?? gp.lastReviewedAt), .text(gp.nextDueLabel)
+                        .text(resolvedDue), .text(gp.nextDueLabel)
                     ]
                 )
             }

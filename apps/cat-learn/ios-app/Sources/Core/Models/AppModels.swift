@@ -1911,37 +1911,33 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
             ?? nestedProfile?.srsMultiplier ?? .standard
         dailyGoalMinutes = (try? c.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes))
             ?? nestedProfile?.dailyGoalMinutes ?? 20
-        savedGrammarIds = (try? c.decodeIfPresent([String].self, forKey: .savedGrammarIds)) ?? []
-        grammarProgress = (try? c.decodeIfPresent([String: GrammarProgressEntry].self, forKey: .grammarProgress)) ?? [:]
-        customFlashcards = (try? c.decodeIfPresent([FlashcardItem].self, forKey: .customFlashcards)) ?? []
-        customNews = (try? c.decodeIfPresent([NewsArticle].self, forKey: .customNews)) ?? []
+        savedGrammarIds = decodeLossyArray(c, forKey: .savedGrammarIds)
+        grammarProgress = decodeLossyDict(c, forKey: .grammarProgress)
+        customFlashcards = decodeLossyArray(c, forKey: .customFlashcards)
+        customNews = decodeLossyArray(c, forKey: .customNews)
 
-        if let strQuizzes = try? c.decodeIfPresent([String: [QuizQuestion]].self, forKey: .customQuizzes) {
-            var mapped: [TrackKey: [QuizQuestion]] = [:]
-            for (k, v) in strQuizzes {
-                if let tk = TrackKey(rawValue: k) {
-                    mapped[tk] = v
-                }
+        let rawQuizzes: [String: LossyDecodable<[LossyDecodable<QuizQuestion>]>] =
+            (try? c.decodeIfPresent([String: LossyDecodable<[LossyDecodable<QuizQuestion>]>].self, forKey: .customQuizzes)) ?? [:]
+        var mappedQuizzes: [TrackKey: [QuizQuestion]] = [:]
+        for (k, v) in rawQuizzes {
+            if let tk = TrackKey(rawValue: k), let list = v.value {
+                mappedQuizzes[tk] = list.compactMap(\.value)
             }
-            customQuizzes = mapped
-        } else if let typedQuizzes = try? c.decodeIfPresent([TrackKey: [QuizQuestion]].self, forKey: .customQuizzes) {
-            customQuizzes = typedQuizzes
-        } else {
-            customQuizzes = [:]
         }
+        customQuizzes = mappedQuizzes
 
-        customQuizSets = try? c.decodeIfPresent([CustomQuizSet].self, forKey: .customQuizSets)
-        readNewsIds = (try? c.decodeIfPresent([String].self, forKey: .readNewsIds)) ?? []
-        quizAttempts = (try? c.decodeIfPresent([QuizAttempt].self, forKey: .quizAttempts)) ?? []
-        listeningProgress = (try? c.decodeIfPresent([ListeningProgress].self, forKey: .listeningProgress)) ?? []
-        practicedChars = (try? c.decodeIfPresent([String].self, forKey: .practicedChars)) ?? []
-        practicedCharDetails = (try? c.decodeIfPresent([PracticedCharEntry].self, forKey: .practicedCharDetails)) ?? []
-        studyHistory = (try? c.decodeIfPresent([StudyHistoryEntry].self, forKey: .studyHistory)) ?? []
-        dailyCheckins = (try? c.decodeIfPresent([DailyCheckin].self, forKey: .dailyCheckins)) ?? []
+        customQuizSets = decodeLossyOptionalArray(c, forKey: .customQuizSets)
+        readNewsIds = decodeLossyArray(c, forKey: .readNewsIds)
+        quizAttempts = decodeLossyArray(c, forKey: .quizAttempts)
+        listeningProgress = decodeLossyArray(c, forKey: .listeningProgress)
+        practicedChars = decodeLossyArray(c, forKey: .practicedChars)
+        practicedCharDetails = decodeLossyArray(c, forKey: .practicedCharDetails)
+        studyHistory = decodeLossyArray(c, forKey: .studyHistory)
+        dailyCheckins = decodeLossyArray(c, forKey: .dailyCheckins)
         let decodedWeekly = (try? c.decodeIfPresent([Bool].self, forKey: .weeklyCheckins)) ?? []
         weeklyCheckins = decodedWeekly.count == 7 ? decodedWeekly : Array(repeating: false, count: 7)
-        notifications = (try? c.decodeIfPresent([NotificationItem].self, forKey: .notifications)) ?? []
-        chatMessages = (try? c.decodeIfPresent([ChatMessage].self, forKey: .chatMessages)) ?? []
+        notifications = decodeLossyArray(c, forKey: .notifications)
+        chatMessages = decodeLossyArray(c, forKey: .chatMessages)
         streakDays = (try? c.decodeIfPresent(Int.self, forKey: .streakDays))
             ?? nestedProfile?.streakDays ?? 0
         isFreshStart = (try? c.decodeIfPresent(Bool.self, forKey: .isFreshStart)) ?? nestedProfile?.isFreshStart
@@ -1951,7 +1947,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         hapticsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)) ?? nestedProfile?.hapticsEnabled
         translationLang = (try? c.decodeIfPresent(TranslationLang.self, forKey: .translationLang)) ?? nestedProfile?.translationLang
         furiganaOn = (try? c.decodeIfPresent(Bool.self, forKey: .furiganaOn)) ?? nestedProfile?.furiganaOn
-        completedStages = (try? c.decodeIfPresent([String: StageCompletionRecord].self, forKey: .completedStages))
+        completedStages = decodeLossyOptionalDict(c, forKey: .completedStages)
             ?? nestedProfile?.completedStages
         xpToday = (try? c.decodeIfPresent(Int.self, forKey: .xpToday)) ?? nestedProfile?.xpToday
         dailyXpGoal = (try? c.decodeIfPresent(Int.self, forKey: .dailyXpGoal)) ?? nestedProfile?.dailyXpGoal
@@ -2010,6 +2006,63 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         try c.encodeIfPresent(streakFreezes, forKey: .streakFreezes)
         try c.encodeIfPresent(profile, forKey: .profile)
     }
+}
+
+private struct LossyDecodable<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) {
+        value = try? T(from: decoder)
+    }
+}
+
+private struct LossyListeningTrackValue: Decodable {
+    let items: [ListeningExercise]?
+    init(from decoder: Decoder) {
+        if let arr = try? [LossyDecodable<ListeningExercise>](from: decoder) {
+            items = arr.compactMap(\.value)
+        } else if let one = try? ListeningExercise(from: decoder) {
+            items = [one]
+        } else {
+            items = nil
+        }
+    }
+}
+
+private func decodeLossyArray<K: CodingKey, T: Decodable>(
+    _ container: KeyedDecodingContainer<K>,
+    forKey key: K
+) -> [T] {
+    (try? container.decodeIfPresent([LossyDecodable<T>].self, forKey: key))?.compactMap(\.value) ?? []
+}
+
+private func decodeLossyOptionalArray<K: CodingKey, T: Decodable>(
+    _ container: KeyedDecodingContainer<K>,
+    forKey key: K
+) -> [T]? {
+    guard let raw = try? container.decodeIfPresent([LossyDecodable<T>].self, forKey: key) else {
+        return nil
+    }
+    return raw.compactMap(\.value)
+}
+
+private func decodeLossyDict<K: CodingKey, T: Decodable>(
+    _ container: KeyedDecodingContainer<K>,
+    forKey key: K
+) -> [String: T] {
+    guard let raw = try? container.decodeIfPresent([String: LossyDecodable<T>].self, forKey: key) else {
+        return [:]
+    }
+    return raw.compactMapValues(\.value)
+}
+
+private func decodeLossyOptionalDict<K: CodingKey, T: Decodable>(
+    _ container: KeyedDecodingContainer<K>,
+    forKey key: K
+) -> [String: T]? {
+    guard let raw = try? container.decodeIfPresent([String: LossyDecodable<T>].self, forKey: key) else {
+        return nil
+    }
+    return raw.compactMapValues(\.value)
 }
 
 public struct CurriculumAssets: Codable, Equatable, Sendable {
@@ -2085,13 +2138,25 @@ public struct CurriculumBundle: Codable, Equatable, Sendable {
         _ container: KeyedDecodingContainer<CodingKeys>,
         forKey key: CodingKeys
     ) -> [TrackKey: V] {
-        guard let raw = try? container.decodeIfPresent([String: V].self, forKey: key) else {
-            return [:]
-        }
+        let raw: [String: V] = decodeLossyDict(container, forKey: key)
         var mapped: [TrackKey: V] = [:]
         for (k, v) in raw {
             if let tk = TrackKey(rawValue: k) {
                 mapped[tk] = v
+            }
+        }
+        return mapped
+    }
+
+    private static func decodeTrackArrayDict<E: Decodable>(
+        _ container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) -> [TrackKey: [E]] {
+        let raw: [String: [LossyDecodable<E>]] = decodeLossyDict(container, forKey: key)
+        var mapped: [TrackKey: [E]] = [:]
+        for (k, v) in raw {
+            if let tk = TrackKey(rawValue: k) {
+                mapped[tk] = v.compactMap(\.value)
             }
         }
         return mapped
@@ -2104,36 +2169,25 @@ public struct CurriculumBundle: Codable, Equatable, Sendable {
         updatedAt = (try? c.decodeIfPresent(String.self, forKey: .updatedAt)) ?? ""
         source = try? c.decodeIfPresent(String.self, forKey: .source)
         trackMeta = Self.decodeTrackDict(c, forKey: .trackMeta)
-        grammarPoints = (try? c.decodeIfPresent([GrammarPointItem].self, forKey: .grammarPoints)) ?? []
-        flashcardsByTrack = Self.decodeTrackDict(c, forKey: .flashcardsByTrack)
-        srsItemsByTrack = Self.decodeTrackDict(c, forKey: .srsItemsByTrack)
+        grammarPoints = decodeLossyArray(c, forKey: .grammarPoints)
+        flashcardsByTrack = Self.decodeTrackArrayDict(c, forKey: .flashcardsByTrack)
+        srsItemsByTrack = Self.decodeTrackArrayDict(c, forKey: .srsItemsByTrack)
         quizzesByTrack = Self.decodeTrackDict(c, forKey: .quizzesByTrack)
-        newsByTrack = Self.decodeTrackDict(c, forKey: .newsByTrack)
+        newsByTrack = Self.decodeTrackArrayDict(c, forKey: .newsByTrack)
         kanjiVocabByTrack = Self.decodeTrackDict(c, forKey: .kanjiVocabByTrack)
 
-        // Server seeds listeningByTrack as Record<TrackKey, ListeningExercise>; support both single and array.
-        if let multi: [String: [ListeningExercise]] = try? c.decodeIfPresent([String: [ListeningExercise]].self, forKey: .listeningByTrack) {
-            var mapped: [TrackKey: [ListeningExercise]] = [:]
-            for (k, v) in multi {
-                if let tk = TrackKey(rawValue: k) {
-                    mapped[tk] = v
-                }
+        // Server seeds listeningByTrack as Record<TrackKey, ListeningExercise>; support both single and array lossily.
+        let rawListening: [String: LossyListeningTrackValue] = decodeLossyDict(c, forKey: .listeningByTrack)
+        var mappedListening: [TrackKey: [ListeningExercise]] = [:]
+        for (k, v) in rawListening {
+            if let tk = TrackKey(rawValue: k), let items = v.items {
+                mappedListening[tk] = items
             }
-            listeningByTrack = mapped
-        } else if let single: [String: ListeningExercise] = try? c.decodeIfPresent([String: ListeningExercise].self, forKey: .listeningByTrack) {
-            var mapped: [TrackKey: [ListeningExercise]] = [:]
-            for (k, v) in single {
-                if let tk = TrackKey(rawValue: k) {
-                    mapped[tk] = [v]
-                }
-            }
-            listeningByTrack = mapped
-        } else {
-            listeningByTrack = [:]
         }
+        listeningByTrack = mappedListening
 
-        defaultSavedIds = (try? c.decodeIfPresent([String].self, forKey: .defaultSavedIds)) ?? []
-        initialNotifications = (try? c.decodeIfPresent([NotificationItem].self, forKey: .initialNotifications)) ?? []
+        defaultSavedIds = decodeLossyArray(c, forKey: .defaultSavedIds)
+        initialNotifications = decodeLossyArray(c, forKey: .initialNotifications)
         assets = try? c.decodeIfPresent(CurriculumAssets.self, forKey: .assets)
     }
 

@@ -216,7 +216,7 @@ public enum AITutorService {
                     history: history,
                     translationLang: translationLang,
                     apiKey: apiKey,
-                    model: config.geminiModel
+                    model: model
                 )
                 return AITutorChatResult(reply: reply, usedOfflineFallback: false, errorMessage: nil)
             } catch {
@@ -278,7 +278,7 @@ public enum AITutorService {
                             NSLocalizedDescriptionKey: errMsg
                         ])
                     }
-                    if let inner = json["data"] {
+                    if let inner = json["data"], JSONSerialization.isValidJSONObject(inner) {
                         let innerData = try JSONSerialization.data(withJSONObject: inner)
                         if let decoded = decodePayload(type: type, data: innerData) {
                             return AIGeneratedLessonResult(payload: decoded, usedOfflineFallback: false, errorMessage: nil)
@@ -303,7 +303,7 @@ public enum AITutorService {
                     topic: cleanTopic,
                     translationLang: translationLang,
                     apiKey: apiKey,
-                    model: config.geminiModel
+                    model: model
                 )
                 return AIGeneratedLessonResult(payload: payload, usedOfflineFallback: false, errorMessage: nil)
             } catch {
@@ -399,6 +399,22 @@ public enum AITutorService {
         return nil
     }
 
+    private static func makeGeminiURL(model: String) throws -> URL {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanModel = trimmed.isEmpty ? "gemini-2.5-flash" : trimmed
+        guard !cleanModel.contains("/"),
+              !cleanModel.contains("?"),
+              !cleanModel.contains("#"),
+              !cleanModel.contains("..") else {
+            throw URLError(.badURL)
+        }
+        guard let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
+            throw URLError(.badURL)
+        }
+        return url
+    }
+
     private static func callGeminiChat(
         track: TrackKey,
         message: String,
@@ -416,12 +432,7 @@ public enum AITutorService {
             ? message
             : "Recent conversation:\n\(recentHistory)\n\nLearner's new question: \(message)"
 
-        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "gemini-2.5-flash" : model
-        let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "gemini-2.5-flash"
-        let encodedKey = apiKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent?key=\(encodedKey)") else {
-            throw URLError(.badURL)
-        }
+        let url = try makeGeminiURL(model: model)
 
         let systemText = "You are Bunpro AI, a warm, concise, expert \(trackName) grammar and vocabulary tutor. Explain nuances clearly, provide 2-3 natural example sentences with \(translationLang.rawValue) translations and readings where helpful, and keep formatting clean and easy to scan on mobile and desktop."
 
@@ -429,7 +440,8 @@ public enum AITutorService {
             "systemInstruction": ["parts": [["text": systemText]]],
             "contents": [["role": "user", "parts": [["text": prompt]]]],
         ]
-        let data = try await postJSON(url: url, body: payload)
+        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let data = try await postJSON(url: url, body: payload, headers: ["x-goog-api-key": cleanKey])
         guard let text = extractGeminiText(from: data), !text.isEmpty else {
             return "I could not generate an explanation. Please try rephrasing your question."
         }
@@ -446,12 +458,7 @@ public enum AITutorService {
         model: String
     ) async throws -> AIGeneratedPayload {
         let trackName = trackLabels[track] ?? "Japanese (JLPT)"
-        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "gemini-2.5-flash" : model
-        let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "gemini-2.5-flash"
-        let encodedKey = apiKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent?key=\(encodedKey)") else {
-            throw URLError(.badURL)
-        }
+        let url = try makeGeminiURL(model: model)
 
         let prompt: String
         let systemText: String
@@ -540,7 +547,8 @@ public enum AITutorService {
             ],
         ]
 
-        let data = try await postJSON(url: url, body: payload)
+        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let data = try await postJSON(url: url, body: payload, headers: ["x-goog-api-key": cleanKey])
         guard let text = extractGeminiText(from: data),
               let jsonData = text.data(using: .utf8),
               let decoded = decodePayload(type: type, data: jsonData) else {
@@ -554,11 +562,24 @@ public enum AITutorService {
               let candidates = obj["candidates"] as? [[String: Any]],
               let first = candidates.first,
               let content = first["content"] as? [String: Any],
-              let parts = content["parts"] as? [[String: Any]],
-              let text = parts.first?["text"] as? String else {
+              let parts = content["parts"] as? [[String: Any]] else {
             return nil
         }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let primary = parts.compactMap { part -> String? in
+            if (part["thought"] as? Bool) == true { return nil }
+            guard let t = part["text"] as? String else { return nil }
+            let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }.joined(separator: "\n")
+        if !primary.isEmpty {
+            return primary
+        }
+        let fallback = parts.compactMap { part -> String? in
+            guard let t = part["text"] as? String else { return nil }
+            let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }.joined(separator: "\n")
+        return fallback.isEmpty ? nil : fallback
     }
 
     private static func decodePayload(type: AIGenType, data: Data) -> AIGeneratedPayload? {

@@ -25,6 +25,7 @@ import type {
   ChatMessage,
   CloudHealthInfo,
   CurriculumBundle,
+  CustomQuizSet,
   DailyCheckin,
   FlashcardItem,
   GrammarPointItem,
@@ -32,6 +33,7 @@ import type {
   ListeningProgress,
   NewsArticle,
   NotificationItem,
+  PracticedCharEntry,
   ProgressBackupPayload,
   QuizAttempt,
   QuizQuestion,
@@ -62,6 +64,7 @@ import {
 import {
   buildApiHeaders,
   buildApiUrl,
+  fetchWithTimeout,
   getStoredApiAuthToken,
   getStoredBackendUrl,
   saveApiAuthToken,
@@ -262,6 +265,197 @@ function mergeCurriculumBundle(raw: unknown): CurriculumBundle | null {
   };
 }
 
+const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const VALID_TRACK_KEYS = new Set<TrackKey>(['jlpt', 'toeic', 'hsk', 'topik']);
+const RECOGNIZED_BACKUP_KEYS = new Set([
+  'version',
+  'exportedAt',
+  'updatedAt',
+  'profile',
+  'learnerName',
+  'activeTrack',
+  'currentLevelByTrack',
+  'grammarProgress',
+  'completedStages',
+  'savedGrammarIds',
+  'customFlashcards',
+  'customNews',
+  'customQuizzes',
+  'customQuizSets',
+  'studyHistory',
+  'dailyCheckins',
+  'weeklyCheckins',
+  'notifications',
+  'chatMessages',
+  'xpEarned',
+  'streakDays',
+  'isFreshStart',
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function sanitizePlainArray<T>(raw: unknown): T[] {
+  return Array.isArray(raw) ? (raw.filter(isPlainObject) as unknown as T[]) : [];
+}
+
+function sanitizeOptionalPlainArray<T>(raw: unknown): T[] | undefined {
+  return Array.isArray(raw) ? (raw.filter(isPlainObject) as unknown as T[]) : undefined;
+}
+
+function sanitizeGrammarProgress(raw: unknown): Record<string, GrammarProgressEntry> {
+  if (!isPlainObject(raw)) return {};
+  const result: Record<string, GrammarProgressEntry> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!key || RESERVED_OBJECT_KEYS.has(key) || !isPlainObject(val)) continue;
+    const stageNum =
+      typeof val.srsStageNum === 'number' && Number.isFinite(val.srsStageNum)
+        ? Math.min(10, Math.max(1, Math.round(val.srsStageNum)))
+        : 1;
+    const score =
+      typeof val.score === 'number' && Number.isFinite(val.score)
+        ? Math.min(100, Math.max(0, Math.round(val.score)))
+        : 0;
+    const reviewsCount =
+      typeof val.reviewsCount === 'number' && Number.isFinite(val.reviewsCount)
+        ? Math.max(0, Math.round(val.reviewsCount))
+        : 0;
+    const correctCount =
+      typeof val.correctCount === 'number' && Number.isFinite(val.correctCount)
+        ? Math.max(0, Math.round(val.correctCount))
+        : 0;
+    result[key] = {
+      srsStageNum: stageNum,
+      srsStage:
+        typeof val.srsStage === 'string' && val.srsStage
+          ? val.srsStage
+          : stageNum >= 6
+            ? 'Master'
+            : `SRS Stage ${stageNum}`,
+      score,
+      status: val.status === 'mastered' ? 'mastered' : 'pending',
+      reviewsCount,
+      correctCount,
+      lastReviewedAt: typeof val.lastReviewedAt === 'string' ? val.lastReviewedAt : '',
+      ...(typeof val.dueAt === 'string' && val.dueAt ? { dueAt: val.dueAt } : {}),
+      nextDueLabel: typeof val.nextDueLabel === 'string' ? val.nextDueLabel : '',
+    };
+  }
+  return result;
+}
+
+function sanitizeCustomFlashcards(raw: unknown): FlashcardItem[] {
+  if (!Array.isArray(raw)) return [];
+  const result: FlashcardItem[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    if (
+      typeof item.id !== 'string' ||
+      !item.id ||
+      typeof item.pattern !== 'string' ||
+      typeof item.meaning !== 'string'
+    ) {
+      continue;
+    }
+    result.push({
+      id: item.id,
+      track: normalizeTrackKey(item.track, 'jlpt'),
+      lang: typeof item.lang === 'string' ? item.lang : 'ja-JP',
+      ...(typeof item.level === 'string' && item.level ? { level: item.level } : {}),
+      stage: typeof item.stage === 'string' ? item.stage : '',
+      pattern: item.pattern,
+      pos: typeof item.pos === 'string' ? item.pos : '',
+      meaning: item.meaning,
+      nuance: typeof item.nuance === 'string' ? item.nuance : '',
+      jp: typeof item.jp === 'string' ? item.jp : '',
+      en: typeof item.en === 'string' ? item.en : '',
+      isCustom: true,
+      ...(typeof item.srsStageNum === 'number' && Number.isFinite(item.srsStageNum)
+        ? { srsStageNum: item.srsStageNum }
+        : {}),
+      ...(typeof item.reviewsCount === 'number' && Number.isFinite(item.reviewsCount)
+        ? { reviewsCount: item.reviewsCount }
+        : {}),
+      ...(typeof item.correctCount === 'number' && Number.isFinite(item.correctCount)
+        ? { correctCount: item.correctCount }
+        : {}),
+      ...(typeof item.lastReviewedAt === 'string' ? { lastReviewedAt: item.lastReviewedAt } : {}),
+      ...(typeof item.dueAt === 'string' ? { dueAt: item.dueAt } : {}),
+    });
+  }
+  return result;
+}
+
+function sanitizeCustomNews(raw: unknown): NewsArticle[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (item): item is NewsArticle =>
+      isPlainObject(item) &&
+      typeof item.id === 'string' &&
+      Boolean(item.id) &&
+      Array.isArray(item.titleSegments) &&
+      Array.isArray(item.paragraphs)
+  );
+}
+
+function sanitizeCustomQuizzes(raw: unknown): Partial<Record<TrackKey, QuizQuestion[]>> {
+  if (!isPlainObject(raw)) return {};
+  const result: Partial<Record<TrackKey, QuizQuestion[]>> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (RESERVED_OBJECT_KEYS.has(key) || !VALID_TRACK_KEYS.has(key as TrackKey)) continue;
+    if (!Array.isArray(val)) continue;
+    const valid = val.filter(
+      (q): q is QuizQuestion =>
+        isPlainObject(q) &&
+        typeof q.prompt === 'string' &&
+        Boolean(q.prompt.trim()) &&
+        Array.isArray(q.options) &&
+        q.options.length >= 2 &&
+        q.options.every((opt) => typeof opt === 'string') &&
+        typeof q.answer === 'number' &&
+        Number.isInteger(q.answer) &&
+        q.answer >= 0 &&
+        q.answer < q.options.length
+    );
+    result[key as TrackKey] = valid;
+  }
+  return result;
+}
+
+function sanitizeStudyHistory(raw: unknown): StudyHistoryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (item): item is StudyHistoryEntry =>
+      isPlainObject(item) &&
+      typeof item.id === 'string' &&
+      Boolean(item.id) &&
+      typeof item.title === 'string'
+  );
+}
+
+function sanitizeChatMessages(raw: unknown): ChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const result: ChatMessage[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || !item.id || typeof item.text !== 'string') {
+      continue;
+    }
+    const isUser = Boolean(item.isUser);
+    result.push({
+      id: item.id,
+      sender: typeof item.sender === 'string' ? item.sender : isUser ? 'You' : 'Bunpro AI',
+      text: item.text,
+      isUser,
+      ...(typeof item.track === 'string' && VALID_TRACK_KEYS.has(item.track as TrackKey)
+        ? { track: item.track as TrackKey }
+        : {}),
+      ...(typeof item.createdAt === 'string' ? { createdAt: item.createdAt } : {}),
+    });
+  }
+  return result;
+}
+
 function normalizeNotification(item: Partial<NotificationItem>): NotificationItem {
   const icon =
     (typeof item.icon === 'string' && item.icon) ||
@@ -289,6 +483,11 @@ function normalizeNotification(item: Partial<NotificationItem>): NotificationIte
   };
 }
 
+function normalizeNotificationsList(raw: unknown): NotificationItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isPlainObject).map((item) => normalizeNotification(item as Partial<NotificationItem>));
+}
+
 function normalizeDateIso(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim().slice(0, 10);
@@ -299,10 +498,12 @@ function normalizeCompletedStages(raw: unknown): Record<string, StageCompletionR
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const result: Record<string, StageCompletionRecord> = {};
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+    if (RESERVED_OBJECT_KEYS.has(key) || !val || typeof val !== 'object' || Array.isArray(val)) {
+      continue;
+    }
     const obj = val as Partial<StageCompletionRecord>;
     const stageId = typeof obj.stageId === 'string' && obj.stageId.trim() ? obj.stageId.trim() : key;
-    if (!stageId) continue;
+    if (!stageId || RESERVED_OBJECT_KEYS.has(stageId)) continue;
     const track = normalizeTrackKey(obj.track, 'jlpt');
     result[stageId] = {
       stageId,
@@ -372,10 +573,12 @@ function isServerPayloadFreshEmpty(p: Partial<ProgressBackupPayload>): boolean {
     (p.customFlashcards?.length ?? 0) === 0 &&
     (p.customNews?.length ?? 0) === 0 &&
     Object.keys(p.customQuizzes || {}).length === 0 &&
+    (p.customQuizSets?.length ?? 0) === 0 &&
     (p.readNewsIds?.length ?? 0) === 0 &&
     (p.quizAttempts?.length ?? 0) === 0 &&
     (p.listeningProgress?.length ?? 0) === 0 &&
     (p.practicedChars?.length ?? 0) === 0 &&
+    (p.practicedCharDetails?.length ?? 0) === 0 &&
     (p.studyHistory?.length ?? 0) === 0 &&
     (p.dailyCheckins?.length ?? 0) === 0 &&
     (p.notifications?.length ?? 0) === 0 &&
@@ -398,11 +601,13 @@ function hasLocalPayloadData(p: ProgressBackupPayload): boolean {
     p.customFlashcards.length > 0 ||
     p.customNews.length > 0 ||
     Object.values(p.customQuizzes || {}).some((l) => Array.isArray(l) && l.length > 0) ||
+    (p.customQuizSets?.length ?? 0) > 0 ||
     p.savedGrammarIds.length > 0 ||
     p.readNewsIds.length > 0 ||
     p.quizAttempts.length > 0 ||
     p.listeningProgress.length > 0 ||
-    p.practicedChars.length > 0
+    p.practicedChars.length > 0 ||
+    (p.practicedCharDetails?.length ?? 0) > 0
   );
 }
 
@@ -560,6 +765,40 @@ function writeStorage(key: string, value: unknown): void {
   }
 }
 
+function removeStorage(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readArrayStorage<T>(key: string, fallback: T[]): T[] {
+  const parsed = readStorage<unknown>(key, null);
+  return Array.isArray(parsed) ? (parsed as T[]) : fallback;
+}
+
+function readOptionalArrayStorage(key: string): unknown[] | undefined {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return undefined;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return undefined;
+  }
+}
+
+function readNumberStorage(key: string, fallback: number): number {
+  const parsed = readStorage<unknown>(key, fallback);
+  return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function readRecordStorage<T>(key: string, fallback: Record<string, T>): Record<string, T> {
+  const parsed = readStorage<unknown>(key, null);
+  return isPlainObject(parsed) ? (parsed as Record<string, T>) : fallback;
+}
+
 function readStringStorage(key: string, fallback: string): string {
   try {
     return localStorage.getItem(key) || fallback;
@@ -624,7 +863,13 @@ function normalizeTranslationLang(
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [hadExistingLocalProgress] = useState<boolean>(() => hasExistingLocalProgress());
+  const [isLegacyProfile] = useState<boolean>(() => {
+    if (!hasExistingLocalProgress()) {
+      writeStorage('bunpro_fresh_start_v1', 'true');
+      return false;
+    }
+    return readStringStorage('bunpro_fresh_start_v1', 'false') !== 'true';
+  });
   const [routeStack, setRouteStack] = useState<RouteId[]>(['review']);
   const [navDirection, setNavDirection] = useState<NavDirection>('tab');
 
@@ -648,7 +893,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     normalizeTrackKey(readStringStorage('bunpro_active_track', 'jlpt'))
   );
   const [currentLevelByTrack, setCurrentLevelByTrackState] = useState<Record<TrackKey, string>>(() =>
-    normalizeLevelMap(readStorage<Partial<Record<TrackKey, string>> | null>('bunpro_current_levels_v1', null))
+    normalizeLevelMap(readRecordStorage<string>('bunpro_current_levels_v1', {}) as Partial<Record<TrackKey, string>>)
   );
   const [darkMode, setDarkModeState] = useState<boolean>(
     () => readStringStorage('bunpro_dark_mode', 'false') === 'true'
@@ -656,7 +901,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [selectedGrammarId, setSelectedGrammarId] = useState<string>(() => {
     const initialTrack = normalizeTrackKey(readStringStorage('bunpro_active_track', 'jlpt'));
     const initialLevels = normalizeLevelMap(
-      readStorage<Partial<Record<TrackKey, string>> | null>('bunpro_current_levels_v1', null)
+      readRecordStorage<string>('bunpro_current_levels_v1', {}) as Partial<Record<TrackKey, string>>
     );
     const firstUnlocked = curriculum.grammarPoints.find(
       (g) => g.track === initialTrack && isLevelUnlocked(initialTrack, g.level, initialLevels[initialTrack])
@@ -664,35 +909,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return firstUnlocked?.id || 'jlpt-n5-wa';
   });
   const [grammarProgress, setGrammarProgress] = useState<Record<string, GrammarProgressEntry>>(() =>
-    readStorage<Record<string, GrammarProgressEntry>>('bunpro_grammar_progress_v1', {})
+    sanitizeGrammarProgress(readRecordStorage<unknown>('bunpro_grammar_progress_v1', {}))
   );
   const [savedGrammarIds, setSavedGrammarIds] = useState<string[]>(() =>
-    readStorage<string[]>(
+    readArrayStorage<unknown>(
       'bunpro_saved_grammar_ids',
-      hadExistingLocalProgress ? DEFAULT_SAVED_IDS : []
-    )
+      isLegacyProfile ? DEFAULT_SAVED_IDS : []
+    ).filter((s): s is string => typeof s === 'string')
   );
   const [customFlashcards, setCustomFlashcards] = useState<FlashcardItem[]>(() =>
-    readStorage<FlashcardItem[]>('bunpro_custom_flashcards_v2', [])
+    sanitizeCustomFlashcards(readArrayStorage<unknown>('bunpro_custom_flashcards_v2', []))
   );
   const [flashcardSourceMode, setFlashcardSourceMode] = useState<FlashcardSourceMode>('deck');
   const [customNews, setCustomNews] = useState<NewsArticle[]>(() =>
-    readStorage<NewsArticle[]>('bunpro_custom_news_v2', [])
+    sanitizeCustomNews(readArrayStorage<unknown>('bunpro_custom_news_v2', []))
   );
   const [readNewsIds, setReadNewsIds] = useState<string[]>(() =>
-    readStorage<string[]>('bunpro_read_news_ids_v1', [])
+    readArrayStorage<unknown>('bunpro_read_news_ids_v1', []).filter(
+      (s): s is string => typeof s === 'string'
+    )
   );
   const [customQuizzes, setCustomQuizzes] = useState<Partial<Record<TrackKey, QuizQuestion[]>>>(() =>
-    readStorage<Partial<Record<TrackKey, QuizQuestion[]>>>('bunpro_custom_quizzes_v2', {})
+    sanitizeCustomQuizzes(readRecordStorage<unknown>('bunpro_custom_quizzes_v2', {}))
+  );
+  const [customQuizSets, setCustomQuizSets] = useState<CustomQuizSet[] | undefined>(() =>
+    sanitizeOptionalPlainArray<CustomQuizSet>(readOptionalArrayStorage('bunpro_custom_quiz_sets_v1'))
   );
   const [quizAttempts, setQuizAttempts] = useState<QuizAttempt[]>(() =>
-    readStorage<QuizAttempt[]>('bunpro_quiz_attempts_v1', [])
+    sanitizePlainArray<QuizAttempt>(readArrayStorage<unknown>('bunpro_quiz_attempts_v1', []))
   );
   const [listeningProgress, setListeningProgress] = useState<ListeningProgress[]>(() =>
-    readStorage<ListeningProgress[]>('bunpro_listening_progress_v1', [])
+    sanitizePlainArray<ListeningProgress>(
+      readArrayStorage<unknown>('bunpro_listening_progress_v1', [])
+    )
   );
   const [practicedChars, setPracticedChars] = useState<string[]>(() =>
-    readStorage<string[]>('bunpro_practiced_chars_v1', [])
+    readArrayStorage<unknown>('bunpro_practiced_chars_v1', []).filter(
+      (s): s is string => typeof s === 'string'
+    )
+  );
+  const [practicedCharDetails, setPracticedCharDetails] = useState<PracticedCharEntry[] | undefined>(
+    () =>
+      sanitizeOptionalPlainArray<PracticedCharEntry>(
+        readOptionalArrayStorage('bunpro_practiced_char_details_v1')
+      )
   );
   const [voicePreset, setVoicePresetState] = useState<VoicePreset>(() =>
     normalizeVoicePreset(readStringStorage('bunpro_voice_preset', 'keiko'))
@@ -716,37 +976,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     readStringStorage('bunpro_learner_name', 'Kenji')
   );
   const [dailyGoalMinutes, setDailyGoalMinutesState] = useState<number>(() =>
-    readStorage<number>('bunpro_daily_goal_mins', 20)
+    Math.min(240, Math.max(5, Math.round(readNumberStorage('bunpro_daily_goal_mins', 20))))
   );
-  const [weeklyCheckins, setWeeklyCheckins] = useState<boolean[]>(() =>
-    readStorage<boolean[]>(
-      'bunpro_weekly_checkins',
-      hadExistingLocalProgress
-        ? [true, true, true, false, false, false, false]
-        : [false, false, false, false, false, false, false]
-    )
-  );
+  const [weeklyCheckins, setWeeklyCheckins] = useState<boolean[]>(() => {
+    const fallback = isLegacyProfile
+      ? [true, true, true, false, false, false, false]
+      : [false, false, false, false, false, false, false];
+    const stored = readArrayStorage<unknown>('bunpro_weekly_checkins', fallback);
+    return stored.length === 7 ? stored.map(Boolean) : fallback;
+  });
   const [studyHistory, setStudyHistory] = useState<StudyHistoryEntry[]>(() =>
-    readStorage<StudyHistoryEntry[]>(
-      'bunpro_study_history_v1',
-      hadExistingLocalProgress ? INITIAL_STUDY_HISTORY : []
+    sanitizeStudyHistory(
+      readArrayStorage<unknown>(
+        'bunpro_study_history_v1',
+        isLegacyProfile ? INITIAL_STUDY_HISTORY : []
+      )
     )
   );
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    readStorage<NotificationItem[]>(
-      'bunpro_notifications_v2',
-      hadExistingLocalProgress ? INITIAL_NOTIFICATIONS : []
-    ).map(normalizeNotification)
+    normalizeNotificationsList(
+      readArrayStorage<unknown>(
+        'bunpro_notifications_v2',
+        isLegacyProfile ? INITIAL_NOTIFICATIONS : []
+      )
+    )
   );
   const [xpEarned, setXpEarned] = useState<number>(() =>
-    readStorage<number>('bunpro_xp_earned', hadExistingLocalProgress ? 240 : 0)
+    Math.max(0, Math.round(readNumberStorage('bunpro_xp_earned', isLegacyProfile ? 240 : 0)))
   );
   const [reviewsCompletedToday, setReviewsCompletedToday] = useState<number>(() =>
-    readStorage<number>('bunpro_reviews_today', hadExistingLocalProgress ? 18 : 0)
+    Math.max(0, Math.round(readNumberStorage('bunpro_reviews_today', isLegacyProfile ? 18 : 0)))
   );
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => {
-    const stored = readStorage<ChatMessage[]>('bunpro_chat_messages_v1', []);
-    return Array.isArray(stored) && stored.length > 0 ? stored : [WELCOME_CHAT_MESSAGE];
+    const stored = sanitizeChatMessages(readArrayStorage<unknown>('bunpro_chat_messages_v1', []));
+    return stored.length > 0 ? stored : [WELCOME_CHAT_MESSAGE];
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -756,6 +1019,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const backendServerUrlRef = useRef<string>(backendServerUrl);
   backendServerUrlRef.current = backendServerUrl;
 
+  // shortcut: single-user SPA keeps the API auth token and optional client API keys in localStorage without server session cookies.
   const [apiAuthToken, setApiAuthTokenState] = useState<string>(() =>
     getStoredApiAuthToken()
   );
@@ -777,41 +1041,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [elevenLabsModel, setElevenLabsModelState] = useState<string>(() =>
     readStringStorage('bunpro_elevenlabs_model', 'eleven_multilingual_v2')
   );
-  const [isFreshStart, setIsFreshStart] = useState<boolean>(() =>
-    hadExistingLocalProgress
-      ? readStringStorage('bunpro_fresh_start_v1', 'false') === 'true'
-      : true
-  );
+  const [isFreshStart, setIsFreshStart] = useState<boolean>(() => !isLegacyProfile);
   const [streakDays, setStreakDays] = useState<number>(() =>
-    readStorage<number>('bunpro_streak_days', hadExistingLocalProgress ? 28 : 0)
+    Math.max(0, Math.round(readNumberStorage('bunpro_streak_days', isLegacyProfile ? 28 : 0)))
   );
   const [completedStages, setCompletedStages] = useState<Record<string, StageCompletionRecord>>(() =>
     normalizeCompletedStages(readStorage<unknown>('bunpro_completed_stages_v1', {}))
   );
   const [xpToday, setXpToday] = useState<number>(() =>
-    Math.max(0, Math.round(readStorage<number>('bunpro_xp_today_v1', 0)))
+    Math.max(0, Math.round(readNumberStorage('bunpro_xp_today_v1', 0)))
   );
   const [dailyXpGoal, setDailyXpGoalState] = useState<number>(() => {
-    const raw = readStorage<number>('bunpro_daily_xp_goal_v1', DEFAULT_DAILY_XP_GOAL);
-    return Number.isFinite(raw) ? Math.min(500, Math.max(10, Math.round(raw))) : DEFAULT_DAILY_XP_GOAL;
+    const raw = readNumberStorage('bunpro_daily_xp_goal_v1', DEFAULT_DAILY_XP_GOAL);
+    return Math.min(500, Math.max(10, Math.round(raw)));
   });
   const [lastStreakDate, setLastStreakDate] = useState<string | null>(() =>
     normalizeDateIso(readOptionalStringStorage('bunpro_last_streak_date_v1'))
   );
   const [longestStreak, setLongestStreak] = useState<number>(() => {
-    const storedLongest = readStorage<number>('bunpro_longest_streak_v1', 0);
-    const storedStreak = readStorage<number>(
-      'bunpro_streak_days',
-      hadExistingLocalProgress ? 28 : 0
-    );
-    return Math.max(
-      Number.isFinite(storedLongest) ? Math.max(0, Math.round(storedLongest)) : 0,
-      Number.isFinite(storedStreak) ? Math.max(0, Math.round(storedStreak)) : 0
-    );
+    const storedLongest = readNumberStorage('bunpro_longest_streak_v1', 0);
+    const storedStreak = readNumberStorage('bunpro_streak_days', isLegacyProfile ? 28 : 0);
+    return Math.max(Math.max(0, Math.round(storedLongest)), Math.max(0, Math.round(storedStreak)));
   });
   const [streakFreezes, setStreakFreezes] = useState<number>(() => {
-    const raw = readStorage<number>('bunpro_streak_freezes_v1', DEFAULT_STREAK_FREEZES);
-    return Number.isFinite(raw) ? Math.min(10, Math.max(0, Math.round(raw))) : DEFAULT_STREAK_FREEZES;
+    const raw = readNumberStorage('bunpro_streak_freezes_v1', DEFAULT_STREAK_FREEZES);
+    return Math.min(10, Math.max(0, Math.round(raw)));
   });
   const [dailyCheckins, setDailyCheckins] = useState<DailyCheckin[]>(() =>
     normalizeDailyCheckins(readStorage<unknown>('bunpro_daily_checkins_v1', []))
@@ -856,7 +1110,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const selectedGrammarIdRef = useRef<string>(selectedGrammarId);
   selectedGrammarIdRef.current = selectedGrammarId;
   const hasBootstrappedRef = useRef(false);
-  const lastAppliedSignatureRef = useRef<string>('');
+  const skipNextReconcileSigRef = useRef(false);
   const pushRequestSeqRef = useRef(0);
   const debounceTimerRef = useRef<number | null>(null);
 
@@ -876,25 +1130,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       vacationModeRef.current
     );
 
+    let didReconcileChange = false;
     if (reconciled.streakDays !== streakDaysRef.current) {
       streakDaysRef.current = reconciled.streakDays;
       setStreakDays(reconciled.streakDays);
       writeStorage('bunpro_streak_days', reconciled.streakDays);
+      didReconcileChange = true;
     }
     if (reconciled.longestStreak !== longestStreakRef.current) {
       longestStreakRef.current = reconciled.longestStreak;
       setLongestStreak(reconciled.longestStreak);
       writeStorage('bunpro_longest_streak_v1', reconciled.longestStreak);
+      didReconcileChange = true;
     }
     if (reconciled.xpToday !== xpTodayRef.current) {
       xpTodayRef.current = reconciled.xpToday;
       setXpToday(reconciled.xpToday);
       writeStorage('bunpro_xp_today_v1', reconciled.xpToday);
+      didReconcileChange = true;
     }
     if (reconciled.streakFreezes !== streakFreezesRef.current) {
       streakFreezesRef.current = reconciled.streakFreezes;
       setStreakFreezes(reconciled.streakFreezes);
       writeStorage('bunpro_streak_freezes_v1', reconciled.streakFreezes);
+      didReconcileChange = true;
     }
     if (reviewsDateRef.current !== todayIso) {
       const hadReviewsToday = reviewsCompletedTodayRef.current > 0;
@@ -902,11 +1161,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reviewsCompletedTodayRef.current = 0;
         setReviewsCompletedToday(0);
         writeStorage('bunpro_reviews_today', 0);
+        didReconcileChange = true;
       }
       if (hadReviewsToday || reviewsDateRef.current !== null) {
         reviewsDateRef.current = todayIso;
         writeStorage('bunpro_reviews_date_v1', todayIso);
       }
+    }
+    if (didReconcileChange) {
+      skipNextReconcileSigRef.current = true;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -984,10 +1247,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       customFlashcards,
       customNews,
       customQuizzes,
+      ...(customQuizSets !== undefined ? { customQuizSets } : {}),
       readNewsIds,
       quizAttempts,
       listeningProgress,
       practicedChars,
+      ...(practicedCharDetails !== undefined ? { practicedCharDetails } : {}),
       studyHistory,
       dailyCheckins,
       weeklyCheckins,
@@ -1021,10 +1286,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       customFlashcards,
       customNews,
       customQuizzes,
+      customQuizSets,
       readNewsIds,
       quizAttempts,
       listeningProgress,
       practicedChars,
+      practicedCharDetails,
       studyHistory,
       dailyCheckins,
       weeklyCheckins,
@@ -1053,6 +1320,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const payloadSignatureRef = useRef(payloadSignature);
   payloadSignatureRef.current = payloadSignature;
+  const lastAppliedSignatureRef = useRef<string>(payloadSignature);
 
   const buildProgressBackupPayload = useCallback(
     (): ProgressBackupPayload => ({
@@ -1111,50 +1379,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nextSavedGrammarIds = Array.isArray(rawInput.savedGrammarIds)
         ? rawInput.savedGrammarIds.filter((s): s is string => typeof s === 'string')
         : [];
-      const nextGrammarProgress =
-        rawInput.grammarProgress &&
-        typeof rawInput.grammarProgress === 'object' &&
-        !Array.isArray(rawInput.grammarProgress)
-          ? (rawInput.grammarProgress as Record<string, GrammarProgressEntry>)
-          : {};
-      const nextCustomFlashcards = Array.isArray(rawInput.customFlashcards)
-        ? (rawInput.customFlashcards as FlashcardItem[])
-        : [];
-      const nextCustomNews = Array.isArray(rawInput.customNews)
-        ? (rawInput.customNews as NewsArticle[])
-        : [];
-      const nextCustomQuizzes =
-        rawInput.customQuizzes &&
-        typeof rawInput.customQuizzes === 'object' &&
-        !Array.isArray(rawInput.customQuizzes)
-          ? (rawInput.customQuizzes as Partial<Record<TrackKey, QuizQuestion[]>>)
-          : {};
+      const nextGrammarProgress = sanitizeGrammarProgress(rawInput.grammarProgress);
+      const nextCustomFlashcards = sanitizeCustomFlashcards(rawInput.customFlashcards);
+      const nextCustomNews = sanitizeCustomNews(rawInput.customNews);
+      const nextCustomQuizzes = sanitizeCustomQuizzes(rawInput.customQuizzes);
+      const nextCustomQuizSets = sanitizeOptionalPlainArray<CustomQuizSet>(rawInput.customQuizSets);
       const nextReadNewsIds = Array.isArray(rawInput.readNewsIds)
         ? rawInput.readNewsIds.filter((s): s is string => typeof s === 'string')
         : [];
-      const nextQuizAttempts = Array.isArray(rawInput.quizAttempts)
-        ? (rawInput.quizAttempts as QuizAttempt[])
-        : [];
-      const nextListeningProgress = Array.isArray(rawInput.listeningProgress)
-        ? (rawInput.listeningProgress as ListeningProgress[])
-        : [];
+      const nextQuizAttempts = sanitizePlainArray<QuizAttempt>(rawInput.quizAttempts);
+      const nextListeningProgress = sanitizePlainArray<ListeningProgress>(rawInput.listeningProgress);
       const nextPracticedChars = Array.isArray(rawInput.practicedChars)
         ? rawInput.practicedChars.filter((s): s is string => typeof s === 'string')
         : [];
-      const nextStudyHistory = Array.isArray(rawInput.studyHistory)
-        ? (rawInput.studyHistory as StudyHistoryEntry[])
-        : [];
+      const nextPracticedCharDetails = sanitizeOptionalPlainArray<PracticedCharEntry>(
+        rawInput.practicedCharDetails
+      );
+      const nextStudyHistory = sanitizeStudyHistory(rawInput.studyHistory);
       const nextDailyCheckins = normalizeDailyCheckins(rawInput.dailyCheckins);
       const nextWeeklyCheckins =
         Array.isArray(rawInput.weeklyCheckins) && rawInput.weeklyCheckins.length === 7
           ? rawInput.weeklyCheckins.map(Boolean)
           : [false, false, false, false, false, false, false];
-      const nextNotifications = Array.isArray(rawInput.notifications)
-        ? (rawInput.notifications as Array<Partial<NotificationItem>>).map(normalizeNotification)
-        : [];
-      const rawChat = Array.isArray(rawInput.chatMessages)
-        ? (rawInput.chatMessages as ChatMessage[])
-        : [];
+      const nextNotifications = normalizeNotificationsList(rawInput.notifications);
+      const rawChat = sanitizeChatMessages(rawInput.chatMessages);
       const nextChatMessages = rawChat.length > 0 ? rawChat : [WELCOME_CHAT_MESSAGE];
       const parsedStreakDays =
         typeof rawInput.streakDays === 'number' && Number.isFinite(rawInput.streakDays)
@@ -1235,10 +1483,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         customFlashcards: nextCustomFlashcards,
         customNews: nextCustomNews,
         customQuizzes: nextCustomQuizzes,
+        ...(nextCustomQuizSets !== undefined ? { customQuizSets: nextCustomQuizSets } : {}),
         readNewsIds: nextReadNewsIds,
         quizAttempts: nextQuizAttempts,
         listeningProgress: nextListeningProgress,
         practicedChars: nextPracticedChars,
+        ...(nextPracticedCharDetails !== undefined
+          ? { practicedCharDetails: nextPracticedCharDetails }
+          : {}),
         studyHistory: nextStudyHistory,
         dailyCheckins: nextDailyCheckins,
         weeklyCheckins: nextWeeklyCheckins,
@@ -1268,6 +1520,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const appliedSignature = computeSyncSignature(unsigned);
       lastAppliedSignatureRef.current = appliedSignature;
       payloadSignatureRef.current = appliedSignature;
+      skipNextReconcileSigRef.current = false;
 
       writeStorage('bunpro_learner_name', nextLearnerName);
       writeStorage('bunpro_active_track', nextActiveTrack);
@@ -1281,10 +1534,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage('bunpro_custom_flashcards_v2', nextCustomFlashcards);
       writeStorage('bunpro_custom_news_v2', nextCustomNews);
       writeStorage('bunpro_custom_quizzes_v2', nextCustomQuizzes);
+      if (nextCustomQuizSets !== undefined) {
+        writeStorage('bunpro_custom_quiz_sets_v1', nextCustomQuizSets);
+      } else {
+        removeStorage('bunpro_custom_quiz_sets_v1');
+      }
       writeStorage('bunpro_read_news_ids_v1', nextReadNewsIds);
       writeStorage('bunpro_quiz_attempts_v1', nextQuizAttempts);
       writeStorage('bunpro_listening_progress_v1', nextListeningProgress);
       writeStorage('bunpro_practiced_chars_v1', nextPracticedChars);
+      if (nextPracticedCharDetails !== undefined) {
+        writeStorage('bunpro_practiced_char_details_v1', nextPracticedCharDetails);
+      } else {
+        removeStorage('bunpro_practiced_char_details_v1');
+      }
       writeStorage('bunpro_study_history_v1', nextStudyHistory);
       writeStorage('bunpro_daily_checkins_v1', nextDailyCheckins);
       writeStorage('bunpro_weekly_checkins', nextWeeklyCheckins);
@@ -1297,11 +1560,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (nextLastStreakDate) {
         writeStorage('bunpro_last_streak_date_v1', nextLastStreakDate);
       } else {
-        try {
-          localStorage.removeItem('bunpro_last_streak_date_v1');
-        } catch {
-          // ignore
-        }
+        removeStorage('bunpro_last_streak_date_v1');
       }
       writeStorage('bunpro_longest_streak_v1', nextLongestStreak);
       writeStorage('bunpro_streak_freezes_v1', nextStreakFreezes);
@@ -1349,9 +1608,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setCustomNews(nextCustomNews);
       setReadNewsIds(nextReadNewsIds);
       setCustomQuizzes(nextCustomQuizzes);
+      setCustomQuizSets(nextCustomQuizSets);
       setQuizAttempts(nextQuizAttempts);
       setListeningProgress(nextListeningProgress);
       setPracticedChars(nextPracticedChars);
+      setPracticedCharDetails(nextPracticedCharDetails);
       setStudyHistory(nextStudyHistory);
       setDailyCheckins(nextDailyCheckins);
       setWeeklyCheckins(nextWeeklyCheckins);
@@ -1412,12 +1673,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   applyBackupPayloadRef.current = applyBackupPayload;
 
   const fetchCurriculum = useCallback(async () => {
+    const targetUrl = backendServerUrlRef.current;
     try {
-      const res = await fetch(buildApiUrl('/api/curriculum', backendServerUrlRef.current), {
-        headers: buildApiHeaders(undefined, apiAuthTokenRef.current),
-      });
-      if (!res.ok) return;
+      const res = await fetchWithTimeout(
+        buildApiUrl('/api/curriculum', targetUrl),
+        { headers: buildApiHeaders(undefined, apiAuthTokenRef.current) },
+        15_000
+      );
+      if (!res.ok || backendServerUrlRef.current !== targetUrl) return;
       const json = (await res.json()) as unknown;
+      if (backendServerUrlRef.current !== targetUrl) return;
       const merged = mergeCurriculumBundle(json);
       if (merged) {
         setCurriculum(merged);
@@ -1430,8 +1695,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const fetchHealth = useCallback(async (): Promise<CloudHealthInfo | null> => {
+    const targetUrl = backendServerUrlRef.current;
     try {
-      const res = await fetch(buildApiUrl('/api/health', backendServerUrlRef.current));
+      const res = await fetchWithTimeout(
+        buildApiUrl('/api/health', targetUrl),
+        undefined,
+        15_000
+      );
+      if (backendServerUrlRef.current !== targetUrl) return null;
       if (!res.ok) {
         const errInfo: CloudHealthInfo = {
           ok: false,
@@ -1445,9 +1716,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return null;
       }
       const health = (await res.json()) as CloudHealthInfo;
+      if (backendServerUrlRef.current !== targetUrl) return null;
       setCloudHealth(health);
       return health;
     } catch (err) {
+      if (backendServerUrlRef.current !== targetUrl) return null;
       const errMsg = err instanceof Error ? err.message : 'Server unreachable';
       setCloudHealth({
         ok: false,
@@ -1481,19 +1754,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       setSyncStatus('syncing');
       try {
-        const res = await fetch(buildApiUrl('/api/import', backendServerUrlRef.current), {
-          method: 'POST',
-          headers: buildApiHeaders(
-            {
-              'Content-Type': 'application/json',
-              'X-Profile-Id': PROFILE_ID,
-              ...(shouldReplace ? { 'X-Sync-Replace': 'true' } : {}),
-              ...(baseUpdatedAt ? { 'X-Base-Updated-At': baseUpdatedAt } : {}),
-            },
-            apiAuthTokenRef.current
-          ),
-          body: JSON.stringify(payload),
-        });
+        const res = await fetchWithTimeout(
+          buildApiUrl('/api/import', backendServerUrlRef.current),
+          {
+            method: 'POST',
+            headers: buildApiHeaders(
+              {
+                'Content-Type': 'application/json',
+                'X-Profile-Id': PROFILE_ID,
+                ...(shouldReplace ? { 'X-Sync-Replace': 'true' } : {}),
+                ...(baseUpdatedAt ? { 'X-Base-Updated-At': baseUpdatedAt } : {}),
+              },
+              apiAuthTokenRef.current
+            ),
+            body: JSON.stringify(payload),
+          },
+          15_000
+        );
         const json = (await res.json().catch(() => ({}))) as {
           imported?: boolean;
           bootstrap?: ProgressBackupPayload;
@@ -1517,10 +1794,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (requestSeq !== pushRequestSeqRef.current) {
           return true;
         }
+        pushRequestSeqRef.current += 1;
         const hasNewerLocalEdit = payloadSignatureRef.current !== sentSignature;
         writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
-        if (!hasNewerLocalEdit) {
-          if (!shouldReplace && json.bootstrap) {
+        if (!hasNewerLocalEdit || shouldReplace) {
+          if (!hasNewerLocalEdit && !shouldReplace && json.bootstrap) {
             applyBackupPayloadRef.current(json.bootstrap as unknown as Record<string, unknown>);
           }
           const syncedTs = json.bootstrap?.updatedAt || new Date().toISOString();
@@ -1549,21 +1827,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const pullFromCloud = useCallback(async (): Promise<boolean> => {
+    const seqBeforePull = pushRequestSeqRef.current;
     setSyncStatus('syncing');
     await fetchCurriculum();
     const health = await fetchHealth();
+    if (pushRequestSeqRef.current !== seqBeforePull) {
+      return false;
+    }
     if (!health || health.db !== 'mongodb') {
       setSyncStatus('offline');
       setLastSyncError(health?.error || 'MongoDB is disconnected or unreachable.');
       return false;
     }
     try {
-      const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
-        headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
-      });
+      const res = await fetchWithTimeout(
+        buildApiUrl('/api/bootstrap', backendServerUrlRef.current),
+        { headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current) },
+        15_000
+      );
       const json = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
         error?: string;
       };
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        return false;
+      }
       if (!res.ok) {
         const msg =
           res.status === 401
@@ -1583,6 +1870,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
       return true;
     } catch (err) {
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        return false;
+      }
       const msg = err instanceof Error ? err.message : 'Network error during cloud pull';
       setSyncStatus('offline');
       setLastSyncError(msg);
@@ -1591,7 +1881,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [applyBackupPayload, fetchCurriculum, fetchHealth]);
 
   const pushToCloud = useCallback(async (): Promise<boolean> => {
+    const seqBeforePush = pushRequestSeqRef.current;
+    setSyncStatus('syncing');
     const health = await fetchHealth();
+    if (pushRequestSeqRef.current !== seqBeforePush) {
+      return false;
+    }
     if (!health || health.db !== 'mongodb') {
       setSyncStatus('offline');
       setLastSyncError(health?.error || 'MongoDB is disconnected or unreachable.');
@@ -1612,9 +1907,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [fetchHealth, pushPayloadToCloud]);
 
   const syncNow = useCallback(async (): Promise<boolean> => {
+    const seqBeforePull = pushRequestSeqRef.current;
     setSyncStatus('syncing');
     await fetchCurriculum();
     const health = await fetchHealth();
+    if (pushRequestSeqRef.current !== seqBeforePull) {
+      return false;
+    }
     if (!health || health.db !== 'mongodb') {
       setSyncStatus('offline');
       setLastSyncError(health?.error || 'MongoDB is disconnected or unreachable.');
@@ -1622,12 +1921,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
-        headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
-      });
+      const res = await fetchWithTimeout(
+        buildApiUrl('/api/bootstrap', backendServerUrlRef.current),
+        { headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current) },
+        15_000
+      );
       const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
         error?: string;
       };
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        return false;
+      }
       if (!res.ok) {
         setSyncStatus(res.status === 503 ? 'offline' : 'error');
         setLastSyncError(
@@ -1667,6 +1971,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       writeStorage('bunpro_last_synced_at_v1', syncedTs);
       return true;
     } catch (err) {
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        return false;
+      }
       const msg = err instanceof Error ? err.message : 'Network error during sync';
       setSyncStatus('offline');
       setLastSyncError(msg);
@@ -1678,15 +1985,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     const bootstrap = async () => {
+      const seqBeforePull = pushRequestSeqRef.current;
       setSyncStatus('syncing');
       await fetchCurriculum();
       if (cancelled) return;
 
       const health = await fetchHealth();
       if (cancelled) return;
+      if (pushRequestSeqRef.current !== seqBeforePull) {
+        hasBootstrappedRef.current = true;
+        return;
+      }
 
       if (!health || health.db !== 'mongodb') {
-        lastAppliedSignatureRef.current = payloadSignatureRef.current;
         hasBootstrappedRef.current = true;
         setSyncStatus('offline');
         setLastSyncError(health?.error || 'MongoDB disconnected — running on offline cache');
@@ -1694,15 +2005,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const res = await fetch(buildApiUrl('/api/bootstrap', backendServerUrlRef.current), {
-          headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current),
-        });
+        const res = await fetchWithTimeout(
+          buildApiUrl('/api/bootstrap', backendServerUrlRef.current),
+          { headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current) },
+          15_000
+        );
         if (cancelled) return;
         const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
           error?: string;
         };
+        if (cancelled) return;
+        if (pushRequestSeqRef.current !== seqBeforePull) {
+          hasBootstrappedRef.current = true;
+          return;
+        }
         if (!res.ok) {
-          lastAppliedSignatureRef.current = payloadSignatureRef.current;
           hasBootstrappedRef.current = true;
           setSyncStatus(res.status === 503 ? 'offline' : 'error');
           setLastSyncError(
@@ -1716,7 +2033,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const localPayload = buildPayloadRef.current();
         const localHasData = hasLocalPayloadData(localPayload);
         const remoteHasData = !isServerPayloadFreshEmpty(serverPayload);
-        const pendingPush = readStringStorage(PENDING_PUSH_KEY, 'false') === 'true';
+        const pendingPush =
+          readStringStorage(PENDING_PUSH_KEY, 'false') === 'true' ||
+          (payloadSignatureRef.current !== lastAppliedSignatureRef.current &&
+            !skipNextReconcileSigRef.current);
         const pendingReplace = hasPendingReplacePush();
         const lastSynced = readOptionalStringStorage('bunpro_last_synced_at_v1');
         const hasMatchingBase = Boolean(
@@ -1732,12 +2052,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (direction === 'push') {
           lastAppliedSignatureRef.current = payloadSignatureRef.current;
+          skipNextReconcileSigRef.current = false;
           hasBootstrappedRef.current = true;
           await pushPayloadToCloud(localPayload, pendingReplace ? { replace: true } : undefined);
           return;
         }
 
-        applyBackupPayload(serverPayload as unknown as Record<string, unknown>);
+        applyBackupPayloadRef.current(serverPayload as unknown as Record<string, unknown>);
         const syncedTs =
           serverPayload.updatedAt || serverPayload.exportedAt || new Date().toISOString();
         setLastSyncedAt(syncedTs);
@@ -1747,8 +2068,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         hasBootstrappedRef.current = true;
       } catch (err) {
         if (cancelled) return;
-        lastAppliedSignatureRef.current = payloadSignatureRef.current;
         hasBootstrappedRef.current = true;
+        if (pushRequestSeqRef.current !== seqBeforePull) {
+          return;
+        }
         setSyncStatus('offline');
         setLastSyncError(err instanceof Error ? err.message : 'Unable to reach cloud sync server');
       }
@@ -1764,10 +2087,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Auto-debounce-push whenever study progress, settings, or custom content changes
   useEffect(() => {
-    if (!hasBootstrappedRef.current) return;
     if (lastAppliedSignatureRef.current === payloadSignature) return;
 
     lastAppliedSignatureRef.current = payloadSignature;
+    if (skipNextReconcileSigRef.current) {
+      skipNextReconcileSigRef.current = false;
+      return;
+    }
     const localPayload = buildPayloadRef.current();
     const pendingReplace = hasPendingReplacePush();
     if (
@@ -1780,6 +2106,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     writeStorage(PENDING_PUSH_KEY, 'true');
+    if (!hasBootstrappedRef.current) return;
 
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
@@ -2122,7 +2449,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else {
             rating = 'Again';
           }
-          nextProgressMap[gid] = applySrsReview(merged, rating, srsMultiplier, nowIso);
+          nextProgressMap[gid] = applySrsReview(
+            { ...merged, correctCount: existing?.correctCount ?? 0 },
+            rating,
+            srsMultiplier,
+            nowIso
+          );
           mutated = true;
         }
         if (mutated) {
@@ -2210,12 +2542,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (grammarId: string, rating: SrsRating): GrammarProgressEntry | null => {
       const base = curriculum.grammarPoints.find((g) => g.id === grammarId);
       if (!base) return null;
+      const existing = grammarProgressRef.current[grammarId];
       const effectiveBase =
-        isFreshStart && !grammarProgress[grammarId]
+        isFreshStart && !existing
           ? { ...base, srsStageNum: 1, score: 0, reviewsCount: 0 }
           : base;
-      const merged = mergeGrammarWithProgress(effectiveBase, grammarProgress[grammarId]);
-      const updated = applySrsReview(merged, rating, srsMultiplier);
+      const merged = mergeGrammarWithProgress(effectiveBase, existing);
+      const updated = applySrsReview(
+        { ...merged, correctCount: existing?.correctCount ?? 0 },
+        rating,
+        srsMultiplier
+      );
 
       setGrammarProgress((prev) => {
         const next = { ...prev, [grammarId]: updated };
@@ -2522,6 +2859,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setBackendServerUrl = useCallback((url: string): string => {
     const normalized = saveBackendUrl(url);
+    if (normalized !== backendServerUrlRef.current) {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      pushRequestSeqRef.current += 1;
+      setCloudHealth(null);
+    }
     backendServerUrlRef.current = normalized;
     setBackendServerUrlState(normalized);
     return normalized;
@@ -2529,6 +2874,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setApiAuthToken = useCallback((token: string): string => {
     const saved = saveApiAuthToken(token);
+    if (saved !== apiAuthTokenRef.current) {
+      pushRequestSeqRef.current += 1;
+    }
     apiAuthTokenRef.current = saved;
     setApiAuthTokenState(saved);
     return saved;
@@ -2572,7 +2920,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           return { ok: false, error: 'Backup JSON must be an object.' };
         }
-        const applied = applyBackupPayload(parsed as Record<string, unknown>);
+        const record = parsed as Record<string, unknown>;
+        if (!Object.keys(record).some((key) => RECOGNIZED_BACKUP_KEYS.has(key))) {
+          return { ok: false, error: 'Invalid backup JSON: missing recognized backup fields.' };
+        }
+        const applied = applyBackupPayload(record);
         await pushPayloadToCloud(applied, { replace: true });
         return { ok: true };
       } catch (err) {
@@ -2608,10 +2960,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       customFlashcards: [],
       customNews: [],
       customQuizzes: {},
+      customQuizSets: [],
       readNewsIds: [],
       quizAttempts: [],
       listeningProgress: [],
       practicedChars: [],
+      practicedCharDetails: [],
       studyHistory: [],
       dailyCheckins: [],
       weeklyCheckins: emptyWeek,
@@ -2635,6 +2989,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const resetSignature = computeSyncSignature(resetUnsigned);
     lastAppliedSignatureRef.current = resetSignature;
     payloadSignatureRef.current = resetSignature;
+    skipNextReconcileSigRef.current = false;
 
     writeStorage('bunpro_fresh_start_v1', 'true');
     writeStorage('bunpro_current_levels_v1', defaultLevels);
@@ -2643,10 +2998,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     writeStorage('bunpro_custom_flashcards_v2', []);
     writeStorage('bunpro_custom_news_v2', []);
     writeStorage('bunpro_custom_quizzes_v2', {});
+    writeStorage('bunpro_custom_quiz_sets_v1', []);
     writeStorage('bunpro_read_news_ids_v1', []);
     writeStorage('bunpro_quiz_attempts_v1', []);
     writeStorage('bunpro_listening_progress_v1', []);
     writeStorage('bunpro_practiced_chars_v1', []);
+    writeStorage('bunpro_practiced_char_details_v1', []);
     writeStorage('bunpro_daily_checkins_v1', []);
     writeStorage('bunpro_weekly_checkins', emptyWeek);
     writeStorage('bunpro_study_history_v1', []);
@@ -2701,9 +3058,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCustomNews([]);
     setReadNewsIds([]);
     setCustomQuizzes({});
+    setCustomQuizSets([]);
     setQuizAttempts([]);
     setListeningProgress([]);
     setPracticedChars([]);
+    setPracticedCharDetails([]);
     setDailyCheckins([]);
     setWeeklyCheckins(emptyWeek);
     setStudyHistory([]);

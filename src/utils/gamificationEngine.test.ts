@@ -18,6 +18,7 @@ import {
   calculateXpLevelInfo,
   checkStageExerciseAnswer,
   diffCalendarDays,
+  safeSrsSubtitle,
   findNextPlayableStage,
   findStageById,
   getLocalDateIso,
@@ -885,4 +886,31 @@ test('mergeProfileBackups keeps best progress and only replace bypasses merge', 
   assert.equal(replaced.profile.longestStreak, 0);
   assert.deepEqual(replaced.completedStages, {});
   assert.deepEqual(replaced.grammarProgress, {});
+});
+
+test('safeSrsSubtitle blocks whole-word TOEIC blanks without matching substrings', () => {
+  assert.equal(
+    safeSrsSubtitle('However, the plan failed.', 'However, the plan failed.', undefined, 'toeic', 'however', 'fallback'),
+    'fallback'
+  );
+  assert.equal(
+    safeSrsSubtitle('Submit your report prior to Friday.', 'x', undefined, 'toeic', 'prior to', 'fallback'),
+    'fallback'
+  );
+  assert.equal(
+    safeSrsSubtitle('Please review the agenda', 'x', undefined, 'toeic', 'agenda', 'fallback'),
+    'fallback'
+  );
+  assert.equal(
+    safeSrsSubtitle('Check the list carefully.', 'x', undefined, 'toeic', 'is', 'fallback'),
+    'Check the list carefully.'
+  );
+  assert.equal(
+    safeSrsSubtitle('Either option works fine.', 'x', undefined, 'toeic', 'neither / either', 'fallback'),
+    'fallback'
+  );
+  assert.equal(
+    safeSrsSubtitle('I will be there shortly.', 'x', undefined, 'toeic', 'short', 'fallback'),
+    'I will be there shortly.'
+  );
 });

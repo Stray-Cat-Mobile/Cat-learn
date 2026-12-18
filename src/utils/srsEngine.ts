@@ -11,6 +11,7 @@ export interface GrammarProgressEntry {
   reviewsCount: number;
   correctCount: number;
   lastReviewedAt: string;
+  dueAt?: string;
   nextDueLabel: string;
 }
 
@@ -61,18 +62,32 @@ export function formatIntervalHours(hours: number): string {
   return Number.isInteger(days) ? `${days}d` : `${days.toFixed(1)}d`;
 }
 
-export function getIntervalLabels(
+export function getIntervalHours(
   stageNum: number,
   multiplier: SrsMultiplierKey
-): Record<SrsRating, string> {
+): Record<SrsRating, number> {
   const mult = MULTIPLIER_VALUE[multiplier] ?? 1.0;
   const stageFactor = Math.max(1, 1 + (Math.max(1, stageNum) - 4) * 0.25);
 
   return {
-    Again: formatIntervalHours(BASE_INTERVAL_HOURS.Again),
-    Hard: formatIntervalHours(BASE_INTERVAL_HOURS.Hard * mult),
-    Good: formatIntervalHours(BASE_INTERVAL_HOURS.Good * mult * stageFactor),
-    Easy: formatIntervalHours(BASE_INTERVAL_HOURS.Easy * mult * stageFactor),
+    Again: BASE_INTERVAL_HOURS.Again,
+    Hard: BASE_INTERVAL_HOURS.Hard * mult,
+    Good: BASE_INTERVAL_HOURS.Good * mult * stageFactor,
+    Easy: BASE_INTERVAL_HOURS.Easy * mult * stageFactor,
+  };
+}
+
+export function getIntervalLabels(
+  stageNum: number,
+  multiplier: SrsMultiplierKey
+): Record<SrsRating, string> {
+  const hours = getIntervalHours(stageNum, multiplier);
+
+  return {
+    Again: formatIntervalHours(hours.Again),
+    Hard: formatIntervalHours(hours.Hard),
+    Good: formatIntervalHours(hours.Good),
+    Easy: formatIntervalHours(hours.Easy),
   };
 }
 
@@ -80,12 +95,12 @@ export function applySrsReview(
   current: Pick<
     GrammarPointItem,
     'srsStageNum' | 'score' | 'reviewsCount'
-  >,
+  > & { correctCount?: number },
   rating: SrsRating,
   multiplier: SrsMultiplierKey,
   nowIso: string = new Date().toISOString()
 ): GrammarProgressEntry {
-  const labels = getIntervalLabels(current.srsStageNum, multiplier);
+  const intervalHours = getIntervalHours(current.srsStageNum, multiplier)[rating];
   let nextStageNum = current.srsStageNum;
   let nextScore = current.score;
   let correctDelta = 0;
@@ -109,16 +124,24 @@ export function applySrsReview(
 
   const status: 'pending' | 'mastered' = nextStageNum >= 6 ? 'mastered' : 'pending';
   const srsStage = nextStageNum >= 6 ? 'Master' : `SRS Stage ${nextStageNum}`;
+  const prevCorrect =
+    typeof current.correctCount === 'number' && Number.isFinite(current.correctCount)
+      ? Math.max(0, Math.round(current.correctCount))
+      : 0;
+  const parsedMs = Date.parse(nowIso);
+  const baseMs = Number.isFinite(parsedMs) ? parsedMs : Date.now();
+  const dueAt = new Date(baseMs + Math.round(intervalHours * 3600) * 1000).toISOString();
 
   return {
     srsStageNum: nextStageNum,
     srsStage,
     score: nextScore,
     status,
-    reviewsCount: current.reviewsCount + 1,
-    correctCount: correctDelta,
+    reviewsCount: Math.max(0, current.reviewsCount) + 1,
+    correctCount: prevCorrect + correctDelta,
     lastReviewedAt: nowIso,
-    nextDueLabel: labels[rating],
+    dueAt,
+    nextDueLabel: formatIntervalHours(intervalHours),
   };
 }
 
@@ -127,6 +150,13 @@ export function mergeGrammarWithProgress(
   override?: GrammarProgressEntry
 ): GrammarPointItem {
   if (!override) return base;
+  const hasRatio =
+    override.reviewsCount > 0 &&
+    typeof override.correctCount === 'number' &&
+    Number.isFinite(override.correctCount);
+  const retentionPct = hasRatio
+    ? Math.min(100, Math.max(0, (override.correctCount / override.reviewsCount) * 100))
+    : Math.min(100, Math.max(50, override.score));
   return {
     ...base,
     srsStageNum: override.srsStageNum,
@@ -134,7 +164,9 @@ export function mergeGrammarWithProgress(
     score: override.score,
     status: override.status,
     reviewsCount: override.reviewsCount,
-    retention: `${Math.min(100, Math.max(50, override.score)).toFixed(1)}%`,
+    correctCount: override.correctCount,
+    dueAt: override.dueAt,
+    retention: `${retentionPct.toFixed(1)}%`,
   };
 }
 

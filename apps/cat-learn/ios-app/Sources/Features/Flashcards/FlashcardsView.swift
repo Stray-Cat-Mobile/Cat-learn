@@ -682,7 +682,8 @@ public struct FlashcardsView: View {
     }
 
     private func syncQueueWithLatestCards() {
-        let latestById = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        let wasComplete = isComplete
+        let latestById = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var seenIds = Set<String>()
         var updatedQueue: [FlashcardItem] = []
 
@@ -693,12 +694,19 @@ public struct FlashcardsView: View {
             }
         }
 
-        let newlyAdded = cards.filter { !seenIds.contains($0.id) }
+        var newlyAdded: [FlashcardItem] = []
+        for card in cards where !seenIds.contains(card.id) {
+            seenIds.insert(card.id)
+            newlyAdded.append(card)
+        }
         let nextQueue = newlyAdded + updatedQueue
         sessionQueue = nextQueue
 
         if nextQueue.isEmpty {
             idx = 0
+            flipped = false
+        } else if wasComplete && newlyAdded.isEmpty {
+            idx = nextQueue.count
             flipped = false
         } else if idx >= nextQueue.count {
             idx = max(0, nextQueue.count - 1)

@@ -29,6 +29,7 @@ public final class AppStore: ObservableObject {
         public static let notifications = "bunpro_notifications_v2"
         public static let xpEarned = "bunpro_xp_earned"
         public static let reviewsToday = "bunpro_reviews_today"
+        // shortcut: keep API keys and auth token in UserDefaults because the unsigned/ad-hoc TrollStore 2 IPA ships an empty Entitlements.plist (Keychain risks errSecMissingEntitlement -34018).
         public static let aiGeminiKey = "bunpro_ai_gemini_key"
         public static let aiGeminiModel = "bunpro_ai_gemini_model"
         public static let aiServerURL = "bunpro_ai_server_url"
@@ -186,7 +187,15 @@ public final class AppStore: ObservableObject {
     @Published public var aiServerURL: String {
         didSet {
             defaults.set(aiServerURL, forKey: StorageKey.aiServerURL)
-            if aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let newTrimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let oldTrimmed = oldValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if newTrimmed != oldTrimmed {
+                autoPushTask?.cancel()
+                autoPushTask = nil
+                _ = bumpPushSeq(for: activeProfileId)
+                lastHealthResult = nil
+            }
+            if newTrimmed.isEmpty {
                 autoPushTask?.cancel()
                 autoPushTask = nil
                 syncStatus = .offline
@@ -194,7 +203,15 @@ public final class AppStore: ObservableObject {
         }
     }
     @Published public var apiAuthToken: String {
-        didSet { defaults.set(apiAuthToken, forKey: StorageKey.apiAuthToken) }
+        didSet {
+            defaults.set(apiAuthToken, forKey: StorageKey.apiAuthToken)
+            if apiAuthToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                != oldValue.trimmingCharacters(in: .whitespacesAndNewlines) {
+                autoPushTask?.cancel()
+                autoPushTask = nil
+                _ = bumpPushSeq(for: activeProfileId)
+            }
+        }
     }
     @Published public var elevenLabsAPIKey: String {
         didSet {
@@ -912,6 +929,7 @@ public final class AppStore: ObservableObject {
     public func addCustomFlashcard(
         track: TrackKey,
         lang: String,
+        level: String? = nil,
         stage: String,
         pattern: String,
         pos: String,
@@ -925,6 +943,7 @@ public final class AppStore: ObservableObject {
             id: "custom-fc-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))",
             track: track,
             lang: lang,
+            level: level,
             stage: stage,
             pattern: pattern,
             pos: pos,
@@ -1290,21 +1309,28 @@ public final class AppStore: ObservableObject {
 
     // MARK: - Export, Import & Reset
 
-    public func exportProgressJSON() -> String {
+    private static let recognizedBackupKeys: Set<String> = [
+        "version", "exportedAt", "updatedAt", "profile", "learnerName", "activeTrack",
+        "currentLevelByTrack", "grammarProgress", "completedStages", "savedGrammarIds",
+        "customFlashcards", "customNews", "customQuizzes", "customQuizSets", "studyHistory",
+        "dailyCheckins", "weeklyCheckins", "notifications", "chatMessages", "xpEarned",
+        "streakDays", "isFreshStart",
+    ]
+
+    public func exportProgressJSON() -> String? {
         guard let payload = try? database.exportBackup(profileId: activeProfileId) else {
-            return "{}"
+            return nil
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(payload),
-           let str = String(data: data, encoding: .utf8) {
-            return str
+        guard let data = try? encoder.encode(payload) else {
+            return nil
         }
-        return "{}"
+        return String(data: data, encoding: .utf8)
     }
 
     public func writeBackupFileURL() -> URL? {
-        let json = exportProgressJSON()
+        guard let json = exportProgressJSON() else { return nil }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         let stamp = formatter.string(from: Date())
@@ -1325,6 +1351,10 @@ public final class AppStore: ObservableObject {
             return (false, "Backup JSON is empty.")
         }
         do {
+            guard let rawObj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  !Self.recognizedBackupKeys.isDisjoint(with: rawObj.keys) else {
+                return (false, "Invalid backup JSON: missing recognized backup fields.")
+            }
             let payload = try JSONDecoder().decode(ProgressBackupPayload.self, from: data)
             let snap = try database.importBackup(profileId: activeProfileId, payload: payload)
             applySnapshot(snap)
@@ -1522,10 +1552,16 @@ public final class AppStore: ObservableObject {
         setPendingLocalChanges(true, for: targetProfileId)
         if replace {
             bumpReplaceVersion(for: targetProfileId)
+            bumpPushSeq(for: targetProfileId)
             setPendingReplacePush(true, for: targetProfileId)
         }
         let trimmed = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, autoSyncEnabled else { return }
+        guard !trimmed.isEmpty, autoSyncEnabled else {
+            if replace && syncStatus == .syncing {
+                syncStatus = .offline
+            }
+            return
+        }
         autoPushTask?.cancel()
         autoPushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -1679,6 +1715,7 @@ public final class AppStore: ObservableObject {
         }
         let sameProfile = activeProfileId == targetProfileId
         if res.ok {
+            bumpPushSeq(for: targetProfileId)
             let stamp = res.importedBootstrap?.updatedAt ?? SRSEngine.formatISO8601(Date())
             let mutationUnchanged = mutationVersion(for: targetProfileId) == versionBeforePush
             let replaceUnchanged = replaceVersion(for: targetProfileId) == replaceVersionBeforePush
@@ -1748,9 +1785,10 @@ public final class AppStore: ObservableObject {
             return false
         }
         let targetProfileId = activeProfileId
+        let seqBeforePull = pushSeq(for: targetProfileId)
         syncStatus = .syncing
         let res = await SyncService.pullBootstrap(serverURL: trimmed, profileId: targetProfileId, authToken: apiAuthToken)
-        guard activeProfileId == targetProfileId else {
+        guard activeProfileId == targetProfileId, pushSeq(for: targetProfileId) == seqBeforePull else {
             return false
         }
         if res.ok, let payload = res.payload,
@@ -1811,8 +1849,9 @@ public final class AppStore: ObservableObject {
             return false
         }
 
+        let seqBeforePull = pushSeq(for: targetProfileId)
         let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: targetProfileId, authToken: apiAuthToken)
-        guard activeProfileId == targetProfileId else {
+        guard activeProfileId == targetProfileId, pushSeq(for: targetProfileId) == seqBeforePull else {
             return false
         }
         guard pullRes.ok, let remote = pullRes.payload else {
@@ -1830,15 +1869,25 @@ public final class AppStore: ObservableObject {
         }
         let allowEmptyBaseDelete = hasPendingLocalChanges && hasMatchingBase
 
+        let isRemoteNewer: Bool
+        if let remoteUpdated = remote.updatedAt ?? (remote.exportedAt.isEmpty ? nil : remote.exportedAt),
+           let localSynced = lastSyncedAt {
+            if let rDate = SRSEngine.parseISO8601(remoteUpdated),
+               let lDate = SRSEngine.parseISO8601(localSynced) {
+                isRemoteNewer = rDate > lDate
+            } else {
+                isRemoteNewer = remoteUpdated > localSynced
+            }
+        } else {
+            isRemoteNewer = false
+        }
+
         let shouldPullRemote: Bool
         if !pendingReplacePush && isEffectivelyEmptyLocalState() && !allowEmptyBaseDelete && hasRemoteProgressData(remote) {
             shouldPullRemote = true
         } else if lastSyncedAt == nil && !hasPendingLocalChanges && hasRemoteProgressData(remote) {
             shouldPullRemote = true
-        } else if !hasPendingLocalChanges,
-                  let remoteUpdated = remote.updatedAt ?? (remote.exportedAt.isEmpty ? nil : remote.exportedAt),
-                  let localSynced = lastSyncedAt,
-                  remoteUpdated > localSynced {
+        } else if !hasPendingLocalChanges && isRemoteNewer {
             shouldPullRemote = true
         } else {
             shouldPullRemote = false

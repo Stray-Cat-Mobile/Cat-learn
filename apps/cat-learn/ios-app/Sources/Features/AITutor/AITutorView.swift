@@ -696,6 +696,7 @@ public struct AITutorView: View {
                 store.addCustomFlashcard(
                     track: store.activeTrack,
                     lang: meta.langCode,
+                    level: level,
                     stage: "\(level) · AI Generated",
                     pattern: c.pattern.trimmingCharacters(in: .whitespacesAndNewlines),
                     pos: c.pos.trimmingCharacters(in: .whitespacesAndNewlines),
