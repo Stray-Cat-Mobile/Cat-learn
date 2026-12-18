@@ -2342,5 +2342,84 @@ final class CatLearnParityTests: XCTestCase {
         XCTAssertEqual(store.customFlashcards.count, 1)
         XCTAssertEqual(store.customFlashcards.first?.id, "fc-ok")
         XCTAssertEqual(store.customFlashcards.first?.level, "JLPT N5")
+
+        // Reject generic package.json / string-profile files without wiping profile; accept object profile with specific field
+        XCTAssertFalse(store.importProgressJSON("{\"name\":\"app\",\"version\":\"1.0.0\"}").ok)
+        XCTAssertFalse(store.importProgressJSON("{\"profile\":\"work\"}").ok)
+        XCTAssertFalse(store.importProgressJSON("{\"updatedAt\":\"2026-12-18T00:00:00Z\"}").ok)
+        XCTAssertEqual(store.learnerName, "Mika")
+
+        // BackendHealthResult rejects status: error without ok
+        let errHealth = try JSONDecoder().decode(
+            BackendHealthResult.self,
+            from: XCTUnwrap("{\"status\":\"error\"}".data(using: .utf8))
+        )
+        XCTAssertFalse(errHealth.ok)
+        let okHealth = try JSONDecoder().decode(
+            BackendHealthResult.self,
+            from: XCTUnwrap("{\"status\":\"ok\"}".data(using: .utf8))
+        )
+        XCTAssertTrue(okHealth.ok)
+
+        // Importing a payload with stale customQuizSets/practicedCharDetails still preserves extra customQuizzes/practicedChars
+        // and merges legacy <track>-ep-<i> listening rows into canonical exercise.id without duplicates
+        let canonicalTopik = try XCTUnwrap(TracksData.listeningByTrack[.topik]?.first?.id)
+        let mergeJSON = """
+        {
+          "profile": { "learnerName": "Yuki" },
+          "activeTrack": "topik",
+          "customQuizSets": [
+            {
+              "id": "set-ios-1",
+              "track": "topik",
+              "title": "iOS Set",
+              "questions": [
+                { "cat": "TOPIK", "prompt": "Q1", "en": "E1", "options": ["A", "B"], "answer": 0 }
+              ],
+              "createdAt": "2026-12-17T00:00:00.000Z"
+            }
+          ],
+          "customQuizzes": {
+            "topik": [
+              { "cat": "TOPIK", "prompt": "Q1", "en": "E1", "options": ["A", "B"], "answer": 0 },
+              { "cat": "TOPIK", "prompt": "Q2-web", "en": "E2", "options": ["C", "D"], "answer": 1 }
+            ]
+          },
+          "practicedCharDetails": [
+            { "track": "jlpt", "charKey": "jlpt:あ", "strokeCount": 5, "practicedAt": "2026-12-17T00:00:00.000Z" }
+          ],
+          "practicedChars": ["jlpt:あ", "jlpt:い"],
+          "listeningProgress": [
+            { "track": "topik", "episodeId": "topik-ep-0", "comprehensionPassed": true, "selectedAnswer": 1, "bestShadowScore": 88, "attemptsCount": 2, "updatedAt": "2026-12-17T00:00:00.000Z" },
+            { "track": "topik", "episodeId": "\(canonicalTopik)", "comprehensionPassed": false, "selectedAnswer": null, "bestShadowScore": 60, "attemptsCount": 1, "updatedAt": "2026-12-16T00:00:00.000Z" }
+          ]
+        }
+        """
+        let mergeRes = store.importProgressJSON(mergeJSON)
+        XCTAssertTrue(mergeRes.ok, mergeRes.error ?? "Expected profile-wrapped import to succeed")
+        XCTAssertEqual(store.learnerName, "Yuki")
+        let allTopikPrompts = Set((store.customQuizzes[.topik] ?? []).map(\.prompt))
+        XCTAssertTrue(allTopikPrompts.contains("Q1"))
+        XCTAssertTrue(allTopikPrompts.contains("Q2-web"))
+        XCTAssertEqual(store.customQuizzes[.topik]?.count, 2)
+        XCTAssertEqual(Set(store.practicedChars), Set(["jlpt:あ", "jlpt:い"]))
+        XCTAssertEqual(store.practicedCharDetails.first(where: { $0.charKey == "jlpt:あ" })?.strokeCount, 5)
+        let topikListening = store.listeningProgress.filter { $0.track == .topik }
+        XCTAssertEqual(topikListening.count, 1)
+        XCTAssertEqual(topikListening.first?.episodeId, canonicalTopik)
+        XCTAssertEqual(topikListening.first?.comprehensionPassed, true)
+        XCTAssertEqual(topikListening.first?.bestShadowScore, 88)
+
+        // Schema reopen migrates any legacy <track>-ep-<i> row directly recorded in SQLite
+        let env2 = makeTempDBEnvironment(prefix: "audit-listen-mig")
+        defer { cleanupTempDBEnvironment(tempDir: env2.tempDir, suiteName: env2.suiteName) }
+        let db2 = try SQLiteDatabase(path: env2.dbPath, migrationDefaults: env2.defaults)
+        let store2 = AppStore(defaults: env2.defaults, database: db2)
+        _ = store2.recordListeningProgress(track: .jlpt, episodeId: "jlpt-ep-0", comprehensionPassed: true, selectedAnswer: 0, shadowScore: 77, title: "Legacy")
+        let reopened2 = try SQLiteDatabase(path: env2.dbPath, migrationDefaults: env2.defaults)
+        let snap2 = try reopened2.getBootstrap(profileId: "default")
+        let canonicalJlpt = try XCTUnwrap(TracksData.listeningByTrack[.jlpt]?.first?.id)
+        XCTAssertEqual(snap2.listeningProgress.count, 1)
+        XCTAssertEqual(snap2.listeningProgress.first?.episodeId, canonicalJlpt)
     }
 }

@@ -597,6 +597,53 @@ public final class SQLiteDatabase {
         if !fcNames.contains("level") {
             try execute("ALTER TABLE custom_flashcards ADD COLUMN level TEXT;")
         }
+
+        let legacyListening = try queryRows(
+            "SELECT * FROM listening_progress WHERE episode_id LIKE '%-ep-%';"
+        )
+        for row in legacyListening {
+            let pid = row.string("profile_id")
+            let trackRaw = row.string("track")
+            let oldId = row.string("episode_id")
+            guard let track = TrackKey(rawValue: trackRaw) else { continue }
+            let newId = Self.canonicalListeningEpisodeId(track: track, episodeId: oldId)
+            guard newId != oldId else { continue }
+            try runUpdate(
+                """
+                INSERT INTO listening_progress (
+                    profile_id, track, episode_id, comprehension_passed, selected_answer,
+                    best_shadow_score, attempts_count, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, episode_id) DO UPDATE SET
+                    comprehension_passed = MAX(comprehension_passed, excluded.comprehension_passed),
+                    selected_answer = COALESCE(selected_answer, excluded.selected_answer),
+                    best_shadow_score = MAX(best_shadow_score, excluded.best_shadow_score),
+                    attempts_count = MAX(attempts_count, excluded.attempts_count),
+                    updated_at = CASE WHEN excluded.updated_at > updated_at THEN excluded.updated_at ELSE updated_at END
+                """,
+                params: [
+                    .text(pid), .text(trackRaw), .text(newId),
+                    .int(row.int("comprehension_passed")), .optionalInt(row.optionalInt("selected_answer")),
+                    .int(row.int("best_shadow_score")), .int(row.int("attempts_count")),
+                    .text(row.string("updated_at"))
+                ]
+            )
+            try runUpdate(
+                "DELETE FROM listening_progress WHERE profile_id = ? AND episode_id = ?",
+                params: [.text(pid), .text(oldId)]
+            )
+        }
+    }
+
+    private static func canonicalListeningEpisodeId(track: TrackKey, episodeId: String) -> String {
+        let prefix = "\(track.rawValue)-ep-"
+        guard episodeId.hasPrefix(prefix),
+              let idx = Int(episodeId.dropFirst(prefix.count)),
+              let exercises = TracksData.listeningByTrack[track],
+              idx >= 0 && idx < exercises.count else {
+            return episodeId
+        }
+        return exercises[idx].id
     }
 
     // MARK: - Initial Seed & One-Time UserDefaults Migration
@@ -2758,8 +2805,12 @@ public final class SQLiteDatabase {
                 )
             }
 
-            if let sets = payload.customQuizSets, !sets.isEmpty {
+            var importedQuestionKeys = Set<String>()
+            if let sets = payload.customQuizSets {
                 for s in sets {
+                    for q in s.questions {
+                        importedQuestionKeys.insert("\(s.track.rawValue)\u{1f}\(q.cat)\u{1f}\(q.prompt)\u{1f}\(q.answer)\u{1f}\(q.options.joined(separator: "\u{1e}"))")
+                    }
                     try runUpdate(
                         "INSERT OR IGNORE INTO custom_quizzes (id, profile_id, track, title, questions_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                         params: [
@@ -2768,16 +2819,20 @@ public final class SQLiteDatabase {
                         ]
                     )
                 }
-            } else {
-                for (track, questions) in payload.customQuizzes where !questions.isEmpty {
-                    try runUpdate(
-                        "INSERT OR IGNORE INTO custom_quizzes (id, profile_id, track, title, questions_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                        params: [
-                            .text(Self.generateId("custom-quiz")), .text(profileId), .text(track.rawValue),
-                            .text("\(track.rawValue.uppercased()) Custom Quiz"), .text(Self.encodeJSON(questions)), .text(nowIso)
-                        ]
-                    )
+            }
+            for (track, questions) in payload.customQuizzes where !questions.isEmpty {
+                let extra = questions.filter { q in
+                    let key = "\(track.rawValue)\u{1f}\(q.cat)\u{1f}\(q.prompt)\u{1f}\(q.answer)\u{1f}\(q.options.joined(separator: "\u{1e}"))"
+                    return importedQuestionKeys.insert(key).inserted
                 }
+                guard !extra.isEmpty else { continue }
+                try runUpdate(
+                    "INSERT OR IGNORE INTO custom_quizzes (id, profile_id, track, title, questions_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    params: [
+                        .text(Self.generateId("custom-quiz")), .text(profileId), .text(track.rawValue),
+                        .text("\(track.rawValue.uppercased()) Custom Quiz"), .text(Self.encodeJSON(extra)), .text(nowIso)
+                    ]
+                )
             }
 
             for qa in payload.quizAttempts {
@@ -2791,34 +2846,38 @@ public final class SQLiteDatabase {
                 )
             }
 
-            if !payload.practicedCharDetails.isEmpty {
-                for pc in payload.practicedCharDetails {
-                    try runUpdate(
-                        "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, ?, ?)",
-                        params: [.text(profileId), .text(pc.track.rawValue), .text(pc.charKey), .int(max(1, pc.strokeCount)), .text(pc.practicedAt)]
-                    )
-                }
-            } else {
-                for ck in payload.practicedChars {
-                    let prefix = String(ck.split(separator: ":").first ?? "")
-                    let track = TrackKey(rawValue: prefix) ?? payload.activeTrack
-                    try runUpdate(
-                        "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, 1, ?)",
-                        params: [.text(profileId), .text(track.rawValue), .text(ck), .text(nowIso)]
-                    )
-                }
+            for pc in payload.practicedCharDetails {
+                try runUpdate(
+                    "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, ?, ?)",
+                    params: [.text(profileId), .text(pc.track.rawValue), .text(pc.charKey), .int(max(1, pc.strokeCount)), .text(pc.practicedAt)]
+                )
+            }
+            for ck in payload.practicedChars {
+                let prefix = String(ck.split(separator: ":").first ?? "")
+                let track = TrackKey(rawValue: prefix) ?? payload.activeTrack
+                try runUpdate(
+                    "INSERT OR IGNORE INTO practiced_chars (profile_id, track, char_key, stroke_count, practiced_at) VALUES (?, ?, ?, 1, ?)",
+                    params: [.text(profileId), .text(track.rawValue), .text(ck), .text(nowIso)]
+                )
             }
 
             for lp in payload.listeningProgress {
+                let canonicalEpId = Self.canonicalListeningEpisodeId(track: lp.track, episodeId: lp.episodeId)
                 try runUpdate(
                     """
-                    INSERT OR IGNORE INTO listening_progress (
+                    INSERT INTO listening_progress (
                         profile_id, track, episode_id, comprehension_passed, selected_answer,
                         best_shadow_score, attempts_count, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(profile_id, episode_id) DO UPDATE SET
+                        comprehension_passed = MAX(comprehension_passed, excluded.comprehension_passed),
+                        selected_answer = COALESCE(selected_answer, excluded.selected_answer),
+                        best_shadow_score = MAX(best_shadow_score, excluded.best_shadow_score),
+                        attempts_count = MAX(attempts_count, excluded.attempts_count),
+                        updated_at = CASE WHEN excluded.updated_at > updated_at THEN excluded.updated_at ELSE updated_at END
                     """,
                     params: [
-                        .text(profileId), .text(lp.track.rawValue), .text(lp.episodeId),
+                        .text(profileId), .text(lp.track.rawValue), .text(canonicalEpId),
                         .bool(lp.comprehensionPassed), .optionalInt(lp.selectedAnswer),
                         .int(lp.bestShadowScore), .int(lp.attemptsCount), .text(lp.updatedAt)
                     ]

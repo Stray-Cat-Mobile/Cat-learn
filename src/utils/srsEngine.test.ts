@@ -7,6 +7,7 @@ import {
   evaluatePronunciationMatch,
   formatIntervalHours,
   getIntervalLabels,
+  mergeGrammarWithProgress,
 } from './srsEngine';
 import type { GrammarPointItem } from '../types';
 
@@ -146,4 +147,53 @@ test('calculateLearnerLevel computes level and progress cleanly', () => {
   assert.equal(lvl.level, 2);
   assert.equal(lvl.xpIntoLevel, 40);
   assert.equal(lvl.progressPct, 20);
+});
+
+test('mergeGrammarWithProgress computes ratio retention and falls back when reviewsCount is 0', () => {
+  const base: GrammarPointItem = {
+    id: 'jlpt-wake',
+    track: 'jlpt',
+    title: 'わけ',
+    badge: 'N3',
+    level: 'N3',
+    pos: 'Noun',
+    srsStage: 'Master',
+    srsStageNum: 7,
+    score: 100,
+    status: 'mastered',
+    nuance: '',
+    formality: '',
+    usage: '',
+    construction: '',
+    examples: [],
+    meaningShort: '',
+    reviewsCount: 142,
+    retention: '84.5%',
+  };
+  const reviewed = mergeGrammarWithProgress(base, {
+    srsStageNum: 8,
+    srsStage: 'Master',
+    score: 100,
+    status: 'mastered',
+    reviewsCount: 4,
+    correctCount: 3,
+    lastReviewedAt: '2026-12-09T00:00:00.000Z',
+    dueAt: '2026-12-12T00:00:00.000Z',
+    nextDueLabel: '3d',
+  });
+  assert.equal(reviewed.retention, '75.0%');
+  assert.equal(reviewed.correctCount, 3);
+  assert.equal(reviewed.dueAt, '2026-12-12T00:00:00.000Z');
+
+  const unreviewed = mergeGrammarWithProgress(base, {
+    srsStageNum: 1,
+    srsStage: 'SRS Stage 1',
+    score: 30,
+    status: 'pending',
+    reviewsCount: 0,
+    correctCount: 0,
+    lastReviewedAt: '',
+    nextDueLabel: '',
+  });
+  assert.equal(unreviewed.retention, '50.0%');
 });

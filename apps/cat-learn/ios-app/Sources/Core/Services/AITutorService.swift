@@ -571,15 +571,7 @@ public enum AITutorService {
             let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed
         }.joined(separator: "\n")
-        if !primary.isEmpty {
-            return primary
-        }
-        let fallback = parts.compactMap { part -> String? in
-            guard let t = part["text"] as? String else { return nil }
-            let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }.joined(separator: "\n")
-        return fallback.isEmpty ? nil : fallback
+        return primary.isEmpty ? nil : primary
     }
 
     private static func decodePayload(type: AIGenType, data: Data) -> AIGeneratedPayload? {

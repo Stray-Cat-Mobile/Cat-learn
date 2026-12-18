@@ -55,7 +55,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center p-6 bg-canvas text-ink">
+      <div className="min-h-[100dvh] flex items-center justify-center p-6 bg-background text-ink">
         <div className="max-w-md w-full bg-surface border border-line rounded-3xl p-6 shadow-sm flex flex-col gap-4 text-center">
           <h1 className="font-headline text-headline-md text-ink">Something went wrong</h1>
           <p className="font-body text-body-md text-ink-2">

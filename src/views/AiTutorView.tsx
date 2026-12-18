@@ -113,17 +113,11 @@ async function callDirectGeminiApi(params: {
     throw new Error(json.error?.message || `Gemini HTTP ${res.status}`);
   }
   const parts = json.candidates?.[0]?.content?.parts ?? [];
-  const primaryText = parts
+  const text = parts
     .filter((p) => p && p.thought !== true && typeof p.text === 'string' && p.text.trim())
     .map((p) => p.text!.trim())
     .join('\n')
     .trim();
-  const fallbackText = parts
-    .filter((p) => p && typeof p.text === 'string' && p.text.trim())
-    .map((p) => p.text!.trim())
-    .join('\n')
-    .trim();
-  const text = primaryText || fallbackText;
   if (!text) {
     throw new Error('Empty response from Gemini API.');
   }
@@ -220,14 +214,25 @@ export function AiTutorView() {
               })),
             }),
           },
-          30_000
+          35_000
         );
         serverStatus = res.status;
-        const payload = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        const payload = (await res.json().catch(() => null)) as { reply?: unknown; error?: unknown } | null;
         if (!res.ok) {
-          throw new Error(payload.error || `Request failed (${res.status})`);
+          const errMsg = isPlainRecord(payload) && typeof payload.error === 'string' ? payload.error : '';
+          throw new Error(errMsg || `Request failed (${res.status})`);
         }
-        replyText = payload.reply || '';
+        if (!isPlainRecord(payload)) {
+          if (!contentType.includes('application/json')) {
+            serverStatus = null;
+          }
+          throw new Error('Invalid JSON response from AI server.');
+        }
+        if (typeof payload.reply !== 'string' || !payload.reply.trim()) {
+          throw new Error('Empty response from AI server.');
+        }
+        replyText = payload.reply;
       } catch (serverErr) {
         if (!shouldFallbackToDirectGemini(serverStatus, geminiApiKey)) {
           throw serverErr;
@@ -302,20 +307,27 @@ export function AiTutorView() {
               model: geminiModel,
             }),
           },
-          30_000
+          35_000
         );
         serverStatus = res.status;
-
-        const payload = (await res.json().catch(() => ({}))) as {
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        const payload = (await res.json().catch(() => null)) as {
           type?: GenType;
           level?: string;
           topic?: string;
           data?: unknown;
-          error?: string;
-        };
+          error?: unknown;
+        } | null;
 
         if (!res.ok) {
-          throw new Error(payload.error || `Generation failed (${res.status})`);
+          const errMsg = isPlainRecord(payload) && typeof payload.error === 'string' ? payload.error : '';
+          throw new Error(errMsg || `Generation failed (${res.status})`);
+        }
+        if (!isPlainRecord(payload)) {
+          if (!contentType.includes('application/json')) {
+            serverStatus = null;
+          }
+          throw new Error('Invalid JSON response from AI server.');
         }
         generatedData = payload.data;
       } catch (serverErr) {

@@ -48,7 +48,7 @@ public struct BackendHealthResult: Decodable, Equatable, Sendable {
         geminiConfigured = try c.decodeIfPresent(Bool.self, forKey: .geminiConfigured)
         authRequired = try c.decodeIfPresent(Bool.self, forKey: .authRequired)
         errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
-        ok = rawOk ?? (rawStatus != nil || db != nil)
+        ok = rawOk ?? (rawStatus?.lowercased() == "ok" || (rawStatus == nil && db != nil))
         status = rawStatus ?? (ok ? "ok" : "error")
     }
 }

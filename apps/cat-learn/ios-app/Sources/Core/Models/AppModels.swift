@@ -1916,15 +1916,7 @@ public struct ProgressBackupPayload: Codable, Equatable, Sendable {
         customFlashcards = decodeLossyArray(c, forKey: .customFlashcards)
         customNews = decodeLossyArray(c, forKey: .customNews)
 
-        let rawQuizzes: [String: LossyDecodable<[LossyDecodable<QuizQuestion>]>] =
-            (try? c.decodeIfPresent([String: LossyDecodable<[LossyDecodable<QuizQuestion>]>].self, forKey: .customQuizzes)) ?? [:]
-        var mappedQuizzes: [TrackKey: [QuizQuestion]] = [:]
-        for (k, v) in rawQuizzes {
-            if let tk = TrackKey(rawValue: k), let list = v.value {
-                mappedQuizzes[tk] = list.compactMap(\.value)
-            }
-        }
-        customQuizzes = mappedQuizzes
+        customQuizzes = decodeTrackArrayDict(c, forKey: .customQuizzes)
 
         customQuizSets = decodeLossyOptionalArray(c, forKey: .customQuizSets)
         readNewsIds = decodeLossyArray(c, forKey: .readNewsIds)
@@ -2065,6 +2057,20 @@ private func decodeLossyOptionalDict<K: CodingKey, T: Decodable>(
     return raw.compactMapValues(\.value)
 }
 
+private func decodeTrackArrayDict<K: CodingKey, E: Decodable>(
+    _ container: KeyedDecodingContainer<K>,
+    forKey key: K
+) -> [TrackKey: [E]] {
+    let raw: [String: [LossyDecodable<E>]] = decodeLossyDict(container, forKey: key)
+    var mapped: [TrackKey: [E]] = [:]
+    for (k, v) in raw {
+        if let tk = TrackKey(rawValue: k) {
+            mapped[tk] = v.compactMap(\.value)
+        }
+    }
+    return mapped
+}
+
 public struct CurriculumAssets: Codable, Equatable, Sendable {
     public let heroNewsImage: String
     public let kenjiAvatarImage: String
@@ -2148,20 +2154,6 @@ public struct CurriculumBundle: Codable, Equatable, Sendable {
         return mapped
     }
 
-    private static func decodeTrackArrayDict<E: Decodable>(
-        _ container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> [TrackKey: [E]] {
-        let raw: [String: [LossyDecodable<E>]] = decodeLossyDict(container, forKey: key)
-        var mapped: [TrackKey: [E]] = [:]
-        for (k, v) in raw {
-            if let tk = TrackKey(rawValue: k) {
-                mapped[tk] = v.compactMap(\.value)
-            }
-        }
-        return mapped
-    }
-
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? "default"
@@ -2170,10 +2162,10 @@ public struct CurriculumBundle: Codable, Equatable, Sendable {
         source = try? c.decodeIfPresent(String.self, forKey: .source)
         trackMeta = Self.decodeTrackDict(c, forKey: .trackMeta)
         grammarPoints = decodeLossyArray(c, forKey: .grammarPoints)
-        flashcardsByTrack = Self.decodeTrackArrayDict(c, forKey: .flashcardsByTrack)
-        srsItemsByTrack = Self.decodeTrackArrayDict(c, forKey: .srsItemsByTrack)
+        flashcardsByTrack = decodeTrackArrayDict(c, forKey: .flashcardsByTrack)
+        srsItemsByTrack = decodeTrackArrayDict(c, forKey: .srsItemsByTrack)
         quizzesByTrack = Self.decodeTrackDict(c, forKey: .quizzesByTrack)
-        newsByTrack = Self.decodeTrackArrayDict(c, forKey: .newsByTrack)
+        newsByTrack = decodeTrackArrayDict(c, forKey: .newsByTrack)
         kanjiVocabByTrack = Self.decodeTrackDict(c, forKey: .kanjiVocabByTrack)
 
         // Server seeds listeningByTrack as Record<TrackKey, ListeningExercise>; support both single and array lossily.

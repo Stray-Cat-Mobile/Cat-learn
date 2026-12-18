@@ -1081,10 +1081,10 @@ test('/api/ai/* and /api/tts/elevenlabs validate inputs, cap lengths, and share 
   });
 
   await withServer({ AI_RATE_LIMIT_PER_MIN: '1' }, { isProduction: false }, async (baseUrl) => {
-    const first = await fetch(`${baseUrl}/api/tts/elevenlabs`, {
+    const first = await fetch(`${baseUrl}/api/ai/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: '' }),
+      body: JSON.stringify({ message: '' }),
     });
     assert.equal(first.status, 400);
     const second = await fetch(`${baseUrl}/api/tts/elevenlabs`, {
@@ -1094,4 +1094,123 @@ test('/api/ai/* and /api/tts/elevenlabs validate inputs, cap lengths, and share 
     });
     assert.equal(second.status, 429);
   });
+});
+
+test('/api/tts/elevenlabs and /api/ai/* handle size caps, timeouts, and malformed AI JSON', async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamHandler: (url: string, init?: RequestInit) => Promise<Response> | Response = () => {
+    throw new Error('Unexpected upstream fetch');
+  };
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith('http://127.0.0.1:')) {
+      return originalFetch(input, init);
+    }
+    return upstreamHandler(url, init);
+  }) as typeof fetch;
+
+  try {
+    await withServer(
+      { AI_RATE_LIMIT_PER_MIN: '50', GEMINI_API_KEY: 'test-gemini-key' },
+      { isProduction: false },
+      async (baseUrl) => {
+        const post = (p: string, body: unknown) =>
+          fetch(`${baseUrl}${p}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+
+        upstreamHandler = (_url, init) => {
+          assert.ok(init?.signal, 'Expected AbortSignal on TTS fetch');
+          return new Response(Uint8Array.from([1, 2, 3, 4]), {
+            status: 200,
+            headers: { 'Content-Type': 'audio/mpeg' },
+          });
+        };
+        const ttsOk = await post('/api/tts/elevenlabs', { text: 'hello', apiKey: 'tts-key' });
+        assert.equal(ttsOk.status, 200);
+        assert.equal(ttsOk.headers.get('content-type'), 'audio/mpeg');
+        assert.deepEqual(Buffer.from(await ttsOk.arrayBuffer()), Buffer.from([1, 2, 3, 4]));
+
+        let declaredCancelled = false;
+        upstreamHandler = () => {
+          const stream = new ReadableStream<Uint8Array>({
+            cancel() {
+              declaredCancelled = true;
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { 'Content-Length': String(10 * 1024 * 1024 + 1) },
+          });
+        };
+        const ttsTooBigHeader = await post('/api/tts/elevenlabs', { text: 'hello', apiKey: 'tts-key' });
+        assert.equal(ttsTooBigHeader.status, 502);
+        assert.equal(declaredCancelled, true);
+
+        let chunkCancelled = false;
+        let chunksEmitted = 0;
+        upstreamHandler = () => {
+          const chunk = new Uint8Array(2 * 1024 * 1024);
+          const stream = new ReadableStream<Uint8Array>({
+            pull(controller) {
+              chunksEmitted += 1;
+              controller.enqueue(chunk);
+            },
+            cancel() {
+              chunkCancelled = true;
+            },
+          }, { highWaterMark: 0 });
+          return new Response(stream, { status: 200 });
+        };
+        const ttsTooBigStream = await post('/api/tts/elevenlabs', { text: 'hello', apiKey: 'tts-key' });
+        assert.equal(ttsTooBigStream.status, 502);
+        assert.equal(chunkCancelled, true);
+        assert.equal(chunksEmitted, 6);
+
+        let errCancelled = false;
+        upstreamHandler = () => {
+          const stream = new ReadableStream<Uint8Array>({
+            cancel() {
+              errCancelled = true;
+            },
+          });
+          return new Response(stream, {
+            status: 502,
+            headers: { 'Content-Length': String(128 * 1024) },
+          });
+        };
+        const ttsHugeErr = await post('/api/tts/elevenlabs', { text: 'hello', apiKey: 'tts-key' });
+        assert.equal(ttsHugeErr.status, 502);
+        assert.equal(errCancelled, true);
+        assert.deepEqual(await ttsHugeErr.json(), { error: 'ElevenLabs TTS error' });
+
+        upstreamHandler = () => {
+          throw new DOMException('timed out', 'TimeoutError');
+        };
+        const ttsTimeout = await post('/api/tts/elevenlabs', { text: 'hello', apiKey: 'tts-key' });
+        assert.equal(ttsTimeout.status, 504);
+
+        upstreamHandler = (_url, init) => {
+          assert.ok(init?.signal, 'Expected AbortSignal on Gemini fetch');
+          throw new DOMException('aborted', 'AbortError');
+        };
+        const chatTimeout = await post('/api/ai/chat', { message: 'hello' });
+        assert.equal(chatTimeout.status, 504);
+
+        upstreamHandler = () =>
+          new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: '{bad' }] } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        const genBadJson = await post('/api/ai/generate', { type: 'flashcards' });
+        assert.equal(genBadJson.status, 502);
+      }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

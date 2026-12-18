@@ -32,6 +32,7 @@ import type {
   LessonStage,
   ListeningProgress,
   NewsArticle,
+  NewsSegment,
   NotificationItem,
   PracticedCharEntry,
   ProgressBackupPayload,
@@ -268,10 +269,6 @@ function mergeCurriculumBundle(raw: unknown): CurriculumBundle | null {
 const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_TRACK_KEYS = new Set<TrackKey>(['jlpt', 'toeic', 'hsk', 'topik']);
 const RECOGNIZED_BACKUP_KEYS = new Set([
-  'version',
-  'exportedAt',
-  'updatedAt',
-  'profile',
   'learnerName',
   'activeTrack',
   'currentLevelByTrack',
@@ -290,10 +287,32 @@ const RECOGNIZED_BACKUP_KEYS = new Set([
   'xpEarned',
   'streakDays',
   'isFreshStart',
+  'readNewsIds',
+  'quizAttempts',
+  'listeningProgress',
+  'practicedChars',
+  'practicedCharDetails',
+  'srsMultiplier',
+  'dailyGoalMinutes',
+  'xpToday',
+  'dailyXpGoal',
+  'lastStreakDate',
+  'longestStreak',
+  'streakFreezes',
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function hasRecognizedBackupField(record: Record<string, unknown>): boolean {
+  if (Object.keys(record).some((key) => RECOGNIZED_BACKUP_KEYS.has(key))) {
+    return true;
+  }
+  return (
+    isPlainObject(record.profile) &&
+    Object.keys(record.profile).some((key) => RECOGNIZED_BACKUP_KEYS.has(key))
+  );
 }
 
 function sanitizePlainArray<T>(raw: unknown): T[] {
@@ -324,7 +343,7 @@ function sanitizeGrammarProgress(raw: unknown): Record<string, GrammarProgressEn
     const correctCount =
       typeof val.correctCount === 'number' && Number.isFinite(val.correctCount)
         ? Math.max(0, Math.round(val.correctCount))
-        : 0;
+        : Math.round((reviewsCount * score) / 100);
     result[key] = {
       srsStageNum: stageNum,
       srsStage:
@@ -387,16 +406,58 @@ function sanitizeCustomFlashcards(raw: unknown): FlashcardItem[] {
   return result;
 }
 
+function sanitizeNewsSegments(raw: unknown): NewsSegment[] {
+  if (!Array.isArray(raw)) return [];
+  const result: NewsSegment[] = [];
+  for (const seg of raw) {
+    if (!isPlainObject(seg) || typeof seg.text !== 'string') continue;
+    const dictWord =
+      isPlainObject(seg.dictWord) && typeof seg.dictWord.word === 'string'
+        ? {
+            word: seg.dictWord.word,
+            reading: typeof seg.dictWord.reading === 'string' ? seg.dictWord.reading : '',
+            meaning: typeof seg.dictWord.meaning === 'string' ? seg.dictWord.meaning : '',
+          }
+        : undefined;
+    result.push({
+      text: seg.text,
+      ...(typeof seg.ruby === 'string' ? { ruby: seg.ruby } : {}),
+      ...(dictWord ? { dictWord } : {}),
+      ...(typeof seg.grammarId === 'string' ? { grammarId: seg.grammarId } : {}),
+    });
+  }
+  return result;
+}
+
 function sanitizeCustomNews(raw: unknown): NewsArticle[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is NewsArticle =>
-      isPlainObject(item) &&
-      typeof item.id === 'string' &&
-      Boolean(item.id) &&
-      Array.isArray(item.titleSegments) &&
-      Array.isArray(item.paragraphs)
-  );
+  const result: NewsArticle[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || !item.id) continue;
+    if (!Array.isArray(item.titleSegments) || !Array.isArray(item.paragraphs)) continue;
+    const titleSegments = sanitizeNewsSegments(item.titleSegments);
+    const paragraphs = item.paragraphs
+      .filter((p): p is unknown[] => Array.isArray(p))
+      .map((p) => sanitizeNewsSegments(p));
+    result.push({
+      id: item.id,
+      track: normalizeTrackKey(item.track, 'jlpt'),
+      lang: typeof item.lang === 'string' ? item.lang : 'ja-JP',
+      ...(typeof item.level === 'string' && item.level ? { level: item.level } : {}),
+      badge: typeof item.badge === 'string' ? item.badge : 'AI Read',
+      date: typeof item.date === 'string' ? item.date : '',
+      readTime: typeof item.readTime === 'string' ? item.readTime : '',
+      titleSegments: titleSegments.length > 0 ? titleSegments : [{ text: item.id }],
+      paragraphs,
+      translation: typeof item.translation === 'string' ? item.translation : '',
+      speech: typeof item.speech === 'string' ? item.speech : '',
+      grammarIds: Array.isArray(item.grammarIds)
+        ? item.grammarIds.filter((g): g is string => typeof g === 'string')
+        : [],
+      isCustom: true,
+    });
+  }
+  return result;
 }
 
 function sanitizeCustomQuizzes(raw: unknown): Partial<Record<TrackKey, QuizQuestion[]>> {
@@ -779,14 +840,8 @@ function readArrayStorage<T>(key: string, fallback: T[]): T[] {
 }
 
 function readOptionalArrayStorage(key: string): unknown[] | undefined {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw === null) return undefined;
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return undefined;
-  }
+  const parsed = readStorage<unknown>(key, undefined);
+  return Array.isArray(parsed) ? parsed : undefined;
 }
 
 function readNumberStorage(key: string, fallback: number): number {
@@ -2449,8 +2504,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else {
             rating = 'Again';
           }
+          const prevCorrect =
+            typeof existing?.correctCount === 'number' && Number.isFinite(existing.correctCount)
+              ? existing.correctCount
+              : Math.round(
+                  (Math.max(0, merged.reviewsCount) * Math.min(100, Math.max(0, merged.score))) / 100
+                );
           nextProgressMap[gid] = applySrsReview(
-            { ...merged, correctCount: existing?.correctCount ?? 0 },
+            { ...merged, correctCount: prevCorrect },
             rating,
             srsMultiplier,
             nowIso
@@ -2548,8 +2609,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? { ...base, srsStageNum: 1, score: 0, reviewsCount: 0 }
           : base;
       const merged = mergeGrammarWithProgress(effectiveBase, existing);
+      const prevCorrect =
+        typeof existing?.correctCount === 'number' && Number.isFinite(existing.correctCount)
+          ? existing.correctCount
+          : Math.round(
+              (Math.max(0, merged.reviewsCount) * Math.min(100, Math.max(0, merged.score))) / 100
+            );
       const updated = applySrsReview(
-        { ...merged, correctCount: existing?.correctCount ?? 0 },
+        { ...merged, correctCount: prevCorrect },
         rating,
         srsMultiplier
       );
@@ -2866,6 +2933,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       pushRequestSeqRef.current += 1;
       setCloudHealth(null);
+      setSyncStatus((prev) => (prev === 'syncing' ? 'offline' : prev));
     }
     backendServerUrlRef.current = normalized;
     setBackendServerUrlState(normalized);
@@ -2876,6 +2944,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const saved = saveApiAuthToken(token);
     if (saved !== apiAuthTokenRef.current) {
       pushRequestSeqRef.current += 1;
+      setSyncStatus((prev) => (prev === 'syncing' ? 'offline' : prev));
     }
     apiAuthTokenRef.current = saved;
     setApiAuthTokenState(saved);
@@ -2921,7 +2990,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, error: 'Backup JSON must be an object.' };
         }
         const record = parsed as Record<string, unknown>;
-        if (!Object.keys(record).some((key) => RECOGNIZED_BACKUP_KEYS.has(key))) {
+        if (!hasRecognizedBackupField(record)) {
           return { ok: false, error: 'Invalid backup JSON: missing recognized backup fields.' };
         }
         const applied = applyBackupPayload(record);

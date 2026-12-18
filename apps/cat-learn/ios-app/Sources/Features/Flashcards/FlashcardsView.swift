@@ -699,14 +699,14 @@ public struct FlashcardsView: View {
             seenIds.insert(card.id)
             newlyAdded.append(card)
         }
-        let nextQueue = newlyAdded + updatedQueue
+        let nextQueue = wasComplete ? updatedQueue + newlyAdded : newlyAdded + updatedQueue
         sessionQueue = nextQueue
 
         if nextQueue.isEmpty {
             idx = 0
             flipped = false
-        } else if wasComplete && newlyAdded.isEmpty {
-            idx = nextQueue.count
+        } else if wasComplete {
+            idx = updatedQueue.count
             flipped = false
         } else if idx >= nextQueue.count {
             idx = max(0, nextQueue.count - 1)

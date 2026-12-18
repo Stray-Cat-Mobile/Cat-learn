@@ -194,6 +194,9 @@ public final class AppStore: ObservableObject {
                 autoPushTask = nil
                 _ = bumpPushSeq(for: activeProfileId)
                 lastHealthResult = nil
+                if syncStatus == .syncing {
+                    syncStatus = .offline
+                }
             }
             if newTrimmed.isEmpty {
                 autoPushTask?.cancel()
@@ -210,6 +213,9 @@ public final class AppStore: ObservableObject {
                 autoPushTask?.cancel()
                 autoPushTask = nil
                 _ = bumpPushSeq(for: activeProfileId)
+                if syncStatus == .syncing {
+                    syncStatus = .offline
+                }
             }
         }
     }
@@ -1310,12 +1316,25 @@ public final class AppStore: ObservableObject {
     // MARK: - Export, Import & Reset
 
     private static let recognizedBackupKeys: Set<String> = [
-        "version", "exportedAt", "updatedAt", "profile", "learnerName", "activeTrack",
-        "currentLevelByTrack", "grammarProgress", "completedStages", "savedGrammarIds",
-        "customFlashcards", "customNews", "customQuizzes", "customQuizSets", "studyHistory",
-        "dailyCheckins", "weeklyCheckins", "notifications", "chatMessages", "xpEarned",
-        "streakDays", "isFreshStart",
+        "learnerName", "activeTrack", "currentLevelByTrack", "grammarProgress", "completedStages",
+        "savedGrammarIds", "customFlashcards", "customNews", "customQuizzes", "customQuizSets",
+        "studyHistory", "dailyCheckins", "weeklyCheckins", "notifications", "chatMessages",
+        "xpEarned", "streakDays", "isFreshStart", "readNewsIds", "quizAttempts",
+        "listeningProgress", "practicedChars", "practicedCharDetails", "srsMultiplier",
+        "dailyGoalMinutes", "xpToday", "dailyXpGoal", "lastStreakDate", "longestStreak",
+        "streakFreezes",
     ]
+
+    private static func hasRecognizedBackupField(_ dict: [String: Any]) -> Bool {
+        if !recognizedBackupKeys.isDisjoint(with: dict.keys) {
+            return true
+        }
+        if let profile = dict["profile"] as? [String: Any],
+           !recognizedBackupKeys.isDisjoint(with: profile.keys) {
+            return true
+        }
+        return false
+    }
 
     public func exportProgressJSON() -> String? {
         guard let payload = try? database.exportBackup(profileId: activeProfileId) else {
@@ -1352,7 +1371,7 @@ public final class AppStore: ObservableObject {
         }
         do {
             guard let rawObj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  !Self.recognizedBackupKeys.isDisjoint(with: rawObj.keys) else {
+                  Self.hasRecognizedBackupField(rawObj) else {
                 return (false, "Invalid backup JSON: missing recognized backup fields.")
             }
             let payload = try JSONDecoder().decode(ProgressBackupPayload.self, from: data)
@@ -1640,7 +1659,11 @@ public final class AppStore: ObservableObject {
     @MainActor
     @discardableResult
     public func checkBackendHealth() async -> Bool {
-        let result = await SyncService.checkHealth(serverURL: aiServerURL)
+        let targetURL = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let result = await SyncService.checkHealth(serverURL: targetURL)
+        guard aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines) == targetURL else {
+            return false
+        }
         lastHealthResult = result
         if result.ok && result.db != "disconnected" {
             syncStatus = .synced
@@ -1664,9 +1687,13 @@ public final class AppStore: ObservableObject {
         guard !trimmed.isEmpty else {
             return false
         }
+        let token = apiAuthToken
         isSyncingCurriculum = true
         defer { isSyncingCurriculum = false }
-        let res = await SyncService.fetchCurriculum(serverURL: trimmed, authToken: apiAuthToken)
+        let res = await SyncService.fetchCurriculum(serverURL: trimmed, authToken: token)
+        guard aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+            return false
+        }
         if res.ok, let bundle = res.bundle {
             applySyncedCurriculum(bundle)
             return true
@@ -1823,17 +1850,19 @@ public final class AppStore: ObservableObject {
             return false
         }
         let targetProfileId = activeProfileId
+        let seqBeforePull = pushSeq(for: targetProfileId)
+        let token = apiAuthToken
         syncStatus = .syncing
 
         let health = await SyncService.checkHealth(serverURL: trimmed)
-        lastHealthResult = health
-        guard activeProfileId == targetProfileId else {
+        guard activeProfileId == targetProfileId, pushSeq(for: targetProfileId) == seqBeforePull else {
             return false
         }
+        lastHealthResult = health
 
         if health.ok {
             _ = await fetchCurriculumFromServer()
-            guard activeProfileId == targetProfileId else {
+            guard activeProfileId == targetProfileId, pushSeq(for: targetProfileId) == seqBeforePull else {
                 return false
             }
         }
@@ -1849,8 +1878,7 @@ public final class AppStore: ObservableObject {
             return false
         }
 
-        let seqBeforePull = pushSeq(for: targetProfileId)
-        let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: targetProfileId, authToken: apiAuthToken)
+        let pullRes = await SyncService.pullBootstrap(serverURL: trimmed, profileId: targetProfileId, authToken: token)
         guard activeProfileId == targetProfileId, pushSeq(for: targetProfileId) == seqBeforePull else {
             return false
         }

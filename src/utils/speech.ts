@@ -1,4 +1,5 @@
 import type { VoicePreset } from '../types';
+import { fetchWithTimeout } from './apiBase';
 
 const DEFAULT_ELEVENLABS_VOICES: Record<VoicePreset, string> = {
   keiko: 'EXAVITQu4vr4xnSDxMaL', // Sarah (warm natural female)
@@ -116,7 +117,7 @@ async function fetchAndPlayElevenLabs(
 
   let objectUrl = audioUrlCache.get(cacheKey);
   if (!objectUrl) {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(effectiveVoiceId)}`,
       {
         method: 'POST',
@@ -133,7 +134,8 @@ async function fetchAndPlayElevenLabs(
             similarity_boost: 0.75,
           },
         }),
-      }
+      },
+      20_000
     );
     if (seq !== speechSeq) return;
     if (!res.ok) {
