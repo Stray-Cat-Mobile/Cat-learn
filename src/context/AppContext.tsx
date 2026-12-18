@@ -561,13 +561,19 @@ function sanitizeChatMessages(raw: unknown): ChatMessage[] {
 }
 
 function normalizeNotification(item: Partial<NotificationItem>): NotificationItem {
+  const sfSymbol = typeof item.sfSymbol === 'string' && item.sfSymbol ? item.sfSymbol : undefined;
+  const iconStyle = typeof item.iconStyle === 'string' && item.iconStyle ? item.iconStyle : undefined;
   const icon =
     (typeof item.icon === 'string' && item.icon) ||
-    (item.sfSymbol ? SF_SYMBOL_TO_WEB_ICON[item.sfSymbol] : undefined) ||
+    (sfSymbol && Object.hasOwn(SF_SYMBOL_TO_WEB_ICON, sfSymbol)
+      ? SF_SYMBOL_TO_WEB_ICON[sfSymbol]
+      : undefined) ||
     'notifications';
   const iconBgClass =
     (typeof item.iconBgClass === 'string' && item.iconBgClass) ||
-    (item.iconStyle ? ICON_STYLE_TO_WEB_BG[item.iconStyle] : undefined) ||
+    (iconStyle && Object.hasOwn(ICON_STYLE_TO_WEB_BG, iconStyle)
+      ? ICON_STYLE_TO_WEB_BG[iconStyle]
+      : undefined) ||
     'bg-primary-soft text-on-primary-soft';
 
   return {
@@ -579,11 +585,15 @@ function normalizeNotification(item: Partial<NotificationItem>): NotificationIte
     body: typeof item.body === 'string' ? item.body : '',
     time: typeof item.time === 'string' ? item.time : 'Just now',
     unread: Boolean(item.unread),
-    ...(item.sfSymbol ? { sfSymbol: item.sfSymbol } : {}),
-    ...(item.iconStyle ? { iconStyle: item.iconStyle } : {}),
-    ...(item.targetRoute ? { targetRoute: item.targetRoute } : {}),
-    ...(item.targetGrammarId ? { targetGrammarId: item.targetGrammarId } : {}),
-    ...(item.createdAt ? { createdAt: item.createdAt } : {}),
+    ...(sfSymbol ? { sfSymbol } : {}),
+    ...(iconStyle ? { iconStyle } : {}),
+    ...(typeof item.targetRoute === 'string' && item.targetRoute
+      ? { targetRoute: item.targetRoute as RouteId }
+      : {}),
+    ...(typeof item.targetGrammarId === 'string' && item.targetGrammarId
+      ? { targetGrammarId: item.targetGrammarId }
+      : {}),
+    ...(typeof item.createdAt === 'string' && item.createdAt ? { createdAt: item.createdAt } : {}),
   };
 }
 
@@ -1877,17 +1887,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           },
           15_000
         );
-        const json = (await res.json().catch(() => ({}))) as {
-          imported?: boolean;
-          bootstrap?: ProgressBackupPayload;
-          error?: string;
-        };
-        if (!res.ok || !json.imported) {
+        const rawJson: unknown = await res.json().catch(() => null);
+        const json = isPlainObject(rawJson) ? rawJson : null;
+        if (!res.ok || json?.imported !== true) {
           if (requestSeq === pushRequestSeqRef.current) {
+            const errMsg = typeof json?.error === 'string' ? json.error : '';
             const msg =
               res.status === 401
                 ? UNAUTHORIZED_SYNC_ERROR
-                : json.error || `Sync push failed (HTTP ${res.status})`;
+                : errMsg || `Sync push failed (HTTP ${res.status})`;
             setSyncStatus(res.status === 503 ? 'offline' : 'error');
             setLastSyncError(msg);
             writeStorage(PENDING_PUSH_KEY, 'true');
@@ -1903,11 +1911,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushRequestSeqRef.current += 1;
         const hasNewerLocalEdit = payloadSignatureRef.current !== sentSignature;
         writeStorage(PENDING_REPLACE_PUSH_KEY, 'false');
+        const bootstrapPayload =
+          isPlainObject(json.bootstrap) && hasRecognizedBackupField(json.bootstrap)
+            ? json.bootstrap
+            : null;
         if (!hasNewerLocalEdit || shouldReplace) {
-          if (!hasNewerLocalEdit && !shouldReplace && json.bootstrap) {
-            applyBackupPayloadRef.current(json.bootstrap as unknown as Record<string, unknown>);
+          if (!hasNewerLocalEdit && !shouldReplace && bootstrapPayload) {
+            applyBackupPayloadRef.current(bootstrapPayload);
           }
-          const syncedTs = json.bootstrap?.updatedAt || new Date().toISOString();
+          const syncedTs =
+            (bootstrapPayload && typeof bootstrapPayload.updatedAt === 'string' && bootstrapPayload.updatedAt) ||
+            new Date().toISOString();
           setLastSyncedAt(syncedTs);
           writeStorage('bunpro_last_synced_at_v1', syncedTs);
         }
@@ -1951,23 +1965,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         { headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current) },
         15_000
       );
-      const json = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
-        error?: string;
-      };
+      const rawJson: unknown = await res.json().catch(() => null);
       if (pushRequestSeqRef.current !== seqBeforePull) {
         return false;
       }
       if (!res.ok) {
+        const errMsg = isPlainObject(rawJson) && typeof rawJson.error === 'string' ? rawJson.error : '';
         const msg =
           res.status === 401
             ? UNAUTHORIZED_SYNC_ERROR
-            : json.error || `Pull failed (HTTP ${res.status})`;
+            : errMsg || `Pull failed (HTTP ${res.status})`;
         setSyncStatus(res.status === 503 ? 'offline' : 'error');
         setLastSyncError(msg);
         return false;
       }
-      applyBackupPayload(json as unknown as Record<string, unknown>);
-      const syncedTs = json.updatedAt || json.exportedAt || new Date().toISOString();
+      if (!isPlainObject(rawJson) || !hasRecognizedBackupField(rawJson)) {
+        setSyncStatus('error');
+        setLastSyncError('Invalid JSON response from sync server.');
+        return false;
+      }
+      const json = rawJson as unknown as ProgressBackupPayload;
+      applyBackupPayload(rawJson);
+      const syncedTs =
+        (typeof json.updatedAt === 'string' && json.updatedAt) ||
+        (typeof json.exportedAt === 'string' && json.exportedAt) ||
+        new Date().toISOString();
       setLastSyncedAt(syncedTs);
       setLastSyncError(null);
       setSyncStatus('synced');
@@ -2032,21 +2054,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         { headers: buildApiHeaders({ 'X-Profile-Id': PROFILE_ID }, apiAuthTokenRef.current) },
         15_000
       );
-      const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
-        error?: string;
-      };
+      const rawJson: unknown = await res.json().catch(() => null);
       if (pushRequestSeqRef.current !== seqBeforePull) {
         return false;
       }
       if (!res.ok) {
+        const errMsg = isPlainObject(rawJson) && typeof rawJson.error === 'string' ? rawJson.error : '';
         setSyncStatus(res.status === 503 ? 'offline' : 'error');
         setLastSyncError(
           res.status === 401
             ? UNAUTHORIZED_SYNC_ERROR
-            : serverPayload.error || `Bootstrap failed (HTTP ${res.status})`
+            : errMsg || `Bootstrap failed (HTTP ${res.status})`
         );
         return false;
       }
+      if (!isPlainObject(rawJson) || !hasRecognizedBackupField(rawJson)) {
+        setSyncStatus('error');
+        setLastSyncError('Invalid JSON response from sync server.');
+        return false;
+      }
+      const serverPayload = rawJson as unknown as ProgressBackupPayload;
 
       const localPayload = buildPayloadRef.current();
       const localHasData = hasLocalPayloadData(localPayload);
@@ -2117,24 +2144,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           15_000
         );
         if (cancelled) return;
-        const serverPayload = (await res.json().catch(() => ({}))) as ProgressBackupPayload & {
-          error?: string;
-        };
+        const rawJson: unknown = await res.json().catch(() => null);
         if (cancelled) return;
         if (pushRequestSeqRef.current !== seqBeforePull) {
           hasBootstrappedRef.current = true;
           return;
         }
         if (!res.ok) {
+          const errMsg = isPlainObject(rawJson) && typeof rawJson.error === 'string' ? rawJson.error : '';
           hasBootstrappedRef.current = true;
           setSyncStatus(res.status === 503 ? 'offline' : 'error');
           setLastSyncError(
             res.status === 401
               ? UNAUTHORIZED_SYNC_ERROR
-              : serverPayload.error || `Bootstrap failed (HTTP ${res.status})`
+              : errMsg || `Bootstrap failed (HTTP ${res.status})`
           );
           return;
         }
+        if (!isPlainObject(rawJson) || !hasRecognizedBackupField(rawJson)) {
+          hasBootstrappedRef.current = true;
+          setSyncStatus('error');
+          setLastSyncError('Invalid JSON response from sync server.');
+          return;
+        }
+        const serverPayload = rawJson as unknown as ProgressBackupPayload;
 
         const localPayload = buildPayloadRef.current();
         const localHasData = hasLocalPayloadData(localPayload);

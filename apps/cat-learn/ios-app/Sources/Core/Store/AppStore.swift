@@ -1663,8 +1663,9 @@ public final class AppStore: ObservableObject {
     @discardableResult
     public func checkBackendHealth() async -> Bool {
         let targetURL = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let configSeq = serverConfigSeq
         let result = await SyncService.checkHealth(serverURL: targetURL)
-        guard aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines) == targetURL else {
+        guard serverConfigSeq == configSeq else {
             return false
         }
         lastHealthResult = result
@@ -1691,10 +1692,11 @@ public final class AppStore: ObservableObject {
             return false
         }
         let token = apiAuthToken
+        let configSeq = serverConfigSeq
         isSyncingCurriculum = true
         defer { isSyncingCurriculum = false }
         let res = await SyncService.fetchCurriculum(serverURL: trimmed, authToken: token)
-        guard aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+        guard serverConfigSeq == configSeq else {
             return false
         }
         if res.ok, let bundle = res.bundle {
